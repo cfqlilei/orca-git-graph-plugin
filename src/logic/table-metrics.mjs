@@ -1,0 +1,42 @@
+// Upper-region table column metrics and datetime formatting (revamp plan §6.2.3 column system):
+// pure functions so node --test covers them directly (TC-002 / TC-004). The component layer
+// consumes these constants; it never invents widths of its own.
+
+/** Global fallback minimum width (px) for columns without a dedicated minimum. */
+export const MIN_COL_PX = 48
+
+/** Column ids carrying a dedicated minimum width. */
+export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes']
+
+/** Dedicated per-column minimum widths (px; the compact preset floors per column, not globally). */
+export const MIN_WIDTHS = { refs: 64, message: 120, author: 56, datetime: 110, sha: 64, changes: 64 }
+
+/**
+ * Base fixed widths (px) sized to the real content each column shows:
+ * datetime 118 fits 'yyyy/mm/dd hh:mm' (16 chars), refs 150 holds two badges, author 96 holds a
+ * three-character CJK name with margin, sha 72 a 7-digit short code, changes 76 a count + mini bar.
+ * The message column has no base width: it grows into the remaining panel width.
+ */
+export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, changes: 76 }
+
+/** Column-width presets (drag-resize replacement, D-009; remembered via atom persist). */
+export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }
+
+/**
+ * Base width × preset scale, rounded and clamped to the column minimum.
+ * @param {number} base base width (px)
+ * @param {number} scale preset scale factor
+ * @param {number} [min] column minimum (px); defaults to the global floor
+ */
+export function scalePx(base, scale, min = MIN_COL_PX) {
+  return Math.max(min, Math.round(base * scale))
+}
+
+/**
+ * Strict ISO time → 'yyyy/mm/dd hh:mm' display (REQ-002: the year is always shown).
+ * @param {string} iso strict ISO timestamp; non-matching input returns as-is
+ */
+export function formatDatetime(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso)
+  return m ? `${m[1]}/${m[2]}/${m[3]} ${m[4]}:${m[5]}` : iso
+}

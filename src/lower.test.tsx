@@ -314,21 +314,21 @@ test('TC-011-3 diff 取失败错误态与重试', async () => {
 test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开恢复', async () => {
   await ensureFixture()
   try {
-    // -- first mount: normal preset (COL_MESSAGE 240px) --
+    // -- first mount: normal preset (refs base width 150px, message column grows) --
     const first = await mountPanel()
     await first.view.settled()
-    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 240), '标准档列宽 240 应存在')
-    // Switch to wide → storage write + column width changes instantly (240 × 1.25 = 300)
+    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 150), '标准档 refs 列宽 150 应存在')
+    // Switch to wide → storage write + column width changes instantly (150 × 1.25 = 188)
     const widthSelect = first.view.findAll({ type: 'Select' })[2]
     assert(widthSelect !== undefined, '列宽预设下拉应存在')
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
-    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 300), '宽松档列宽 300 应存在')
+    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 188), '宽松档 refs 列宽 188 应存在')
     assert.equal(first.view.persisted.storage['layout.widthPreset'], 'wide', '列宽预设应写入 storage')
-    // TC-010-2 minimum width constraint: compact is the floor (240 × 0.85 = 204)
+    // TC-010-2 dedicated column minimum (REQ-004): datetime 118 × 0.85 = 100 floors at 110
     await first.view.select(widthSelect, 'compact')
     await first.view.settled()
-    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 204), '紧凑档列宽 204 应存在')
+    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 110), '紧凑档 datetime 列触底独立最小宽 110 应存在')
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
     // Collapse the lower region → storage write + file tree hidden
@@ -349,7 +349,7 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     })
     await second.view.settled()
     assert.deepEqual(second.view.errors, [])
-    assert(treeHasNode(second.view.drawnTree(), 'Box', 'width', 300), '重开后宽松档列宽应恢复')
+    assert(treeHasNode(second.view.drawnTree(), 'Box', 'width', 188), '重开后宽松档列宽应恢复')
     assert(!hasButton(second.view, 'note.txt'), '重开后下区折叠应恢复')
     // Expanding restores visibility
     const expandButton = second.view.findAll({ type: 'IconButton', label: 'Expand changes' })[0]

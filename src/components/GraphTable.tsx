@@ -1,45 +1,32 @@
-// CMP-002 GraphTable: the upper region's seven-column commit table (datetime/refs/graph/message/author/changes/SHA).
+// CMP-002 GraphTable: the upper region's seven-column commit table, revamped order
+// refs → graph → message(grow) → author → datetime → sha → changes (REQ-001).
 // E-04/D-006 adjustment: component panels have no DOM/SVG or scroll-position feedback → the graph
 // column is a fixed-width lane glyph column, rendered page-wide + a Load-more button for paging
 // (the host Table component takes scalar cells only and cannot carry the graph column, so this view is custom-drawn).
-import { Badge, Box, Button, EmptyState, Row, Spinner, Text } from 'orca'
+// Revamp: the message cell grows into the remaining panel width (REQ-003), every column carries its
+// own minimum width (REQ-004, metrics in ./logic/table-metrics.mjs), a 1px row separator sits between
+// rows with a gap over the graph column so lane verticals stay continuous (REQ-011/REQ-010), and
+// branches checked out by a worktree show a folder icon with the worktree path tooltip (REQ-009).
+import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { CommitRow } from '../protocol'
 import { stringsFor } from '../i18n.mjs'
 import type { Strings } from '../i18n.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
+import { BASE_WIDTHS, formatDatetime, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LANE_SLOT_PX, LaneGlyph } from './LaneGlyph'
 
-/** Base fixed column widths (px): datetime/refs/message/author/changes/SHA; the graph column scales with lane count. */
-const COL_DATETIME = 92
-const COL_REFS = 150
-const COL_MESSAGE = 240
-const COL_AUTHOR = 96
-const COL_CHANGES = 76
-const COL_SHA = 72
+/** Preset type re-export (RepoBar and the panel import it from here, D-009). */
+export type { WidthPreset } from '../logic/table-metrics.mjs'
 
-/** Column-width presets (the host panel has no drag events, so drag-resizing becomes presets, D-009; remembered via atom persist). */
-export type WidthPreset = 'compact' | 'normal' | 'wide'
-
-/** Preset → scale factor. */
-export const WIDTH_PRESETS: Record<WidthPreset, number> = {
-  compact: 0.85,
-  normal: 1,
-  wide: 1.25
-}
-
-/** Per-column minimum width (px; the compact preset is the floor, matching the original min-width constraint). */
-export const MIN_COL_PX = 48
-
-/** Base width × preset scale, rounded and clamped to the minimum width. */
-export function scalePx(base: number, scale: number): number {
-  return Math.max(MIN_COL_PX, Math.round(base * scale))
-}
+/** Fixed-width metric columns (message grows, so it has no base width). */
+type FixedCol = Exclude<MetricColId, 'message'>
 
 /** Row view model: one shape for commit rows and the WIP virtual row. */
 export interface TableRowVM {
   kind: 'commit' | 'wip'
   sha: string
-  /** Displayed as MM-DD HH:mm; empty on the WIP row. */
+  /** Displayed as yyyy/mm/dd hh:mm (REQ-002); empty on the WIP row. */
   datetime: string
   /** Raw refs decoration ('HEAD -> x' / remotes / 'tag: x'). */
   refs: string[]
@@ -55,6 +42,8 @@ export interface TableRowVM {
   ahead: number | null
   /** Commits behind upstream. */
   behind: number | null
+  /** Worktree root path checking out one of this row's branches (null when none, REQ-009). */
+  worktree: string | null
 }
 
 /** GraphTable props. */
@@ -73,7 +62,7 @@ export interface GraphTableProps {
   highlightSha: string | null
   /** Row selection (linked to the lower region, recorded state in P4). */
   onRowSelect: (sha: string) => void
-  /** SHA press (host has no clipboard; reveals the full SHA instead, E-05). */
+  /** SHA press (host has no clipboard; reveals the full SHA instead, E-05 / P0 Q-001 downgrade). */
   onShaPress: (sha: string) => void
   /** Column-width preset scale factor (1 is the normal preset). */
   widthScale: number
@@ -129,13 +118,7 @@ export function classifyRefs(refs: string[], t: Strings): RefBadgeVM[] {
   return out
 }
 
-/** Strict ISO time → short 'MM-DD HH:mm' display. */
-export function formatDatetime(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso)
-  return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : iso
-}
-
-/** CommitRow → row view model (ahead/behind filled by the caller). */
+/** CommitRow → row view model (ahead/behind and worktree filled by the caller). */
 export function commitToVM(commit: CommitRow): TableRowVM {
   return {
     kind: 'commit',
@@ -150,7 +133,8 @@ export function commitToVM(commit: CommitRow): TableRowVM {
     del: commit.del,
     isHead: false,
     ahead: null,
-    behind: null
+    behind: null,
+    worktree: null
   }
 }
 
@@ -188,12 +172,13 @@ function AheadBehind(props: { ahead: number | null; behind: number | null; t: St
 }
 
 /**
- * Seven-column commit table: header + glyph line sequence + load-more.
+ * Seven-column commit table: header + glyph line sequence + row separators + load-more.
  */
 export function GraphTable(props: GraphTableProps) {
   const t = stringsFor(props.locale)
-  // Effective column widths after preset scaling (every column goes through colW so preset switches stay table-wide consistent)
-  const colW = (base: number): number => scalePx(base, props.widthScale)
+  // Effective column widths after preset scaling (every fixed column goes through colW so preset
+  // switches stay table-wide consistent; each column clamps at its own minimum, REQ-004)
+  const colW = (col: FixedCol): number => scalePx(BASE_WIDTHS[col], props.widthScale, MIN_WIDTHS[col])
   const graphWidth = props.laneCount * LANE_SLOT_PX + 8
   if (props.loading) {
     return (
@@ -217,29 +202,30 @@ export function GraphTable(props: GraphTableProps) {
   const header = (
     <Box direction="row" align="center" height={24} background="muted" shrink={false}>
       <Box width={2} height={24} shrink={false} />
-      <Box direction="row" align="center" paddingX="sm" shrink={false}>
-        <Box width={colW(COL_DATETIME)} shrink={false}>
-          <Text size="xs" weight="semibold" muted>{t.columns.datetime}</Text>
-        </Box>
-        <Box width={colW(COL_REFS)} shrink={false}>
+      {/* Left column group grows so the message cell absorbs the remaining panel width (REQ-003) */}
+      <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
+        <Box width={colW('refs')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.refs}</Text>
         </Box>
         <Box width={graphWidth} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.graph}</Text>
         </Box>
-        <Box width={colW(COL_MESSAGE)} shrink={false}>
-          <Text size="xs" weight="semibold" muted>{t.columns.message}</Text>
+        <Box grow shrink minWidth={MIN_WIDTHS.message}>
+          <Text size="xs" weight="semibold" muted truncate>{t.columns.message}</Text>
         </Box>
-        <Box width={colW(COL_AUTHOR)} shrink={false}>
+        <Box width={colW('author')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.author}</Text>
-        </Box>
-        <Box width={colW(COL_CHANGES)} shrink={false}>
-          <Text size="xs" weight="semibold" muted>{t.columns.changes}</Text>
         </Box>
       </Box>
       <Box direction="row" align="center" paddingX="sm" shrink={false}>
-        <Box width={colW(COL_SHA)} shrink={false}>
+        <Box width={colW('datetime')} shrink={false}>
+          <Text size="xs" weight="semibold" muted>{t.columns.datetime}</Text>
+        </Box>
+        <Box width={colW('sha')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.sha}</Text>
+        </Box>
+        <Box width={colW('changes')} shrink={false}>
+          <Text size="xs" weight="semibold" muted>{t.columns.changes}</Text>
         </Box>
       </Box>
     </Box>
@@ -249,16 +235,17 @@ export function GraphTable(props: GraphTableProps) {
       {header}
       {props.lines.map((line, index) => {
         if (line.kind === 'elbow') {
-          // Elbow line: non-interactive, same column widths as commit rows (including Button padding alignment)
+          // Elbow line: non-interactive, same column skeleton as commit rows (graph x-position parity)
           return (
             <Box key={`elbow-${index}`} direction="row" align="center" height={24} shrink={false}>
               <Box width={2} height={24} shrink={false} />
-              <Box direction="row" align="center" paddingX="sm" shrink={false}>
-                <Box width={colW(COL_DATETIME)} shrink={false} />
-                <Box width={colW(COL_REFS)} shrink={false} />
+              <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
+                <Box width={colW('refs')} shrink={false} />
                 <Box width={graphWidth} shrink={false}>
                   <LaneGlyph slots={line.slots} />
                 </Box>
+                <Box grow shrink minWidth={MIN_WIDTHS.message} />
+                <Box width={colW('author')} shrink={false} />
               </Box>
             </Box>
           )
@@ -271,48 +258,84 @@ export function GraphTable(props: GraphTableProps) {
         const highlighted = props.highlightSha === row.sha
         const badges = classifyRefs(row.refs, t)
         return (
-          <Box
-            key={row.sha}
-            direction="row"
-            align="center"
-            height={24}
-            background={selected ? 'accent' : highlighted ? 'warning' : 'none'}
-            shrink={false}
-          >
-            {/* Left bar marker for the HEAD row */}
-            <Box width={2} height={24} background={row.isHead ? 'accent' : 'none'} shrink={false} />
-            {/* Row body: pure Box column layout (E-07: Button takes text-only children, whole-row press is impossible, so selection happens via the short SHA) */}
-            <Box direction="row" align="center" gap="none" paddingX="sm" shrink={false}>
-              <Box width={colW(COL_DATETIME)} shrink={false}>
-                <Text size="xs" muted>{row.datetime || '–'}</Text>
+          <Box key={`row-${row.sha}`} direction="column" shrink={false}>
+            {/* Row separator before every row except the very first line (REQ-011); the graph
+                column segment stays transparent so lane verticals run continuous (REQ-010) */}
+            {index > 0 ? (
+              <Box direction="row" align="center" height={1} shrink={false}>
+                <Box width={2} height={1} shrink={false} />
+                <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
+                  <Box width={colW('refs')} height={1} background="muted" shrink={false} />
+                  <Box width={graphWidth} height={1} shrink={false} />
+                  <Box height={1} background="muted" grow />
+                  <Box width={colW('author')} height={1} background="muted" shrink={false} />
+                </Box>
+                <Box direction="row" align="center" paddingX="sm" shrink={false}>
+                  <Box width={colW('datetime')} height={1} background="muted" shrink={false} />
+                  <Box width={colW('sha')} height={1} background="muted" shrink={false} />
+                  <Box width={colW('changes')} height={1} background="muted" shrink={false} />
+                </Box>
               </Box>
-              <Box width={colW(COL_REFS)} direction="row" align="center" gap="xs" shrink={false}>
-                {row.kind === 'wip' ? <Badge tone="warning">{t.ui.wipBadge}</Badge> : null}
-                {badges.slice(0, 2).map((badge, i) => (
-                  <Badge key={`${badge.label}-${i}`} tone={badge.tone}>
-                    {badge.label}
-                  </Badge>
-                ))}
-                <AheadBehind ahead={row.ahead} behind={row.behind} t={t} />
+            ) : null}
+            <Box
+              direction="row"
+              align="center"
+              height={24}
+              background={selected ? 'accent' : highlighted ? 'warning' : 'none'}
+              shrink={false}
+            >
+              {/* Left bar marker for the HEAD row */}
+              <Box width={2} height={24} background={row.isHead ? 'accent' : 'none'} shrink={false} />
+              {/* Row body: pure Box column layout (E-07: Button takes text-only children, whole-row
+                  press is impossible, so selection happens via the short SHA) */}
+              <Box direction="row" align="center" gap="none" paddingX="sm" grow shrink={false}>
+                <Box width={colW('refs')} direction="row" align="center" gap="xs" shrink={false}>
+                  {row.kind === 'wip' ? <Badge tone="warning">{t.ui.wipBadge}</Badge> : null}
+                  {badges.slice(0, 2).map((badge, i) => (
+                    <Badge key={`${badge.label}-${i}`} tone={badge.tone}>
+                      {badge.label}
+                    </Badge>
+                  ))}
+                  <AheadBehind ahead={row.ahead} behind={row.behind} t={t} />
+                  {/* Worktree marker beside the pills: the branch is checked out by a worktree
+                      (REQ-009 / 3A; tooltip carries the worktree root path) */}
+                  {row.worktree !== null ? (
+                    <IconButton
+                      icon="folder"
+                      label={t.ui.worktreeLabel}
+                      tooltip={row.worktree}
+                      variant="ghost"
+                      size="xs"
+                      disabled={false}
+                      onPress={() => props.onShaPress(row.sha)}
+                    />
+                  ) : null}
+                </Box>
+                <Box width={graphWidth} shrink={false}>
+                  <LaneGlyph slots={line.slots} />
+                </Box>
+                <Box grow shrink minWidth={MIN_WIDTHS.message}>
+                  <Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>
+                </Box>
+                <Box width={colW('author')} shrink={false}>
+                  <Text size="xs" muted truncate>{row.author}</Text>
+                </Box>
               </Box>
-              <Box width={graphWidth} shrink={false}>
-                <LaneGlyph slots={line.slots} />
+              <Box direction="row" align="center" gap="none" paddingX="sm" shrink={false}>
+                <Box width={colW('datetime')} shrink={false}>
+                  <Text size="xs" muted>{row.datetime || '–'}</Text>
+                </Box>
+                {/* Short SHA: press to select the row and reveal the full SHA (P0 Q-001: execCommand
+                    copy is not viable in the host frame, display-only downgrade per 2A) */}
+                <Box width={colW('sha')} shrink={false}>
+                  <Button variant="ghost" size="xs" disabled={false} onPress={() => props.onShaPress(row.sha)}>
+                    {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
+                  </Button>
+                </Box>
+                <Box width={colW('changes')} shrink={false}>
+                  <ChangesBar files={row.files} add={row.add} mod={row.mod} del={row.del} />
+                </Box>
               </Box>
-              <Box width={colW(COL_MESSAGE)} shrink={false}>
-                <Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>
-              </Box>
-              <Box width={colW(COL_AUTHOR)} shrink={false}>
-                <Text size="xs" muted truncate>{row.author}</Text>
-              </Box>
-              <Box width={colW(COL_CHANGES)} shrink={false}>
-                <ChangesBar files={row.files} add={row.add} mod={row.mod} del={row.del} />
-              </Box>
-            </Box>
-            {/* Short SHA: press to select the row and reveal the full SHA (host panel has no clipboard, E-05; Button takes text-only children, E-07) */}
-            <Box width={colW(COL_SHA)} shrink={false}>
-              <Button variant="ghost" size="xs" disabled={false} onPress={() => props.onShaPress(row.sha)}>
-                {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
-              </Button>
             </Box>
           </Box>
         )

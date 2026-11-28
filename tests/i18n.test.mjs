@@ -84,7 +84,8 @@ const V010_UI_KEYS = [
   'widthWide',
   'wipBadge',
   'wipRowMessage',
-  'workspaceRootPrefix'
+  'workspaceRootPrefix',
+  'worktreeLabel'
 ].join(',')
 
 test('TC-101-1 zh* locales resolve the ZH pack; en/undefined resolve the EN default', () => {

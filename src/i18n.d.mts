@@ -35,6 +35,7 @@ export interface Strings {
     aheadPrefix: string
     behindPrefix: string
     detachedBranch: string
+    worktreeLabel: string
     rootRepoSuffix: string
     workspaceRootPrefix: string
     shaRevealLabel: string

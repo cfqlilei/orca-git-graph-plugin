@@ -21,8 +21,10 @@ import { buildGlyphLines, layoutLanes } from './logic/lane-layout.mjs'
 import { compileSearch, workerSearchFields } from './logic/search-matcher.mjs'
 import { LANE_PALETTE_SIZE } from './components/LaneGlyph'
 import { RepoBar } from './components/RepoBar'
-import { commitToVM, GraphTable, WIDTH_PRESETS } from './components/GraphTable'
-import type { TableRowVM, WidthPreset } from './components/GraphTable'
+import { commitToVM, GraphTable } from './components/GraphTable'
+import type { TableRowVM } from './components/GraphTable'
+import { WIDTH_PRESETS } from './logic/table-metrics.mjs'
+import type { WidthPreset } from './logic/table-metrics.mjs'
 import { buildFileTree } from './components/FileTree'
 import type { FileEntryVM } from './components/FileTree'
 import { LowerRegion } from './components/LowerRegion'
@@ -110,10 +112,25 @@ const layoutInput = derived(() => {
 })
 const layout = derived(() => layoutLanes(read(layoutInput), { paletteSize: LANE_PALETTE_SIZE }))
 const glyph = derived(() => buildGlyphLines(read(layoutInput), read(layout), { wipSha: 'WIP' }))
-// sha → row view model (ahead/behind follows the current branch row; the WIP row takes branchInfo)
+// sha → row view model (ahead/behind follows the current branch row; the WIP row takes branchInfo;
+// worktree follows the first row ref that is a local branch checked out by a worktree, REQ-009)
 const rowsBySha = derived(() => {
   const head = read(headSha)
   const headBranch = read(branchList).find((branch) => branch.isHead) ?? null
+  const worktreeByBranch = new Map(
+    read(branchList).filter((branch) => branch.worktree !== null).map((branch) => [branch.name, branch.worktree as string])
+  )
+  /** First worktree path among the row's local-branch refs (arrow form stripped; remotes carry '/'). */
+  const worktreeOf = (refs: string[]): string | null => {
+    for (const ref of refs) {
+      const branch = ref.startsWith('HEAD -> ') ? ref.slice(8) : ref
+      const worktree = worktreeByBranch.get(branch)
+      if (worktree !== undefined) {
+        return worktree
+      }
+    }
+    return null
+  }
   const map = new Map<string, TableRowVM>()
   for (const commit of read(commits)) {
     const vm = commitToVM(commit)
@@ -122,6 +139,7 @@ const rowsBySha = derived(() => {
       vm.ahead = headBranch.ahead
       vm.behind = headBranch.behind
     }
+    vm.worktree = worktreeOf(commit.refs)
     map.set(commit.sha, vm)
   }
   const status = read(wip)
@@ -139,7 +157,8 @@ const rowsBySha = derived(() => {
       del: status.summary.del,
       isHead: false,
       ahead: status.branchInfo?.ahead ?? null,
-      behind: status.branchInfo?.behind ?? null
+      behind: status.branchInfo?.behind ?? null,
+      worktree: worktreeOf(read(currentRepo)?.branch ? [read(currentRepo)?.branch ?? ''] : [])
     })
   }
   return map

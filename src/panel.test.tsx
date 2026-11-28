@@ -313,6 +313,191 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
   }
 })
 
+// ---- Revamp plan P2: TC-001 column order / TC-003 message grow + row separators (REQ-001/003/011) ----
+
+/** Collect all Text contents inside a subtree, in child order. */
+function subtreeTexts(node: TreeNode | null | undefined): string[] {
+  if (!node || typeof node === 'string') {
+    return []
+  }
+  const out: string[] = []
+  for (const child of node.children ?? []) {
+    if (typeof child === 'string') {
+      out.push(child)
+    } else if (child.type === 'Text') {
+      out.push(subtreeText(child))
+    } else {
+      out.push(...subtreeTexts(child))
+    }
+  }
+  return out
+}
+
+/** Count subtree nodes matching pred (depth-first). */
+function countNodes(node: TreeNode | null | undefined, pred: (candidate: TreeNode) => boolean): number {
+  if (!node || typeof node === 'string') {
+    return 0
+  }
+  const own = pred(node) ? 1 : 0
+  const childCount = (node.children ?? []).reduce(
+    (sum, child) => sum + (typeof child === 'string' ? 0 : countNodes(child, pred)),
+    0
+  )
+  return own + childCount
+}
+
+/** First subtree node matching pred (depth-first). */
+function findNode(
+  node: TreeNode | null | undefined,
+  pred: (candidate: TreeNode) => boolean
+): TreeNode | null {
+  if (!node || typeof node === 'string') {
+    return null
+  }
+  if (pred(node)) {
+    return node
+  }
+  for (const child of node.children ?? []) {
+    if (typeof child !== 'string') {
+      const hit = findNode(child, pred)
+      if (hit) {
+        return hit
+      }
+    }
+  }
+  return null
+}
+
+test('TC-001-1 正常：表头列序为 分支/标记→图形→消息→作者→时间→SHA→变更；时间带年份', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const header = findNode(view.drawnTree(), (n) => n.type === 'Box' && n.props?.height === 24 && n.props?.background === 'muted')
+    assert(header !== null, '表头行应存在（height 24 muted 背景）')
+    const labels = subtreeTexts(header).filter((value) => value.trim() !== '')
+    assert.deepEqual(
+      labels,
+      ['Refs', 'Graph', 'Message', 'Author', 'Date', 'SHA', 'Changes'],
+      '表头列序应为 refs→graph→message→author→datetime→sha→changes'
+    )
+    // REQ-002 integration echo: commit rows render yyyy/mm/dd hh:mm datetimes
+    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(texts.some((value) => value === '2026/11/01 10:00'), '提交行时间应为 2026/11/01 10:00 形态')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-001-2 边界：无 refs 装饰的提交行各列仍渲染对齐', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // The initial commit carries no branch decoration (HEAD -> main points at the merge)
+    const row = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n).includes('初始提交')
+    )
+    assert(row !== null, '初始提交行应存在')
+    const rowText = subtreeText(row)
+    assert(rowText.includes('2026/11/01 10:00'), '行内应含时间列')
+    assert(rowText.includes('测试作者'), '行内应含作者列')
+    // Same row carries its short SHA (7 hex) in the SHA column
+    const short = rowText.match(/[0-9a-f]{7}/)
+    assert(short !== null, '行内应含短 SHA 列')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-001-3 异常：空仓进入 EmptyState 不渲染表头', async () => {
+  const emptyRoot = await tmpRoot()
+  await mkdir(emptyRoot, { recursive: true })
+  await git(emptyRoot, 'init', '-b', 'main')
+  try {
+    const { view, stop } = await mountPanel({ workspaceRoot: emptyRoot })
+    await view.settled()
+    assert(
+      view.findAll({ type: 'EmptyState' }).some((element) => element.label === 'No commits'),
+      '空仓应显示无提交空态'
+    )
+    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(!texts.includes('Message'), '空仓不应渲染表头')
+    assert(!texts.includes('Refs'), '空仓不应渲染表头（refs）')
+    await view.unmount()
+    stop()
+  } finally {
+    await cleanup()
+  }
+})
+
+test('TC-003-1 正常：消息列 Box grow 弹性占满；TC-003-2 长消息保留 truncate', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const growBox = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.grow === true && n.props?.minWidth === 120 && subtreeText(n).includes('合并分支')
+    )
+    assert(growBox !== null, '消息列应 grow 弹性占满剩余宽（minWidth 120 独立最小宽）')
+    // Truncate stays on the message Text nodes (narrow-panel degradation, REQ-003)
+    const messageText = view.findAll({ type: 'Text' }).find((element) => element.text === '合并分支')
+    assert(messageText !== undefined, '合并提交消息应渲染')
+    assert.equal(messageText.props.truncate, true, '消息 Text 应带 truncate')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-003-3 边界：WIP 行同样带分隔线且末行不重复；REQ-009 folder 图标渲染', async () => {
+  await ensureFixture()
+  await appendFile(join(root, 'a.txt'), 'dirty\n')
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // 5 rows (WIP + merge + branch + second + initial) → 4 separators, none trailing.
+    // The separator renders as a height-1 row container (muted segments inside, graph-column gap).
+    const separators = countNodes(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === 1 && n.props?.direction === 'row'
+    )
+    assert.equal(separators, 4, '4 条行分隔线（5 行之间，末行不重复）')
+    // Worktree icon: the checked-out branch row carries a folder IconButton (REQ-009 / 3A)
+    const folderIcons = view.findAll({ type: 'IconButton' }).filter((element) => element.props.icon === 'folder')
+    assert(folderIcons.length > 0, '检出分支行应渲染 folder 工作树图标')
+    assert(
+      String(folderIcons[0].props.tooltip ?? '').length > 0,
+      'folder 图标 tooltip 应携带工作树路径'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
 /** Tree node (minimal type face of the drawnTree structure). */
 interface TreeNode {
   type?: string
