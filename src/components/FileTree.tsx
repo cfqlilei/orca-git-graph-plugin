@@ -132,12 +132,33 @@ function fileStatText(file: FileEntryVM, t: Strings): string {
   return `+${file.add} -${file.del}`
 }
 
+/**
+ * Flatten the tree into its file entries (list view source; sorted by full path).
+ * @param nodes root node list
+ */
+export function flattenFiles(nodes: FileTreeNode[]): FileEntryVM[] {
+  const out: FileEntryVM[] = []
+  const walk = (list: FileTreeNode[]): void => {
+    for (const node of list) {
+      if (node.kind === 'dir') {
+        walk(node.children)
+      } else if (node.file) {
+        out.push(node.file)
+      }
+    }
+  }
+  walk(nodes)
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
 /** FileTree props. */
 export interface FileTreeProps {
   /** Host UI language (resolved by the panel; components never read env). */
   locale: string
   /** Grouped-tree root list. */
   nodes: FileTreeNode[]
+  /** View mode: 'tree' groups by directory (default), 'list' flattens full paths (REQ-013). */
+  viewMode?: 'tree' | 'list'
   /** Set of collapsed directory paths. */
   collapsed: Set<string>
   /** Directory collapse/expand. */
@@ -154,9 +175,52 @@ export interface FileTreeProps {
 
 /**
  * Changed-file tree: directory rows (IconButton collapse/expand) + file rows (status letter + file name + line stats).
+ * The list view renders flat full-path rows instead, reusing the same status/stat presentation.
  */
 export function FileTree(props: FileTreeProps) {
   const t = stringsFor(props.locale)
+  if (props.viewMode === 'list') {
+    // Flat list: one row per file, full path, no directory rows (REQ-013)
+    const files = flattenFiles(props.nodes)
+    const listCapped = files.length > props.rowCap
+    const listRows = listCapped ? files.slice(0, props.rowCap) : files
+    return (
+      <Box direction="column" gap="none">
+        {listRows.map((file) => (
+          <Box
+            key={`list-${file.path}`}
+            direction="row"
+            align="center"
+            gap="xs"
+            height={22}
+            background={props.selectedFile === file.path ? 'accent' : 'none'}
+            shrink={false}
+          >
+            <Box width={12} shrink={false}>
+              <Text size="xs" tone={statusTone(file.status)}>{file.status.slice(0, 1)}</Text>
+            </Box>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={false}
+              onPress={() => props.onSelectFile(file.path)}
+            >
+              {file.path}
+            </Button>
+            <Text size="xs" muted truncate>{fileStatText(file, t)}</Text>
+          </Box>
+        ))}
+        {listCapped ? (
+          <Box direction="row" align="center" gap="xs" shrink={false}>
+            <Text size="xs" muted>{rowsShownLine(props.locale, props.rowCap, files.length)}</Text>
+            <Button variant="outline" size="xs" disabled={false} onPress={props.onRaiseCap}>
+              {t.ui.showMoreFiles}
+            </Button>
+          </Box>
+        ) : null}
+      </Box>
+    )
+  }
   const allRows = flattenVisible(props.nodes, props.collapsed)
   const capped = allRows.length > props.rowCap
   const rows = capped ? allRows.slice(0, props.rowCap) : allRows

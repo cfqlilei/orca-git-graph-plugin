@@ -1,11 +1,19 @@
-// Lower change-region assembly: collapse header + stat line (N files changed +A ~M -D) + FileTree + DiffViewer.
-// The host component panel has no drag events (E-04), so the original draggable splitter becomes a collapse/expand toggle (D-008).
-import { Box, Button, Callout, IconButton, Row, Spinner, Text } from 'orca'
+// Lower change-region assembly: collapse header + selected-commit row + view tabs + stat line
+// (N files changed +A ~M -D) + FileTree + DiffViewer.
+// The host component panel has no drag events (E-04), so the original draggable splitter becomes a
+// collapse/expand toggle (D-008). Revamp: the selected-commit row shows the short sha as monospace
+// Code (REQ-012, Q-001 downgrade — execCommand copy returned false in the host frame, so no copy
+// icon renders and the upper-region short-SHA press keeps revealing the full SHA); Tabs switch the
+// file area between the grouped tree and a flat full-path list (REQ-013).
+import { Box, Button, Callout, Code, IconButton, Row, Spinner, Tab, Tabs, Text } from 'orca'
 import { statLine, stringsFor } from '../i18n.mjs'
 import { FileTree } from './FileTree'
 import type { FileEntryVM, FileTreeNode } from './FileTree'
 import { DiffViewer } from './DiffViewer'
 import type { DiffMode, DiffViewState } from './DiffViewer'
+
+/** File-area view mode (REQ-013). */
+export type FileView = 'tree' | 'list'
 
 /** File-list data-plane state. */
 export interface FilesState {
@@ -22,6 +30,11 @@ export interface LowerRegionProps {
   /** Lower-region collapsed state (remembered via atom persist, TC-010). */
   collapsed: boolean
   onToggleCollapsed: () => void
+  /** Selected commit sha ('WIP' for the working-tree row, REQ-012). */
+  selectedSha: string | null
+  /** File-area view mode (remembered via atom persist, REQ-013). */
+  fileView: FileView
+  onViewChange: (view: FileView) => void
   filesState: FilesState
   /** Grouped-tree roots (built from files on the panel side). */
   treeNodes: FileTreeNode[]
@@ -42,7 +55,7 @@ export interface LowerRegionProps {
 }
 
 /**
- * Lower change region: file tree and inline diff of the selected commit/WIP.
+ * Lower change region: selected-commit row, file tree/list tabs and inline diff of the selected commit/WIP.
  */
 export function LowerRegion(props: LowerRegionProps) {
   const t = stringsFor(props.locale)
@@ -56,6 +69,8 @@ export function LowerRegion(props: LowerRegionProps) {
           props.filesState.summary.del
         )
       : null
+  // Selected-commit row content: the WIP row shows its message text, commits their short sha
+  const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? t.ui.wipRowMessage : props.selectedSha.slice(0, 7)
   return (
     <Box direction="column" gap="sm" border={true} padding="sm">
       <Row gap="xs" align="center">
@@ -76,6 +91,12 @@ export function LowerRegion(props: LowerRegionProps) {
       </Row>
       {props.collapsed ? null : (
         <Box direction="column" gap="sm">
+          {selectedCode !== null ? (
+            <Row gap="xs" align="center">
+              <Text size="xs" muted>{t.ui.selectedCommitLabel}</Text>
+              <Code>{selectedCode}</Code>
+            </Row>
+          ) : null}
           {props.filesState.status === 'loading' ? (
             <Spinner label={t.ui.loading} />
           ) : props.filesState.status === 'error' ? (
@@ -90,18 +111,42 @@ export function LowerRegion(props: LowerRegionProps) {
               {t.ui.noFilesDesc}
             </Text>
           ) : (
-            <Box direction="column" gap="none" height={180} scroll="y" shrink={false}>
-              <FileTree
-                locale={props.locale}
-                nodes={props.treeNodes}
-                collapsed={props.collapsedDirs}
-                onToggleDir={props.onToggleDir}
-                selectedFile={props.selectedFile}
-                onSelectFile={props.onSelectFile}
-                rowCap={props.fileRowCap}
-                onRaiseCap={props.onRaiseFiles}
-              />
-            </Box>
+            <Tabs
+              label={t.ui.fileViewLabel}
+              value={props.fileView}
+              onChange={(value) => props.onViewChange(value === 'list' ? 'list' : 'tree')}
+            >
+              <Tab value="tree" label={t.ui.fileViewTree} icon="folder">
+                <Box direction="column" gap="none" height={180} scroll="y" shrink={false}>
+                  <FileTree
+                    locale={props.locale}
+                    nodes={props.treeNodes}
+                    viewMode="tree"
+                    collapsed={props.collapsedDirs}
+                    onToggleDir={props.onToggleDir}
+                    selectedFile={props.selectedFile}
+                    onSelectFile={props.onSelectFile}
+                    rowCap={props.fileRowCap}
+                    onRaiseCap={props.onRaiseFiles}
+                  />
+                </Box>
+              </Tab>
+              <Tab value="list" label={t.ui.fileViewList} icon="file-text">
+                <Box direction="column" gap="none" height={180} scroll="y" shrink={false}>
+                  <FileTree
+                    locale={props.locale}
+                    nodes={props.treeNodes}
+                    viewMode="list"
+                    collapsed={props.collapsedDirs}
+                    onToggleDir={props.onToggleDir}
+                    selectedFile={props.selectedFile}
+                    onSelectFile={props.onSelectFile}
+                    rowCap={props.fileRowCap}
+                    onRaiseCap={props.onRaiseFiles}
+                  />
+                </Box>
+              </Tab>
+            </Tabs>
           )}
           <DiffViewer
             locale={props.locale}

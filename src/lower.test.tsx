@@ -47,6 +47,8 @@ async function ensureFixture(): Promise<void> {
   await writeFile(join(root, 'big.txt'), `${Array.from({ length: 2000 }, () => 'X'.repeat(40)).join('\n')}\n`)
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '超大文件')
+  // Empty change commit (commit.files returns zero files → the ready-but-empty lower state)
+  await git(root, 'commit', '--allow-empty', '-m', '空变更提交')
   // WIP: modify b.txt + untracked note.txt
   await appendFile(join(root, 'b.txt'), 'B4\n')
   await writeFile(join(root, 'note.txt'), 'note\n')
@@ -124,6 +126,124 @@ function hasButton(view: { findAll: (q: { type: string; text?: string }) => Arra
 function hasCalloutInclude(view: { findAll: (q: { type: string }) => Array<{ text: string }> }, needle: string): boolean {
   return view.findAll({ type: 'Callout' }).some((element) => element.text.includes(needle))
 }
+
+// ---- Revamp plan P5: TC-009 selected-commit row (Q-001 downgrade) / TC-010 tree-list tabs ----
+
+test('TC-009(r)-1 正常：选中提交行渲染 Code 短 sha；WIP 行显示文案（降级无 copy 图标）', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [])
+    // Default selection = WIP (dirty files exist) → the selected row carries the WIP message, not a sha
+    const wipCodes = view.findAll({ type: 'Code' }).map((element) => element.text)
+    assert(wipCodes.some((value) => value === 'Working changes'), 'WIP 选中行应显示文案而非 sha')
+    // Press a commit short SHA → the selected-commit row shows that 7-hex code
+    const shaButtons = view.findAll({ type: 'Button' }).filter((button) => /^[0-9a-f]{7}$/.test(String(button.text)))
+    assert(shaButtons.length > 0, 'SHA 短码按钮应存在')
+    await view.press(shaButtons[1])
+    await view.settled()
+    assert.deepEqual(view.errors, [], '切换选中后树校验零错误')
+    const codes = view.findAll({ type: 'Code' }).map((element) => element.text)
+    assert(codes.some((value) => /^[0-9a-f]{7}$/.test(value)), '选中提交行应渲染短 sha 等宽码')
+    // Q-001 downgrade (execCommand copy returned false in the host frame): no copy icon rendered
+    assert(
+      view.findAll({ type: 'IconButton' }).filter((element) => element.props.icon === 'copy').length === 0,
+      '降级形态不应渲染 copy 图标'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-010(r)-1 正常：Tabs 切换 list 视图渲染全路径平铺行且写入持久化', async () => {
+  await ensureFixture()
+  const multiSha = await shaOf('多段修改')
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const shaButton = view.findAll({ type: 'Button' }).find((button) => button.text === multiSha.slice(0, 7))
+    assert(shaButton !== undefined, '多段修改提交短码应存在')
+    await view.press(shaButton)
+    await view.settled()
+    // Tree view (default): directory rows exist
+    assert(allTexts(view).some((value) => value.includes('src/')), 'tree 视图应有目录行')
+    const tabs = view.findAll({ type: 'Tabs' })
+    assert(tabs.length === 1, '文件视图 Tabs 应存在')
+    // Switch to list: flat full-path rows, no directory rows
+    await view.select(tabs[0], 'list')
+    await view.settled()
+    assert.deepEqual(view.errors, [], 'list 视图树校验零错误')
+    assert(hasButton(view, 'src/deep/util.txt'), 'list 视图应渲染全路径平铺行')
+    assert(!allTexts(view).some((value) => value.includes('src/')), 'list 视图不应有目录行')
+    assert.equal(view.persisted.storage['layout.fileView'], 'list', '视图切换应写入 storage')
+    // Switch back to tree: directory rows restored (regression)
+    await view.select(tabs[0], 'tree')
+    await view.settled()
+    assert(allTexts(view).some((value) => value.includes('src/')), '切回 tree 视图目录行应恢复')
+    assert.equal(view.persisted.storage['layout.fileView'], 'tree', '切回应写回 storage')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-010(r)-2 持久化恢复：重开面板 fileView=list 生效', async () => {
+  await ensureFixture()
+  const multiSha = await shaOf('多段修改')
+  try {
+    const { view, stop } = await mountPanel({ storage: { 'layout.fileView': 'list' } })
+    await view.settled()
+    const shaButton = view.findAll({ type: 'Button' }).find((button) => button.text === multiSha.slice(0, 7))
+    await view.press(shaButton)
+    await view.settled()
+    assert(hasButton(view, 'src/deep/util.txt'), '重开后应保持 list 视图')
+    assert(!allTexts(view).some((value) => value.includes('src/')), '重开后不应出现目录行')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-010(r)-3 异常：空文件列表两视图均空态', async () => {
+  await ensureFixture()
+  const emptySha = await shaOf('空变更提交')
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const shaButton = view.findAll({ type: 'Button' }).find((button) => button.text === emptySha.slice(0, 7))
+    assert(shaButton !== undefined, '空变更提交短码应存在')
+    await view.press(shaButton)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '空文件态树校验零错误')
+    // Ready with zero files: the empty description shows and neither view renders rows or tabs
+    assert(
+      view.findAll({ type: 'Text' }).some((element) => element.text === 'This commit has no file changes.'),
+      '空文件列表应显示空态文案'
+    )
+    assert(view.findAll({ type: 'Tabs' }).length === 0, '零文件时不应渲染视图 Tabs')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
 
 test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折叠、状态图标', async () => {
   await ensureFixture()

@@ -30,7 +30,7 @@ import type { WidthPreset } from './logic/table-metrics.mjs'
 import { buildFileTree } from './components/FileTree'
 import type { FileEntryVM } from './components/FileTree'
 import { LowerRegion } from './components/LowerRegion'
-import type { FilesState } from './components/LowerRegion'
+import type { FilesState, FileView } from './components/LowerRegion'
 import type { DiffMode, DiffViewState } from './components/DiffViewer'
 import { stringsFor } from './i18n.mjs'
 
@@ -97,6 +97,8 @@ const lowerCollapsed = atom<boolean>('layout.lowerCollapsed', false, { persist: 
 const upperCollapsed = atom<boolean>('layout.upperCollapsed', false, { persist: 'storage' })
 const upperHeight = atom<UpperHeightTier>('layout.upperHeight', 'sm', { persist: 'storage' })
 const colWidths = atom<Record<string, number>>('layout.colWidths', {}, { persist: 'storage' })
+// File-area view mode of the lower region (REQ-013)
+const fileView = atom<FileView>('layout.fileView', 'tree', { persist: 'storage' })
 // Preference read/write failure notice (TC-010-3: in-memory value kept + explicit notice, never silent)
 const prefWarning = atom<string | null>(null)
 
@@ -695,6 +697,9 @@ export default function Panel() {
           locale={env.locale}
           collapsed={read(lowerCollapsed)}
           onToggleCollapsed={() => set(lowerCollapsed, !read(lowerCollapsed))}
+          selectedSha={read(selectedSha)}
+          fileView={read(fileView)}
+          onViewChange={(view) => set(fileView, view)}
           filesState={read(filesState)}
           treeNodes={read(treeNodes)}
           collapsedDirs={read(collapsedDirs)}

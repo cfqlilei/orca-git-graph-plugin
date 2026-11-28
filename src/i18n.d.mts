@@ -58,6 +58,10 @@ export interface Strings {
     dirCollapseLabel: string
     showMoreFiles: string
     diffModeLabel: string
+    selectedCommitLabel: string
+    fileViewLabel: string
+    fileViewTree: string
+    fileViewList: string
     diffModeSideBySide: string
     diffModeInline: string
     diffLoadFailed: string
