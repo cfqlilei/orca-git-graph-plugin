@@ -3,8 +3,9 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { writeFile } from 'node:fs/promises'
 import activate from '../worker/main.mjs'
-import { tmpRoot, cleanup, initRepo } from './helpers.mjs'
+import { tmpRoot, cleanup, git, initRepo } from './helpers.mjs'
 
 after(async () => {
   await cleanup()
@@ -20,7 +21,7 @@ function fakeOrca(rootPath) {
   const posted = []
   const logs = []
   const eventHandlers = new Map()
-  return {
+  const orca = {
     handlers,
     posted,
     logs,
@@ -50,6 +51,7 @@ function fakeOrca(rootPath) {
       logs.push(String(message))
     }
   }
+  return orca
 }
 
 test('TC-004 集成：ping 通道往返返回工作树根路径', async () => {
@@ -94,4 +96,52 @@ test('异常：请求缺少 workspaceId 时抛错（不兜底）', async () => {
     () => orca.handlers.get('ping')({}, { panel: { id: 'p' }, signal: undefined }),
     /workspaceId/
   )
+})
+
+/** 构建带真实仓库的假宿主，返回 {orca, repo}。 */
+async function fakeOrcaWithRepo() {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'repo'))
+  return { orca: fakeOrca(repo), repo, root }
+}
+
+test('P3 集成：全部数据命令处理器已注册（branches.list/graph.load/commit.files/commit.diff/wip.status）', async () => {
+  const { orca, repo } = await fakeOrcaWithRepo()
+  await activate(orca)
+  for (const name of ['branches.list', 'graph.load', 'commit.files', 'commit.diff', 'wip.status']) {
+    assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
+  }
+  // branches.list 通道往返（真实仓库）
+  const ctx = { panel: { id: 'p' }, signal: undefined }
+  const branches = await orca.handlers.get('branches.list')({ repoKey: repo }, ctx)
+  assert.equal(branches.branches[0].name, 'main')
+  assert.equal(branches.branches[0].isHead, true)
+  // graph.load 通道往返
+  const graph = await orca.handlers.get('graph.load')({ repoKey: repo }, ctx)
+  assert.equal(graph.commits.length, 1)
+  assert.match(graph.revision, /^[0-9a-f]{40}$/)
+  // wip.status 通道往返
+  const wip = await orca.handlers.get('wip.status')({ repoKey: repo }, ctx)
+  assert.equal(wip.branchInfo.head, 'main')
+})
+
+test('P3 集成：repos.scan 后 watcher 建立，.git 变更经 orca.panels.post 推送 graph.changed', async () => {
+  const { orca, repo } = await fakeOrcaWithRepo()
+  await activate(orca)
+  const ctx = { panel: { id: 'p' }, signal: undefined }
+  // 首次 repos.scan 触发 watcher 建立
+  const scan1 = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
+  assert.equal(scan1.repos.length, 1)
+  // 仓库变更 → graph.changed 推送（携带 repoKey/revision；400ms 去抖 + 轮询窗口）
+  await writeFile(join(repo, 'chg.txt'), '变更\n')
+  await git(repo, 'add', '.')
+  await git(repo, 'commit', '-m', '触发推送')
+  const start = Date.now()
+  while (orca.posted.length === 0 && Date.now() - start < 4000) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  assert.equal(orca.posted.length, 1, '应推送一次 graph.changed')
+  assert.equal(orca.posted[0].event, 'graph.changed')
+  assert.equal(orca.posted[0].payload.repoKey, scan1.repos[0].key)
+  assert.ok(typeof orca.posted[0].payload.revision === 'string' && orca.posted[0].payload.revision.length > 0)
 })

@@ -149,6 +149,33 @@ async function detectRepo(dirPath, relPath, name, errors) {
 }
 
 /**
+ * 解析仓库工作目录对应的真实 gitdir（watcher 监听目标）。
+ * @param {string} repoPath 仓库工作目录（repos.scan 返回的 key）
+ * @returns {Promise<string|null>} gitdir 路径；.git 不存在或 gitfile 目标失效返回 null
+ */
+export async function gitDirFor(repoPath) {
+  const dotGit = join(repoPath, '.git')
+  try {
+    const st = await stat(dotGit)
+    if (st.isDirectory()) {
+      return dotGit
+    }
+    if (st.isFile()) {
+      const raw = await readGitfileTarget(dotGit)
+      if (!raw) {
+        return null
+      }
+      const target = resolve(dirname(dotGit), raw)
+      const targetStat = await stat(target).catch(() => null)
+      return targetStat && targetStat.isDirectory() ? target : null
+    }
+  } catch {
+    // 无 .git
+  }
+  return null
+}
+
+/**
  * BFS 扫描 root 下深度 ≤3 的 git 仓库（含 root 自身）。
  * @param {string} root 扫描根（工作树根路径）
  * @returns {Promise<{repos: Array<{key: string, name: string, relPath: string, branch: string|null, head: string|null, isSubmodule: boolean}>, errors: string[]}>}
