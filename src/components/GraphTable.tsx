@@ -8,10 +8,13 @@
 // rows with a gap over the graph column so lane verticals stay continuous (REQ-011/REQ-010), and
 // branches checked out by a worktree show a folder icon with the worktree path tooltip (REQ-009).
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
+import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
 import { stringsFor } from '../i18n.mjs'
 import type { Strings } from '../i18n.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
+import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
+import type { LastPress } from '../logic/col-autofit.mjs'
 import { BASE_WIDTHS, formatDatetime, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LANE_SLOT_PX, LaneGlyph } from './LaneGlyph'
@@ -66,6 +69,10 @@ export interface GraphTableProps {
   onShaPress: (sha: string) => void
   /** Column-width preset scale factor (1 is the normal preset). */
   widthScale: number
+  /** Double-press column-fit overrides (colId → px; the panel persists them, REQ-006). */
+  colWidths: Record<string, number>
+  /** Column-fit toggle from a paired double press (width null restores the preset default). */
+  onColAutofit: (colId: MetricColId, width: number | null) => void
   /** Initial load in progress. */
   loading: boolean
   /** No commits (empty repo/branch or no search results). */
@@ -171,15 +178,63 @@ function AheadBehind(props: { ahead: number | null; behind: number | null; t: St
   )
 }
 
+/** Previous fit-handle press (module-level pairing state for the single panel instance). */
+let lastFitPress: LastPress | null = null
+
 /**
- * Seven-column commit table: header + glyph line sequence + row separators + load-more.
+ * Seven-column commit table: header (with fit handles) + glyph line sequence + row separators + load-more.
  */
 export function GraphTable(props: GraphTableProps) {
   const t = stringsFor(props.locale)
-  // Effective column widths after preset scaling (every fixed column goes through colW so preset
-  // switches stay table-wide consistent; each column clamps at its own minimum, REQ-004)
-  const colW = (col: FixedCol): number => scalePx(BASE_WIDTHS[col], props.widthScale, MIN_WIDTHS[col])
+  // Effective column widths: a double-press fit override wins, otherwise the preset scaling
+  // (every fixed column goes through colW so preset switches stay table-wide consistent; each
+  // column clamps at its own minimum, REQ-004)
+  const colW = (col: FixedCol): number => props.colWidths[col] ?? scalePx(BASE_WIDTHS[col], props.widthScale, MIN_WIDTHS[col])
   const graphWidth = props.laneCount * LANE_SLOT_PX + 8
+  /** Fit-handle press: pairs two presses on the same handle into a fit/restore toggle (REQ-006). */
+  const onFitPress = (colId: MetricColId): void => {
+    const now = Date.now()
+    if (isDoubleClick(lastFitPress, now, colId)) {
+      lastFitPress = null
+      if (props.colWidths[colId] !== undefined) {
+        props.onColAutofit(colId, null)
+        return
+      }
+      // Content width over the current page rows; empty pages keep the default (TC-005-3)
+      const rows = [...props.rowsBySha.values()].map((row) => ({
+        refs: row.refs.join(' '),
+        message: row.message,
+        author: row.author,
+        datetime: row.datetime,
+        sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7)
+      }))
+      const width = autofitWidth(rows, colId)
+      if (width > 0) {
+        props.onColAutofit(colId, width)
+      }
+      return
+    }
+    lastFitPress = { colId, time: now }
+  }
+  /** Small pressable handle between header cells (a plain Box takes no onPress, F-01). */
+  const fitHandle = (colId: MetricColId) => (
+    <IconButton
+      icon="more"
+      label={t.ui.colFitLabel}
+      tooltip={t.ui.colFitLabel}
+      variant="ghost"
+      size="xs"
+      disabled={false}
+      onPress={() => onFitPress(colId)}
+    />
+  )
+  /** Message cell: fixed width while a fit override exists, growing otherwise (REQ-003/006). */
+  const messageBox = (content: OrcaNode) =>
+    props.colWidths.message !== undefined ? (
+      <Box width={props.colWidths.message} shrink={false}>{content}</Box>
+    ) : (
+      <Box grow shrink minWidth={MIN_WIDTHS.message}>{content}</Box>
+    )
   if (props.loading) {
     return (
       <Row gap="xs" align="center">
@@ -207,23 +262,26 @@ export function GraphTable(props: GraphTableProps) {
         <Box width={colW('refs')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.refs}</Text>
         </Box>
+        {fitHandle('refs')}
         <Box width={graphWidth} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.graph}</Text>
         </Box>
-        <Box grow shrink minWidth={MIN_WIDTHS.message}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.message}</Text>
-        </Box>
+        {messageBox(<Text size="xs" weight="semibold" muted truncate>{t.columns.message}</Text>)}
+        {fitHandle('message')}
         <Box width={colW('author')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.author}</Text>
         </Box>
+        {fitHandle('author')}
       </Box>
       <Box direction="row" align="center" paddingX="sm" shrink={false}>
         <Box width={colW('datetime')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.datetime}</Text>
         </Box>
+        {fitHandle('datetime')}
         <Box width={colW('sha')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.sha}</Text>
         </Box>
+        {fitHandle('sha')}
         <Box width={colW('changes')} shrink={false}>
           <Text size="xs" weight="semibold" muted>{t.columns.changes}</Text>
         </Box>
@@ -244,7 +302,7 @@ export function GraphTable(props: GraphTableProps) {
                 <Box width={graphWidth} shrink={false}>
                   <LaneGlyph slots={line.slots} />
                 </Box>
-                <Box grow shrink minWidth={MIN_WIDTHS.message} />
+                {messageBox(null)}
                 <Box width={colW('author')} shrink={false} />
               </Box>
             </Box>
@@ -314,9 +372,7 @@ export function GraphTable(props: GraphTableProps) {
                 <Box width={graphWidth} shrink={false}>
                   <LaneGlyph slots={line.slots} />
                 </Box>
-                <Box grow shrink minWidth={MIN_WIDTHS.message}>
-                  <Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>
-                </Box>
+                {messageBox(<Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>)}
                 <Box width={colW('author')} shrink={false}>
                   <Text size="xs" muted truncate>{row.author}</Text>
                 </Box>

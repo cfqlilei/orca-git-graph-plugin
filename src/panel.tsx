@@ -23,6 +23,8 @@ import { LANE_PALETTE_SIZE } from './components/LaneGlyph'
 import { RepoBar } from './components/RepoBar'
 import { commitToVM, GraphTable } from './components/GraphTable'
 import type { TableRowVM } from './components/GraphTable'
+import { nextTier, UpperRegion } from './components/UpperRegion'
+import type { UpperHeightTier } from './components/UpperRegion'
 import { WIDTH_PRESETS } from './logic/table-metrics.mjs'
 import type { WidthPreset } from './logic/table-metrics.mjs'
 import { buildFileTree } from './components/FileTree'
@@ -91,6 +93,10 @@ const diffRowCap = atom(DIFF_ROW_WINDOW)
 // Layout memory (P6, persisted to storage, TC-010)
 const widthPreset = atom<WidthPreset>('layout.widthPreset', 'normal', { persist: 'storage' })
 const lowerCollapsed = atom<boolean>('layout.lowerCollapsed', false, { persist: 'storage' })
+// Revamp layout memory: upper-region shell state and per-column fit overrides (REQ-006/007/008)
+const upperCollapsed = atom<boolean>('layout.upperCollapsed', false, { persist: 'storage' })
+const upperHeight = atom<UpperHeightTier>('layout.upperHeight', 'sm', { persist: 'storage' })
+const colWidths = atom<Record<string, number>>('layout.colWidths', {}, { persist: 'storage' })
 // Preference read/write failure notice (TC-010-3: in-memory value kept + explicit notice, never silent)
 const prefWarning = atom<string | null>(null)
 
@@ -534,6 +540,17 @@ async function runSearch(): Promise<void> {
   }
 }
 
+/** Column-fit toggle from a paired double press (null restores the preset default, REQ-006). */
+function onColAutofit(colId: string, width: number | null): void {
+  const next = { ...read(colWidths) }
+  if (width === null) {
+    delete next[colId]
+  } else {
+    next[colId] = width
+  }
+  set(colWidths, next)
+}
+
 /** Runs once before the panel mounts; subscriptions are cleaned up when the panel is destroyed. */
 export function setup(ctx: PanelContext): () => void {
   ctx.subscriptions.push(
@@ -627,38 +644,51 @@ export default function Panel() {
             {t.ui.retry}
           </Button>
         </Callout>
-      ) : repoList.length === 0 && !read(loading) ? (
-        <EmptyState icon="branch" title={t.ui.noReposTitle} description={t.ui.noReposDesc} />
       ) : (
-        <GraphTable
+        <UpperRegion
           locale={env.locale}
-          lines={read(glyph).lines}
-          rowsBySha={read(displayRows)}
-          laneCount={read(glyph).laneCount}
-          selectedSha={read(selectedSha)}
-          highlightSha={read(highlightSha)}
-          onRowSelect={(sha) => set(selectedSha, sha)}
-          onShaPress={(sha) => {
-            // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children)
-            set(revealedSha, sha === 'WIP' ? t.ui.wipRowMessage : sha)
-            selectCommit(sha)
-          }}
-          widthScale={WIDTH_PRESETS[read(widthPreset)]}
-          loading={read(loading)}
-          empty={rowsEmpty}
-          emptyTitle={read(searchActive) ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
-          emptyDesc={read(searchActive) ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
-          hasMore={read(nextCursor) !== null}
-          hasNewer={read(pageStart) > 0}
-          loadingMore={read(loadingMore)}
-          onLoadMore={() => {
-            const cursor = read(nextCursor)
-            if (cursor !== null) {
-              void loadPage(cursor)
-            }
-          }}
-          onLoadNewer={() => void loadPage(Math.max(0, read(pageStart) - PAGE_ROWS))}
-        />
+          repoName={read(currentRepo)?.name ?? null}
+          collapsed={read(upperCollapsed)}
+          onToggleCollapsed={() => set(upperCollapsed, !read(upperCollapsed))}
+          heightTier={read(upperHeight)}
+          onCycleHeight={() => set(upperHeight, nextTier(read(upperHeight)))}
+        >
+          {repoList.length === 0 && !read(loading) ? (
+            <EmptyState icon="branch" title={t.ui.noReposTitle} description={t.ui.noReposDesc} />
+          ) : (
+            <GraphTable
+              locale={env.locale}
+              lines={read(glyph).lines}
+              rowsBySha={read(displayRows)}
+              laneCount={read(glyph).laneCount}
+              selectedSha={read(selectedSha)}
+              highlightSha={read(highlightSha)}
+              onRowSelect={(sha) => set(selectedSha, sha)}
+              onShaPress={(sha) => {
+                // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children)
+                set(revealedSha, sha === 'WIP' ? t.ui.wipRowMessage : sha)
+                selectCommit(sha)
+              }}
+              widthScale={WIDTH_PRESETS[read(widthPreset)]}
+              colWidths={read(colWidths)}
+              onColAutofit={onColAutofit}
+              loading={read(loading)}
+              empty={rowsEmpty}
+              emptyTitle={read(searchActive) ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
+              emptyDesc={read(searchActive) ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
+              hasMore={read(nextCursor) !== null}
+              hasNewer={read(pageStart) > 0}
+              loadingMore={read(loadingMore)}
+              onLoadMore={() => {
+                const cursor = read(nextCursor)
+                if (cursor !== null) {
+                  void loadPage(cursor)
+                }
+              }}
+              onLoadNewer={() => void loadPage(Math.max(0, read(pageStart) - PAGE_ROWS))}
+            />
+          )}
+        </UpperRegion>
       )}
       {read(repoKey) !== null ? (
         <LowerRegion

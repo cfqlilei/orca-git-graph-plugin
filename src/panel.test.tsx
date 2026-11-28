@@ -512,6 +512,136 @@ test('TC-003-3 边界：WIP 行同样带分隔线且末行不重复；REQ-009 fo
   }
 })
 
+// ---- Revamp plan P4: TC-006 upper-region shell (collapse + height tiers) / TC-005 column fit ----
+
+test('TC-006-1 正常：标题行「提交历史 · 仓库名」渲染且点击折叠隐藏表格', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [])
+    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(texts.some((value) => value.startsWith('Commit history · ggp-')), '上区标题行应为 Commit history · 仓库名')
+    const collapseButton = view.findAll({ type: 'IconButton', label: 'Collapse commit history' })[0]
+    assert(collapseButton !== undefined, '上区折叠按钮应存在')
+    await view.press(collapseButton)
+    await view.settled()
+    assert.deepEqual(view.errors, [])
+    const collapsedTexts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(!collapsedTexts.includes('Message'), '折叠后表格（表头）应隐藏')
+    assert(!collapsedTexts.some((value) => value.includes('合并分支')), '折叠后提交行应隐藏')
+    assert.equal(view.persisted.storage['layout.upperCollapsed'], true, '折叠应写入 storage')
+    const expandButton = view.findAll({ type: 'IconButton', label: 'Expand commit history' })[0]
+    await view.press(expandButton)
+    await view.settled()
+    const reopened = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(reopened.some((value) => value.includes('合并分支')), '展开后提交行应恢复')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-006-2 边界：高度档 sm→md→lg→sm 循环且容器 maxHeight 变化', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const heightButton = view.findAll({ type: 'Button' }).find((button) => String(button.text).startsWith('Height'))
+    assert(heightButton !== undefined, '高度档按钮应存在')
+    // sm (default): content container maxHeight 320
+    assert(
+      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 320) === 1,
+      'sm 档容器 maxHeight 应为 320'
+    )
+    await view.press(heightButton)
+    await view.settled()
+    assert(
+      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 480) === 1,
+      'md 档容器 maxHeight 应为 480'
+    )
+    assert.equal(view.persisted.storage['layout.upperHeight'], 'md', '高度档应写入 storage')
+    await view.press(heightButton)
+    await view.settled()
+    assert(
+      countNodes(view.drawnTree(), (n) => n.type === 'Box' && (n.props?.maxHeight === 320 || n.props?.maxHeight === 480)) === 0,
+      'lg 档容器无 maxHeight（不限高）'
+    )
+    assert.equal(view.persisted.storage['layout.upperHeight'], 'lg', 'lg 档应写入 storage')
+    await view.press(heightButton)
+    await view.settled()
+    assert(
+      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 320) === 1,
+      '循环回到 sm 档 maxHeight 320'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-006-3 异常：无选中仓时标题行显示占位且折叠不崩溃', async () => {
+  const emptyRoot = await tmpRoot()
+  await mkdir(emptyRoot, { recursive: true })
+  try {
+    const { view, stop } = await mountPanel({ workspaceRoot: emptyRoot })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '无仓挂载树校验零错误')
+    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(texts.some((value) => value.startsWith('Commit history · ')), '无仓时标题行应显示占位')
+    const collapseButton = view.findAll({ type: 'IconButton', label: 'Collapse commit history' })[0]
+    assert(collapseButton !== undefined, '无仓时折叠按钮应存在')
+    await view.press(collapseButton)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '无仓折叠后树校验零错误（不崩溃）')
+    await view.unmount()
+    stop()
+  } finally {
+    await cleanup()
+  }
+})
+
+test('TC-005 集成：双击列分隔条左列自适应并持久化，再双击还原', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const fitHandles = view.findAll({ type: 'IconButton', label: 'Fit column' })
+    assert(fitHandles.length > 0, '列头自适应分隔条应存在')
+    // Author handle: first press records, second press pairs into a double → override written
+    const authorHandle = fitHandles[2]
+    await view.press(authorHandle)
+    await view.settled()
+    await view.press(authorHandle)
+    await view.settled()
+    const override = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
+    assert(override !== undefined, 'colWidths 覆盖应写入 storage')
+    assert(typeof override?.author === 'number', 'author 列覆盖宽度应为数字')
+    // Double again → restored to the preset default (override entry removed)
+    await view.press(authorHandle)
+    await view.settled()
+    await view.press(authorHandle)
+    await view.settled()
+    const restored = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
+    assert(restored?.author === undefined, '再双击应还原默认（覆盖移除）')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
 /** Tree node (minimal type face of the drawnTree structure). */
 interface TreeNode {
   type?: string

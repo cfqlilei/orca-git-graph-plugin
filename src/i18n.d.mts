@@ -41,6 +41,11 @@ export interface Strings {
     shaRevealLabel: string
     copyUnavailableHint: string
     lowerRegionTitle: string
+    upperRegionTitle: string
+    upperCollapseLabel: string
+    upperExpandLabel: string
+    upperHeightLabel: string
+    colFitLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string
     filesChangedUnit: string
