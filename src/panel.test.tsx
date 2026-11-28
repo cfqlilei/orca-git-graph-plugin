@@ -80,9 +80,23 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     assert(texts.some((value) => value.includes('分支提交')), '分支提交信息应渲染')
     assert(texts.some((value) => value.includes('初始提交')), '初始提交信息应渲染')
     assert(texts.some((value) => value === '●'), '节点圆点应渲染')
+    // REQ-010: lane lines render as continuous solid Box segments (2px verticals through rows,
+    // elbow half-height verticals + 6px half-slot horizontal stubs), no box-drawing Text glyphs
     assert(
-      texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),
-      'lane 连线字符应渲染'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 24),
+      'lane 竖线应渲染为 2×24 实线 Box'
+    )
+    assert(
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 2),
+      'elbow 横段应渲染为 6×2 半槽 Box'
+    )
+    assert(
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 11),
+      'elbow 半高竖段应渲染为 2×11 Box'
+    )
+    assert(
+      !texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),
+      '连线不应再用字形字符渲染'
     )
     // -- WIP virtual row --
     assert(texts.some((value) => value.includes('Working changes')), 'WIP virtual row should render on top')

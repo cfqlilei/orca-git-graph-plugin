@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { layoutLanes, buildGlyphLines } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -195,4 +195,44 @@ test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色', () => {
   assert.equal(elbow[1].colorIndex, 1)
   // The lane1 vertical on the a2 row has color 1
   assert.equal(lines[2].slots[1].colorIndex, 1)
+})
+
+// ---- Revamp plan P3: arm masks for continuous Box-segment lane rendering (REQ-010) ----
+
+test('TC-008(r)-1 竖向占用槽位带 UP|DOWN mask，节点槽位无 mask', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  // a2 row (index 2): slot1 is a pass-through vertical → mask UP|DOWN
+  assert.equal(lines[2].slots[1].mask, ARM_UP | ARM_DOWN)
+  // Node slots carry no mask (the node glyph is the row's own lane content)
+  assert.equal(lines[0].slots[0].mask, undefined)
+  assert.equal(lines[2].slots[0].mask, undefined)
+})
+
+test('TC-008(r)-2 分叉 elbow 槽位带拐角 mask 组合（半高竖段+横段可派生）', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  const elbow = lines[1].slots
+  // slot0 '├' = UP|DOWN|RIGHT (trunk through + fork to the right)
+  assert.equal(elbow[0].mask, ARM_UP | ARM_DOWN | ARM_RIGHT)
+  assert.equal(elbow[0].char, '├')
+  // slot1 '╮' = DOWN|LEFT (fork lane coming down, turning left toward the parent)
+  assert.equal(elbow[1].mask, ARM_DOWN | ARM_LEFT)
+  assert.equal(elbow[1].char, '╮')
+  // Pure vertical elbow slot: '├' carries UP|DOWN|RIGHT (trunk through + merge stub)
+  const elbow2 = lines[4].slots
+  assert.equal(elbow2[0].mask, ARM_UP | ARM_DOWN | ARM_RIGHT)
+  assert.equal(elbow2[0].char, '├')
+  assert.equal(elbow2[1].mask, ARM_UP | ARM_LEFT)
+  assert.equal(elbow2[1].char, '╯')
+})
+
+test('TC-008(r)-3 空 lane/单节点无竖臂：mask 不出现', () => {
+  const commits = [c('only')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  assert.equal(lines.length, 1)
+  assert.equal(lines[0].slots[0].mask, undefined)
 })

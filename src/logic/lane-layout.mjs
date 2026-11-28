@@ -8,25 +8,25 @@
 // edge inserts an elbow line below the child row, slots map to box characters by their
 // up/down/left/right arm combination.
 
-/** Arm direction bitmasks: up/down/left/right. */
-const UP = 1
-const DOWN = 2
-const LEFT = 4
-const RIGHT = 8
+/** Arm direction bitmasks: up/down/left/right (exported for the renderer and tests). */
+export const ARM_UP = 1
+export const ARM_DOWN = 2
+export const ARM_LEFT = 4
+export const ARM_RIGHT = 8
 
 /** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
-  [UP | DOWN]: '│',
-  [LEFT | RIGHT]: '─',
-  [UP | RIGHT]: '╰',
-  [UP | LEFT]: '╯',
-  [DOWN | RIGHT]: '╭',
-  [DOWN | LEFT]: '╮',
-  [UP | DOWN | RIGHT]: '├',
-  [UP | DOWN | LEFT]: '┤',
-  [UP | LEFT | RIGHT]: '┴',
-  [DOWN | LEFT | RIGHT]: '┬',
-  [UP | DOWN | LEFT | RIGHT]: '┼'
+  [ARM_UP | ARM_DOWN]: '│',
+  [ARM_LEFT | ARM_RIGHT]: '─',
+  [ARM_UP | ARM_RIGHT]: '╰',
+  [ARM_UP | ARM_LEFT]: '╯',
+  [ARM_DOWN | ARM_RIGHT]: '╭',
+  [ARM_DOWN | ARM_LEFT]: '╮',
+  [ARM_UP | ARM_DOWN | ARM_RIGHT]: '├',
+  [ARM_UP | ARM_DOWN | ARM_LEFT]: '┤',
+  [ARM_UP | ARM_LEFT | ARM_RIGHT]: '┴',
+  [ARM_DOWN | ARM_LEFT | ARM_RIGHT]: '┬',
+  [ARM_UP | ARM_DOWN | ARM_LEFT | ARM_RIGHT]: '┼'
 }
 
 /**
@@ -176,23 +176,23 @@ export function buildGlyphLines(commits, layout, opts = {}) {
   const regionArms = occAbove.map((above, r) => {
     const arms = new Map()
     for (const laneIndex of above) {
-      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | UP)
+      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | ARM_UP)
     }
     for (const laneIndex of occBelow[r]) {
-      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | DOWN)
+      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | ARM_DOWN)
     }
     for (const e of edges) {
       if (e.from !== r || e.a === e.b) {
         continue
       }
       const add = (laneIndex, mask) => arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | mask)
-      add(e.a, UP | (e.b > e.a ? RIGHT : LEFT))
+      add(e.a, ARM_UP | (e.b > e.a ? ARM_RIGHT : ARM_LEFT))
       const lo = Math.min(e.a, e.b)
       const hi = Math.max(e.a, e.b)
       for (let m = lo + 1; m < hi; m++) {
-        add(m, LEFT | RIGHT)
+        add(m, ARM_LEFT | ARM_RIGHT)
       }
-      add(e.b, DOWN | (e.b > e.a ? LEFT : RIGHT))
+      add(e.b, ARM_DOWN | (e.b > e.a ? ARM_LEFT : ARM_RIGHT))
     }
     return arms
   })
@@ -207,7 +207,8 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     if (r > 0) {
       for (const laneIndex of occBelow[r - 1]) {
         if (laneIndex !== nodeLane) {
-          rowSlots[laneIndex] = { char: '│', colorIndex: laneIndex % paletteSize }
+          // Pass-through vertical: a full-height solid Box segment (mask UP|DOWN drives the renderer)
+          rowSlots[laneIndex] = { char: '│', colorIndex: laneIndex % paletteSize, mask: ARM_UP | ARM_DOWN }
         }
       }
     }
@@ -217,7 +218,7 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     if (hasShift(edges, r)) {
       const elbowSlots = new Array(laneCount).fill(null)
       for (const [laneIndex, mask] of regionArms[r]) {
-        elbowSlots[laneIndex] = { char: ARM_CHARS[mask], colorIndex: laneIndex % paletteSize }
+        elbowSlots[laneIndex] = { char: ARM_CHARS[mask], colorIndex: laneIndex % paletteSize, mask }
       }
       lines.push({ kind: 'elbow', slots: elbowSlots })
     }

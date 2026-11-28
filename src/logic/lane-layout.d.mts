@@ -37,10 +37,18 @@ export interface LaneLayout {
   paletteSize: number
 }
 
+/** Arm direction bitmasks (see lane-layout.mjs for the bit layout). */
+export declare const ARM_UP: number
+export declare const ARM_DOWN: number
+export declare const ARM_LEFT: number
+export declare const ARM_RIGHT: number
+
 /** Single-slot glyph (null = empty slot). */
 export interface GlyphSlot {
   char: string
   colorIndex: number
+  /** Arm bitmask driving the solid Box-segment renderer (REQ-010); node slots carry none. */
+  mask?: number
 }
 
 /** Render row (commit/wip carry a sha; elbow is the elbow line). */
