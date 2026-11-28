@@ -81,7 +81,8 @@ declare module 'orca' {
     'commit.files': {
       input: { repoKey: string; sha: string }
       output: {
-        files: Array<{ path: string; status: 'A' | 'M' | 'D' | 'T'; add: number | null; del: number | null }>
+        /** status 为 --name-status 原值首字母：A/M/D/T，重命名含相似度（如 R100），复制为 C。 */
+        files: Array<{ path: string; status: string; add: number | null; del: number | null }>
         summary: { add: number; mod: number; del: number }
       }
     }

@@ -7,13 +7,31 @@ import { COLUMN_HEADERS, UI_TEXT } from '../i18n-zh.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import { LANE_SLOT_PX, LaneGlyph } from './LaneGlyph'
 
-/** 固定列宽（px）：日期时间/分支标记/提交信息/作者/变更/SHA；图形列随 lane 数动态。 */
+/** 固定列宽基准（px）：日期时间/分支标记/提交信息/作者/变更/SHA；图形列随 lane 数动态。 */
 const COL_DATETIME = 92
 const COL_REFS = 150
 const COL_MESSAGE = 240
 const COL_AUTHOR = 96
 const COL_CHANGES = 76
 const COL_SHA = 72
+
+/** 列宽预设档位（宿主面板无拖拽事件，拖拽调节改为预设档位，D-009；atom persist 记忆）。 */
+export type WidthPreset = 'compact' | 'normal' | 'wide'
+
+/** 预设 → 缩放系数。 */
+export const WIDTH_PRESETS: Record<WidthPreset, number> = {
+  compact: 0.85,
+  normal: 1,
+  wide: 1.25
+}
+
+/** 单列最小宽度（px，紧凑档即下限，对应原「最小宽度约束」语义）。 */
+export const MIN_COL_PX = 48
+
+/** 基准列宽 × 预设缩放，取整并钳制最小宽度。 */
+export function scalePx(base: number, scale: number): number {
+  return Math.max(MIN_COL_PX, Math.round(base * scale))
+}
 
 /** 行视图模型：commit 行与 WIP 虚拟行统一形态。 */
 export interface TableRowVM {
@@ -53,10 +71,15 @@ export interface GraphTableProps {
   onRowSelect: (sha: string) => void
   /** SHA 点击（宿主无剪贴板，改为展示完整 SHA，E-05）。 */
   onShaPress: (sha: string) => void
+  /** 列宽预设缩放系数（1 为标准档）。 */
+  widthScale: number
   /** 初始加载中。 */
   loading: boolean
-  /** 无提交（空仓/空分支）。 */
+  /** 无提交（空仓/空分支/搜索无结果）。 */
   empty: boolean
+  /** 空态标题/描述（搜索无结果与空仓区分文案）。 */
+  emptyTitle: string
+  emptyDesc: string
   /** 还有更早的提交（下一页）。 */
   hasMore: boolean
   /** 存在更新的提交（上一页，翻页窗口浏览）。 */
@@ -163,6 +186,8 @@ function AheadBehind(props: { ahead: number | null; behind: number | null }) {
  * 七列提交表：表头 + 字形行序列 + 加载更多。
  */
 export function GraphTable(props: GraphTableProps) {
+  // 预设缩放后的实际列宽（所有列统一走 colW，保证档位切换整表一致）
+  const colW = (base: number): number => scalePx(base, props.widthScale)
   const graphWidth = props.laneCount * LANE_SLOT_PX + 8
   if (props.loading) {
     return (
@@ -175,33 +200,39 @@ export function GraphTable(props: GraphTableProps) {
     )
   }
   if (props.empty) {
-    return <EmptyState icon="branch" title={UI_TEXT.emptyCommitsTitle} description={UI_TEXT.emptyCommitsDesc} />
+    return (
+      <EmptyState
+        icon="branch"
+        title={props.emptyTitle}
+        description={props.emptyDesc}
+      />
+    )
   }
   const header = (
     <Box direction="row" align="center" height={24} background="muted" shrink={false}>
       <Box width={2} height={24} shrink={false} />
       <Box direction="row" align="center" paddingX="sm" shrink={false}>
-        <Box width={COL_DATETIME} shrink={false}>
+        <Box width={colW(COL_DATETIME)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.datetime}</Text>
         </Box>
-        <Box width={COL_REFS} shrink={false}>
+        <Box width={colW(COL_REFS)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.refs}</Text>
         </Box>
         <Box width={graphWidth} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.graph}</Text>
         </Box>
-        <Box width={COL_MESSAGE} shrink={false}>
+        <Box width={colW(COL_MESSAGE)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.message}</Text>
         </Box>
-        <Box width={COL_AUTHOR} shrink={false}>
+        <Box width={colW(COL_AUTHOR)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.author}</Text>
         </Box>
-        <Box width={COL_CHANGES} shrink={false}>
+        <Box width={colW(COL_CHANGES)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.changes}</Text>
         </Box>
       </Box>
       <Box direction="row" align="center" paddingX="sm" shrink={false}>
-        <Box width={COL_SHA} shrink={false}>
+        <Box width={colW(COL_SHA)} shrink={false}>
           <Text size="xs" weight="semibold" muted>{COLUMN_HEADERS.sha}</Text>
         </Box>
       </Box>
@@ -217,8 +248,8 @@ export function GraphTable(props: GraphTableProps) {
             <Box key={`elbow-${index}`} direction="row" align="center" height={24} shrink={false}>
               <Box width={2} height={24} shrink={false} />
               <Box direction="row" align="center" paddingX="sm" shrink={false}>
-                <Box width={COL_DATETIME} shrink={false} />
-                <Box width={COL_REFS} shrink={false} />
+                <Box width={colW(COL_DATETIME)} shrink={false} />
+                <Box width={colW(COL_REFS)} shrink={false} />
                 <Box width={graphWidth} shrink={false}>
                   <LaneGlyph slots={line.slots} />
                 </Box>
@@ -246,10 +277,10 @@ export function GraphTable(props: GraphTableProps) {
             <Box width={2} height={24} background={row.isHead ? 'accent' : 'none'} shrink={false} />
             {/* 行主体：纯 Box 列布局（E-07：Button 子节点仅限文本，整行按压不可行，选中改为点 SHA 短码） */}
             <Box direction="row" align="center" gap="none" paddingX="sm" shrink={false}>
-              <Box width={COL_DATETIME} shrink={false}>
+              <Box width={colW(COL_DATETIME)} shrink={false}>
                 <Text size="xs" muted>{row.datetime || '–'}</Text>
               </Box>
-              <Box width={COL_REFS} direction="row" align="center" gap="xs" shrink={false}>
+              <Box width={colW(COL_REFS)} direction="row" align="center" gap="xs" shrink={false}>
                 {row.kind === 'wip' ? <Badge tone="warning">{UI_TEXT.wipBadge}</Badge> : null}
                 {badges.slice(0, 2).map((badge, i) => (
                   <Badge key={`${badge.label}-${i}`} tone={badge.tone}>
@@ -261,18 +292,18 @@ export function GraphTable(props: GraphTableProps) {
               <Box width={graphWidth} shrink={false}>
                 <LaneGlyph slots={line.slots} />
               </Box>
-              <Box width={COL_MESSAGE} shrink={false}>
+              <Box width={colW(COL_MESSAGE)} shrink={false}>
                 <Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>
               </Box>
-              <Box width={COL_AUTHOR} shrink={false}>
+              <Box width={colW(COL_AUTHOR)} shrink={false}>
                 <Text size="xs" muted truncate>{row.author}</Text>
               </Box>
-              <Box width={COL_CHANGES} shrink={false}>
+              <Box width={colW(COL_CHANGES)} shrink={false}>
                 <ChangesBar files={row.files} add={row.add} mod={row.mod} del={row.del} />
               </Box>
             </Box>
             {/* SHA 短码：点按选中该行并展示完整 SHA（宿主面板无剪贴板，E-05；Button 子节点仅文本，E-07） */}
-            <Box width={COL_SHA} shrink={false}>
+            <Box width={colW(COL_SHA)} shrink={false}>
               <Button variant="ghost" size="xs" disabled={false} onPress={() => props.onShaPress(row.sha)}>
                 {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
               </Button>

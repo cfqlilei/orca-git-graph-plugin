@@ -13,41 +13,68 @@ function splitNul(out) {
 
 /**
  * 解析 numstat 块为 Map<path, {add, del}>。
+ * 输出形态：`add\tdel\tpath` 块；重命名（-M）为 `add\tdel\t`（路径字段为空）+ 旧路径块 + 新路径块。
  * @param {string} out diff-tree/diff 的 --numstat -z 输出
  */
 function parseNumstat(out) {
+  const chunks = splitNul(out)
+  const statRe = /^(\d+|-)\t(\d+|-)\t(.*)$/s
   const stats = new Map()
-  for (const chunk of splitNul(out)) {
-    const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(chunk)
+  for (let i = 0; i < chunks.length; i += 1) {
+    const match = statRe.exec(chunks[i])
     if (!match) {
+      // 重命名旧路径块或脏数据：统计已计入，跳过
       continue
     }
-    stats.set(match[3], {
+    const value = {
       add: match[1] === '-' ? null : Number(match[1]),
       del: match[2] === '-' ? null : Number(match[2])
-    })
+    }
+    if (match[3] === '') {
+      // 重命名 -z 形态：路径字段为空，随后两块为 旧路径/新路径，取新路径
+      const newPath = chunks[i + 2]
+      if (newPath !== undefined && !statRe.test(newPath) && !/^[0-9a-f]{40}$/.test(newPath)) {
+        stats.set(newPath, value)
+      }
+      continue
+    }
+    stats.set(match[3], value)
   }
   return stats
 }
 
 /**
  * 解析 name-status -z 输出为 Map<path, status>。
- * 输出形态：NUL 分隔的 <status>\0<path> 交替块；diff-tree 混入提交 sha 块（含 -m 多父分段），按 40 位十六进制识别跳过。
+ * 输出形态：NUL 分隔的 <status>\0<path> 交替块；重命名/复制（R###/C###）为
+ * <status>\0<旧路径>\0<新路径> 三块；diff-tree 混入提交 sha 块（含 -m 多父分段），按 40 位十六进制识别跳过。
  * @param {string} out --name-status -z 输出
  */
 function parseNameStatus(out) {
   const chunks = splitNul(out)
   const pairs = new Map()
-  for (let i = 0; i < chunks.length; i += 1) {
+  let i = 0
+  while (i < chunks.length) {
     const chunk = chunks[i]
-    if (/^[0-9a-f]{40}$/.test(chunk)) {
+    if (/^[0-9a-f]{40}$/.test(chunk) || !/^[ADTMRC][0-9]*$/.test(chunk)) {
+      // sha 块或非状态块（脏数据）跳过
+      i += 1
       continue
     }
-    const next = chunks[i + 1]
-    if (next !== undefined && !/^[0-9a-f]{40}$/.test(next)) {
-      pairs.set(next, chunk)
-      i += 1
+    const path = chunks[i + 1]
+    if (path === undefined) {
+      break
     }
+    if (/^[RC]/.test(chunk)) {
+      // 重命名/复制：旧路径在前、新路径在后，展示新路径
+      const newPath = chunks[i + 2]
+      if (newPath !== undefined && !/^[0-9a-f]{40}$/.test(newPath)) {
+        pairs.set(newPath, chunk)
+        i += 3
+        continue
+      }
+    }
+    pairs.set(path, chunk)
+    i += 2
   }
   return pairs
 }
@@ -60,7 +87,8 @@ function parseNameStatus(out) {
  */
 export async function listCommitFiles(cwd, sha) {
   const isWip = sha === 'WIP'
-  const revArgs = isWip ? ['HEAD'] : ['--root', '-m', '--first-parent', sha]
+  // -M 开启重命名识别（name-status 输出 R 相似度，如 R100）；WIP 走 git diff（默认已识别重命名）
+  const revArgs = isWip ? ['HEAD'] : ['--root', '-m', '--first-parent', '-M', sha]
   const [numstatOut, statusOut] = await Promise.all([
     runGit(cwd, isWip ? 'diff' : 'diff-tree', ['-r', '-z', '--numstat', ...revArgs]),
     runGit(cwd, isWip ? 'diff' : 'diff-tree', ['-r', '-z', '--name-status', ...revArgs])

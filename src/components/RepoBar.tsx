@@ -1,7 +1,8 @@
-// CMP-001 RepoBar：上区工具栏——仓库下拉 > 分支下拉 > 刷新按钮，右起搜索框与 Aa/.* 开关（P4 仅 UI，P5 接搜索逻辑）。
+// CMP-001 RepoBar：上区工具栏——仓库下拉 > 分支下拉 > 刷新按钮，右起搜索框与 Aa/.* 开关、列宽预设。
 import { Button, IconButton, Input, Row, Select, Separator } from 'orca'
 import type { RepoInfo } from '../protocol'
 import { UI_TEXT } from '../i18n-zh.mjs'
+import type { WidthPreset } from './GraphTable'
 
 /** RepoBar 入参。 */
 export interface RepoBarProps {
@@ -13,7 +14,7 @@ export interface RepoBarProps {
   onRepoChange: (key: string) => void
   /** 分支清单（branches.list 结果）。 */
   branches: Array<{ name: string; isHead: boolean }>
-  /** 分支过滤值：'all' 或分支名。 */
+  /** 分支过滤值：'all' / 'current' / 分支名。 */
   branchFilter: string
   /** 切换分支（定位到分支 tip 并高亮）。 */
   onBranchChange: (branch: string) => void
@@ -21,15 +22,20 @@ export interface RepoBarProps {
   loading: boolean
   /** 手动刷新。 */
   onRefresh: () => void
-  /** 搜索关键字（P5 生效）。 */
+  /** 搜索关键字。 */
   search: string
   onSearchChange: (value: string) => void
+  /** 搜索非法（正则编译失败）：红框提示且不发请求。 */
+  searchInvalid: boolean
   /** 大小写敏感开关。 */
   caseSensitive: boolean
   onCaseToggle: () => void
   /** 正则模式开关。 */
   regexOn: boolean
   onRegexToggle: () => void
+  /** 列宽预设档位（D-009：拖拽改预设）。 */
+  widthPreset: WidthPreset
+  onWidthPresetChange: (preset: WidthPreset) => void
 }
 
 /**
@@ -42,10 +48,16 @@ export function RepoBar(props: RepoBarProps) {
   }))
   const branchOptions = [
     { value: 'all', label: UI_TEXT.branchAll },
+    { value: 'current', label: UI_TEXT.branchCurrent },
     ...props.branches.map((branch) => ({
       value: branch.name,
       label: branch.isHead ? `${branch.name} · HEAD` : branch.name
     }))
+  ]
+  const widthOptions = [
+    { value: 'compact', label: UI_TEXT.widthCompact },
+    { value: 'normal', label: UI_TEXT.widthNormal },
+    { value: 'wide', label: UI_TEXT.widthWide }
   ]
   return (
     <Row gap="sm" align="center" wrap={true}>
@@ -80,6 +92,7 @@ export function RepoBar(props: RepoBarProps) {
         type="search"
         placeholder={UI_TEXT.searchPlaceholder}
         value={props.search}
+        invalid={props.searchInvalid}
         disabled={false}
         onChange={props.onSearchChange}
       />
@@ -99,6 +112,14 @@ export function RepoBar(props: RepoBarProps) {
       >
         {UI_TEXT.regexToggle}
       </Button>
+      <Select
+        label={UI_TEXT.widthPresetLabel}
+        labelHidden
+        value={props.widthPreset}
+        options={widthOptions}
+        disabled={false}
+        onChange={(value) => props.onWidthPresetChange(value as WidthPreset)}
+      />
     </Row>
   )
 }
