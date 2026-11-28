@@ -34,7 +34,7 @@ orca plugin install https://github.com/cfqlilei/orca-git-graph-plugin.git#vX.Y.Z
 Or from the internal Git server:
 
 ```bash
-orca plugin install <wesoft-git-url>/orca-git-graph-plugin.git#vX.Y.Z
+orca plugin install <your-git-host>/orca-git-graph-plugin.git#vX.Y.Z
 ```
 
 The plugin runs as a `trusted-worker` plugin, so the first install asks for
