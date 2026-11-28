@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "execution": "trusted-worker",
   "id": "git-graph-panel",
-  "name": "Git 分支图",
+  "name": "Git Graph",
   "version": "0.1.0",
-  "description": "类 GitLens 的提交分支图面板：多仓发现、分支拓扑、变更区与内嵌 diff，全链路只读。",
+  "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and inline diff, read-only end to end.",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -14,7 +14,7 @@
     "panels": [
       {
         "id": "graph",
-        "title": "Git 分支图",
+        "title": "Git Graph",
         "icon": "branch",
         "entry": "src/panel.tsx",
         "ui": "components"
@@ -31,11 +31,17 @@
     "settings": [
       {
         "key": "diffMode",
-        "title": "diff 默认模式",
-        "description": "变更区内嵌 diff 的默认展示模式。",
+        "title": "Default diff mode",
+        "description": "Default display mode for the inline diff in the change region.",
         "type": "string",
-        "enum": ["inline", "side-by-side"],
-        "enumLabels": ["行内（inline）", "并排（side-by-side）"],
+        "enum": [
+          "inline",
+          "side-by-side"
+        ],
+        "enumLabels": [
+          "Inline",
+          "Side-by-side"
+        ],
         "default": "side-by-side"
       }
     ]
