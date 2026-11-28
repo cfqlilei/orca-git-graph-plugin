@@ -1,4 +1,4 @@
-// 测试夹具：用真实 git 命令在临时目录构建仓库，teardown 统一清理。
+// Test fixtures: build repositories with real git commands in temp dirs; teardown cleans up centrally.
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,17 +7,17 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 
-/** 待清理的临时目录登记表。 */
+/** Registry of temp dirs pending cleanup. */
 const pending = new Set()
 
-/** 创建本次测试专用临时根目录。 */
+/** Create a temp root directory dedicated to this test run. */
 export async function tmpRoot() {
   const dir = await mkdtemp(join(tmpdir(), 'ggp-'))
   pending.add(dir)
   return dir
 }
 
-/** 全部临时目录清理（每个测试文件 after 钩子调用）。 */
+/** Clean up every temp dir (called from each test file's after hook). */
 export async function cleanup() {
   for (const dir of pending) {
     await rm(dir, { recursive: true, force: true })
@@ -25,7 +25,7 @@ export async function cleanup() {
   pending.clear()
 }
 
-/** 固定身份与时间的 git 环境变量，保证提交可复现。 */
+/** Git env with fixed identity and timestamps so commits reproduce. */
 export const GIT_ENV = {
   GIT_AUTHOR_NAME: '测试作者',
   GIT_AUTHOR_EMAIL: 'tester@example.com',
@@ -36,16 +36,16 @@ export const GIT_ENV = {
 }
 
 /**
- * 在 dir 执行 git 命令（继承固定身份环境）。
- * @param {string} dir 工作目录
- * @param {string[]} args git 参数
+ * Run a git command in dir (inheriting the fixed identity env).
+ * @param {string} dir working directory
+ * @param {string[]} args git arguments
  */
 export async function git(dir, ...args) {
   const { stdout } = await exec('git', args, { cwd: dir, env: { ...process.env, ...GIT_ENV } })
   return stdout
 }
 
-/** 初始化仓库并提交一个文件，返回仓库目录。 */
+/** Initialize a repository with one committed file and return the repo dir. */
 export async function initRepo(dir) {
   await mkdir(dir, { recursive: true })
   await git(dir, 'init', '-b', 'main')

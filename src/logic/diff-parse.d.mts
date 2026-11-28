@@ -1,6 +1,6 @@
-// diff-parse.mjs 的 TS 侧声明（tsc -p . 用；运行时直接加载 .mjs）。
+// TS-side declarations for diff-parse.mjs (used by tsc -p .; the runtime loads the .mjs directly).
 
-/** hunk 头行号区间。 */
+/** Hunk header line-number range. */
 export interface HunkRange {
   oldStart: number
   oldCount: number
@@ -8,13 +8,13 @@ export interface HunkRange {
   newCount: number
 }
 
-/** 行号起算选项（取自 hunk 头；缺省 1）。 */
+/** Start line-number options (from the hunk header; default 1). */
 export interface LineStarts {
   oldStart?: number
   newStart?: number
 }
 
-/** side-by-side 行对。 */
+/** Side-by-side row pair. */
 export interface AlignedRow {
   kind: 'ctx' | 'mod' | 'del' | 'add'
   oldLine: number | null
@@ -23,7 +23,7 @@ export interface AlignedRow {
   newText: string | null
 }
 
-/** inline 行。 */
+/** Inline row. */
 export interface FlatRow {
   kind: 'ctx' | 'del' | 'add'
   oldLine: number | null

@@ -1,27 +1,27 @@
-// lane-layout.mjs 的 TS 侧声明（tsc -p . 用；运行时直接加载 .mjs）。
+// TS-side declarations for lane-layout.mjs (used by tsc -p .; the runtime loads the .mjs directly).
 
-/** 布局输入提交（拓扑序新→旧）。 */
+/** Layout input commit (topological order, new→old). */
 export interface LaneCommit {
   sha: string
   parents: string[]
   refs?: string[]
 }
 
-/** 下行连边（指向父行；跨页缺失时 dangling）。 */
+/** Down edge (pointing at the parent row; dangling when missing across pages). */
 export interface LaneDownEdge {
   toSha: string
   toLane: number
   dangling: boolean
 }
 
-/** 上行连边（来自子行）。 */
+/** Up edge (coming from a child row). */
 export interface LaneUpEdge {
   fromSha: string
   fromLane: number
   dangling: boolean
 }
 
-/** 单提交布局结果。 */
+/** Single-commit layout result. */
 export interface LaneItem {
   sha: string
   laneIndex: number
@@ -30,27 +30,27 @@ export interface LaneItem {
   downEdges: LaneDownEdge[]
 }
 
-/** layoutLanes 返回。 */
+/** layoutLanes return. */
 export interface LaneLayout {
   items: LaneItem[]
   laneCount: number
   paletteSize: number
 }
 
-/** 单槽字形（null 为空槽）。 */
+/** Single-slot glyph (null = empty slot). */
 export interface GlyphSlot {
   char: string
   colorIndex: number
 }
 
-/** 渲染行（commit/wip 带 sha；elbow 为肘形线）。 */
+/** Render row (commit/wip carry a sha; elbow is the elbow line). */
 export interface GlyphLine {
   kind: 'commit' | 'wip' | 'elbow'
   sha?: string
   slots: Array<GlyphSlot | null>
 }
 
-/** buildGlyphLines 返回。 */
+/** buildGlyphLines return. */
 export interface GlyphResult {
   lines: GlyphLine[]
   laneCount: number

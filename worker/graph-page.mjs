@@ -1,17 +1,17 @@
-// graph.load 分页与 refs 聚合 + branches.list（方案 §6.3.3 数据命令面，TC-006 / TC-013）。
-// git log 机读格式：--pretty=format 以 \x1f 分字段、\x1e 结行，-z 使记录 NUL 分隔、numstat 路径原样不转义。
+// graph.load paging with refs aggregation + branches.list (plan §6.3.3 data command surface, TC-006 / TC-013).
+// git log machine-readable format: --pretty=format separates fields with \x1f and ends records with \x1e; -z NUL-separates records and keeps numstat paths raw, unescaped.
 import { runGit } from './run-git.mjs'
 
-/** 默认每页提交数。 */
+/** Default commits per page. */
 export const PAGE_DEFAULT_LIMIT = 100
-/** 单页序列化字节预算（A-02 实测定参，56KB；超限自动减半）。 */
+/** Serialized byte budget per page (A-02 measured, 56KB; auto-halved when exceeded). */
 export const PAGE_MAX_BYTES = 56 * 1024
 
 /**
- * 解析 git log -z --numstat 输出为提交行。
- * 记录形态：`<fields\x1e>\n<stat>\0<stat>\0…\0`（-z 记录终止符与 stat 分隔符均为 NUL，相邻产生空块）。
- * @param {string} out git log 原始输出
- * @returns {Array} CommitRow 列表（见 src/protocol.ts）
+ * Parse git log -z --numstat output into commit rows.
+ * Record shape: `<fields\x1e>\n<stat>\0<stat>\0…\0` (both the -z record terminator and the stat separator are NUL, producing empty chunks in between).
+ * @param {string} out raw git log output
+ * @returns {Array} CommitRow list (see src/protocol.ts)
  */
 function parseLogOutput(out) {
   const commits = []
@@ -21,11 +21,11 @@ function parseLogOutput(out) {
       continue
     }
     if (chunk.includes('\x1e')) {
-      // 新提交记录块：fields 行 + 首条 numstat
+      // New commit record chunk: fields line + first numstat
       const end = chunk.indexOf('\x1e')
       const fields = chunk.slice(0, end).split('\x1f')
       const [sha, parentsRaw, refsRaw, message, author, email, date] = fields
-      // refs 装饰展开：`HEAD -> main` 同时保留整体与分支名（GitLens 同款展示语义）
+      // Refs decoration expansion: `HEAD -> main` keeps both the whole form and the branch name (GitLens-style display semantics)
       const refs = []
       for (const ref of refsRaw === '' ? [] : refsRaw.split(', ')) {
         refs.push(ref)
@@ -53,7 +53,7 @@ function parseLogOutput(out) {
         applyStat(current, statText)
       }
     } else if (current) {
-      // 后续 numstat 块（或重命名 old/new 路径块：无 \t 时拼入上一条路径）
+      // Subsequent numstat chunks (or rename old/new path chunks: without \t they attach to the previous path)
       applyStat(current, chunk)
     }
   }
@@ -61,14 +61,14 @@ function parseLogOutput(out) {
 }
 
 /**
- * 应用一条 numstat 到提交统计。
- * @param {object} commit 提交行
- * @param {string} statText `add\tdel\tpath` 文本；二进制为 `-` 计 0；无 \t 的块为重命名补路径（不重复计数）
+ * Apply one numstat entry to the commit stats.
+ * @param {object} commit commit row
+ * @param {string} statText `add\tdel\tpath` text; binary `-` counts as 0; a chunk without \t is a rename path supplement (not counted twice)
  */
 function applyStat(commit, statText) {
   const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(statText)
   if (!match) {
-    // 重命名 -z 形态的 old/new 路径块：统计已在首块计过，跳过
+    // Rename -z old/new path chunks: stats already counted in the first chunk, skip
     return
   }
   const add = match[1] === '-' ? 0 : Number(match[1])
@@ -82,8 +82,8 @@ function applyStat(commit, statText) {
 }
 
 /**
- * graph.load：加载一页提交。
- * @param {string} cwd 仓库工作目录
+ * graph.load: load one page of commits.
+ * @param {string} cwd repository working directory
  * @param {{refs?: string, cursor?: number, limit?: number, search?: {text: string, caseSensitive?: boolean, fields?: Array<'message'|'author'>}}} opts
  * @returns {Promise<{commits: Array, nextCursor: number|null, revision: string|null}>}
  */
@@ -91,7 +91,7 @@ export async function loadGraph(cwd, opts = {}) {
   const cursor = typeof opts.cursor === 'number' && opts.cursor > 0 ? opts.cursor : 0
   const limit = typeof opts.limit === 'number' && opts.limit > 0 ? opts.limit : PAGE_DEFAULT_LIMIT
   const args = ['--date=iso-strict', '-z', '--numstat', '--parents', '--pretty=format:%H%x1f%P%x1f%D%x1f%s%x1f%an%x1f%ae%x1f%aI%x1e']
-  // refs 限定：all（默认，全部 refs，GitLens All 语义）/ current（HEAD）/ 指定 rev
+  // refs scoping: all (default, every ref, GitLens All semantics) / current (HEAD) / a given rev
   if (opts.refs === undefined || opts.refs === 'all') {
     args.push('--all')
   } else if (opts.refs === 'current') {
@@ -99,7 +99,7 @@ export async function loadGraph(cwd, opts = {}) {
   } else {
     args.push(opts.refs)
   }
-  // 搜索：message → --grep、author → --author（git 语义两者 AND）；大小写不敏感加 -i
+  // Search: message → --grep, author → --author (git ANDs both); -i for case-insensitive
   const search = opts.search
   if (search && typeof search.text === 'string' && search.text !== '') {
     const fields = search.fields && search.fields.length > 0 ? search.fields : ['message']
@@ -115,7 +115,7 @@ export async function loadGraph(cwd, opts = {}) {
   }
   let window = limit
   let commits = []
-  // 页预算：序列化超 56KB 自动减半，最小 1 条；每次多取 1 条探测是否还有下一页
+  // Page budget: over 56KB serialized auto-halves, min 1 row; one extra row is fetched to probe for a next page
   for (;;) {
     const pageArgs = [...args]
     if (cursor > 0) {
@@ -127,7 +127,7 @@ export async function loadGraph(cwd, opts = {}) {
     const full = Math.min(fetched.length, window)
     commits = fetched.slice(0, full)
     if (commits.length <= 1 || Buffer.byteLength(JSON.stringify(commits), 'utf8') <= PAGE_MAX_BYTES) {
-      // 满页且探测到第 window+1 条 → 还有下一页
+      // Full page and the window+1 row probed → a next page exists
       const more = fetched.length > window
       const nextCursor = more ? cursor + commits.length : null
       const revision = commits.length > 0 ? commits[0].sha : await headRevision(cwd)
@@ -137,7 +137,7 @@ export async function loadGraph(cwd, opts = {}) {
   }
 }
 
-/** sha 去重（--all 与 HEAD 并列时同一提交可能出现两次）。 */
+/** Dedupe by sha (with --all alongside HEAD the same commit can appear twice). */
 function dedupeBySha(commits) {
   const seen = new Set()
   return commits.filter((c) => {
@@ -149,7 +149,7 @@ function dedupeBySha(commits) {
   })
 }
 
-/** 仓库 HEAD sha（空仓/分离失败返回 null）。 */
+/** Repository HEAD sha (null on empty repo or detached failure). */
 async function headRevision(cwd) {
   try {
     const out = await runGit(cwd, 'rev-parse', ['HEAD'])
@@ -161,8 +161,8 @@ async function headRevision(cwd) {
 }
 
 /**
- * branches.list：分支与 tag 列表（含 ahead/behind）。
- * @param {string} cwd 仓库工作目录
+ * branches.list: branch and tag list (incl. ahead/behind).
+ * @param {string} cwd repository working directory
  * @returns {Promise<{branches: Array<{name: string, sha: string, isHead: boolean, ahead: number|null, behind: number|null}>, tags: Array<{name: string, sha: string}>}>}
  */
 export async function listBranches(cwd) {
@@ -188,7 +188,7 @@ export async function listBranches(cwd) {
     let ahead = null
     let behind = null
     if (upstream !== '') {
-      // 有上游：rev-list 左右计数取 ahead/behind（非零退出说明上游不存在，置 null 不中断）
+      // Has an upstream: rev-list left-right counts give ahead/behind (non-zero exit means the upstream is gone; null without aborting)
       try {
         const counts = await runGit(cwd, 'rev-list', ['--left-right', '--count', `${upstream}...${name}`])
         const [behindRaw, aheadRaw] = counts.trim().split(/\s+/)

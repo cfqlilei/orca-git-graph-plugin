@@ -1,5 +1,5 @@
-// TC-004 集成部分：worker 入口处理器注册与通道往返（假 orca 宿主对象驱动 activate）。
-// 被测对象：worker/main.mjs#activate
+// TC-004 integration part: worker entry handler registration and channel round trips (a fake orca
+// host object drives activate). Target: worker/main.mjs#activate
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -12,8 +12,8 @@ after(async () => {
 })
 
 /**
- * 构造假 orca 宿主对象：登记 handle 注册的处理器，供测试直接调用。
- * @param {string} rootPath workspace.list 返回的工作树根路径
+ * Build a fake orca host object: records handlers registered via handle, callable directly by tests.
+ * @param {string} rootPath workspace root path returned by workspace.list
  */
 function fakeOrca(rootPath) {
   /** @type {Map<string, Function>} */
@@ -80,9 +80,9 @@ test('TC-004 集成：workspace.created/removed 事件清缓存（下次请求�
   await activate(orca)
   assert.ok(orca.eventHandlers.has('workspace.created'))
   assert.ok(orca.eventHandlers.has('workspace.removed'))
-  // 首次解析缓存
+  // First resolution populates the cache
   await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
-  // 事件后缓存失效，重新走 workspace.list
+  // After the event the cache is invalid and workspace.list runs again
   orca.eventHandlers.get('workspace.created')(undefined)
   const again = await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
   assert.equal(again.rootPath, root)
@@ -98,7 +98,7 @@ test('异常：请求缺少 workspaceId 时抛错（不兜底）', async () => {
   )
 })
 
-/** 构建带真实仓库的假宿主，返回 {orca, repo}。 */
+/** Build a fake host with a real repository; returns {orca, repo}. */
 async function fakeOrcaWithRepo() {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'repo'))
@@ -111,16 +111,16 @@ test('P3 集成：全部数据命令处理器已注册（branches.list/graph.loa
   for (const name of ['branches.list', 'graph.load', 'commit.files', 'commit.diff', 'wip.status']) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
-  // branches.list 通道往返（真实仓库）
+  // branches.list channel round trip (real repository)
   const ctx = { panel: { id: 'p' }, signal: undefined }
   const branches = await orca.handlers.get('branches.list')({ repoKey: repo }, ctx)
   assert.equal(branches.branches[0].name, 'main')
   assert.equal(branches.branches[0].isHead, true)
-  // graph.load 通道往返
+  // graph.load channel round trip
   const graph = await orca.handlers.get('graph.load')({ repoKey: repo }, ctx)
   assert.equal(graph.commits.length, 1)
   assert.match(graph.revision, /^[0-9a-f]{40}$/)
-  // wip.status 通道往返
+  // wip.status channel round trip
   const wip = await orca.handlers.get('wip.status')({ repoKey: repo }, ctx)
   assert.equal(wip.branchInfo.head, 'main')
 })
@@ -129,10 +129,10 @@ test('P3 集成：repos.scan 后 watcher 建立，.git 变更经 orca.panels.pos
   const { orca, repo } = await fakeOrcaWithRepo()
   await activate(orca)
   const ctx = { panel: { id: 'p' }, signal: undefined }
-  // 首次 repos.scan 触发 watcher 建立
+  // The first repos.scan triggers watcher setup
   const scan1 = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
   assert.equal(scan1.repos.length, 1)
-  // 仓库变更 → graph.changed 推送（携带 repoKey/revision；400ms 去抖 + 轮询窗口）
+  // Repo change → graph.changed push (carrying repoKey/revision; 400ms debounce + polling window)
   await writeFile(join(repo, 'chg.txt'), '变更\n')
   await git(repo, 'add', '.')
   await git(repo, 'commit', '-m', '触发推送')

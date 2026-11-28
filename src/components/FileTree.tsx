@@ -1,32 +1,32 @@
-// CMP-005 FileTree：变更文件按路径分组树（目录折叠/展开、A/M/D/R/T 状态图标、文件点选联动 diff）。
-// 输入为归一后的文件条目（commit.files 的 name-status 原值 / wip.status 的 XY 派生），分组树纯函数可直测。
+// CMP-005 FileTree: changed files grouped into a path tree (directory collapse/expand, A/M/D/R/T status letters, file press links the diff).
+// Input is normalized file entries (raw name-status values from commit.files / XY-derived from wip.status); the grouping is a directly testable pure function.
 import { Box, Button, IconButton, Text } from 'orca'
 import type { Tone } from 'orca'
 import { rowsShownLine, stringsFor } from '../i18n.mjs'
 import type { Strings } from '../i18n.mjs'
 
-/** 文件条目视图模型：status 为 name-status/porcelain 原值首字母（A/M/D/T/R100/C…）；add/del 为行统计，二进制为 null；noStat 为无行统计来源（wip.status）。 */
+/** File entry view model: status is the leading letter of the raw name-status/porcelain value (A/M/D/T/R100/C…); add/del are line stats, null for binaries; noStat marks entries without a line-stat source (wip.status). */
 export interface FileEntryVM {
   path: string
   status: string
   add: number | null
   del: number | null
-  /** 无行统计来源（WIP 来自 porcelain 状态，非二进制）：统计列显示空。 */
+  /** No line-stat source (WIP comes from porcelain status, not binary): the stat column stays empty. */
   noStat?: boolean
 }
 
-/** 分组树节点（目录或文件）。 */
+/** Grouped-tree node (directory or file). */
 export interface FileTreeNode {
   name: string
-  /** 目录为相对前缀路径，文件为完整路径。 */
+  /** Relative prefix path for directories, full path for files. */
   path: string
   kind: 'dir' | 'file'
-  /** 文件节点的条目数据。 */
+  /** Entry data for file nodes. */
   file?: FileEntryVM
   children: FileTreeNode[]
 }
 
-/** 状态字母 → 语义 Tone（A 增/success，M 改/warning，D 删/danger，R 重命名/accent，其余 neutral）。 */
+/** Status letter → semantic Tone (A added/success, M modified/warning, D deleted/danger, R renamed/accent, others neutral). */
 export function statusTone(status: string): Tone {
   const letter = status.slice(0, 1)
   if (letter === 'A') {
@@ -45,8 +45,8 @@ export function statusTone(status: string): Tone {
 }
 
 /**
- * 路径列表 → 分组树：按 '/' 逐级建目录，目录内排序（目录优先、字典序）。
- * @param files 文件条目列表
+ * Path list → grouped tree: builds directories level by level on '/', sorted within (directories first, lexicographic).
+ * @param files file entry list
  */
 export function buildFileTree(files: FileEntryVM[]): FileTreeNode[] {
   const root: FileTreeNode = { name: '', path: '', kind: 'dir', children: [] }
@@ -81,8 +81,8 @@ export function buildFileTree(files: FileEntryVM[]): FileTreeNode[] {
 }
 
 /**
- * 树总行数（目录 + 文件）。
- * @param nodes 树根列表
+ * Total tree row count (directories + files).
+ * @param nodes root node list
  */
 export function countTreeRows(nodes: FileTreeNode[]): number {
   let count = 0
@@ -93,16 +93,16 @@ export function countTreeRows(nodes: FileTreeNode[]): number {
   return count
 }
 
-/** 展平后的渲染行。 */
+/** Flattened render row. */
 export interface VisibleRow {
   node: FileTreeNode
   depth: number
 }
 
 /**
- * 展平为渲染行（跳过折叠目录的后代；行序即渲染序）。
- * @param nodes 树根列表
- * @param collapsed 折叠目录路径集合
+ * Flatten into render rows (descendants of collapsed directories are skipped; row order is render order).
+ * @param nodes root node list
+ * @param collapsed set of collapsed directory paths
  */
 export function flattenVisible(nodes: FileTreeNode[], collapsed: Set<string>): VisibleRow[] {
   const rows: VisibleRow[] = []
@@ -118,7 +118,7 @@ export function flattenVisible(nodes: FileTreeNode[], collapsed: Set<string>): V
   return rows
 }
 
-/** 单文件行统计文案：`+3 -1`；二进制显示字典值；无统计来源显示空。 */
+/** Single-file stat text: `+3 -1`; binaries show the dictionary value; no-stat sources show empty. */
 function fileStatText(file: FileEntryVM, t: Strings): string {
   if (file.noStat === true) {
     return ''
@@ -132,28 +132,28 @@ function fileStatText(file: FileEntryVM, t: Strings): string {
   return `+${file.add} -${file.del}`
 }
 
-/** FileTree 入参。 */
+/** FileTree props. */
 export interface FileTreeProps {
-  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  /** Host UI language (resolved by the panel; components never read env). */
   locale: string
-  /** 分组树根列表。 */
+  /** Grouped-tree root list. */
   nodes: FileTreeNode[]
-  /** 折叠目录路径集合。 */
+  /** Set of collapsed directory paths. */
   collapsed: Set<string>
-  /** 目录折叠/展开。 */
+  /** Directory collapse/expand. */
   onToggleDir: (path: string) => void
-  /** 当前选中文件路径。 */
+  /** Currently selected file path. */
   selectedFile: string | null
-  /** 文件点选（联动 diff 加载）。 */
+  /** File press (triggers the linked diff load). */
   onSelectFile: (path: string) => void
-  /** 行窗口上限（宿主组件树节点预算，E-06）。 */
+  /** Row window cap (host component-tree node budget, E-06). */
   rowCap: number
-  /** 提升行窗口上限。 */
+  /** Raise the row window cap. */
   onRaiseCap: () => void
 }
 
 /**
- * 变更文件树：目录行（IconButton 折叠/展开）+ 文件行（状态字母 + 文件名 + 行统计）。
+ * Changed-file tree: directory rows (IconButton collapse/expand) + file rows (status letter + file name + line stats).
  */
 export function FileTree(props: FileTreeProps) {
   const t = stringsFor(props.locale)

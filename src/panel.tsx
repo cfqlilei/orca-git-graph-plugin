@@ -1,6 +1,6 @@
-// Git 分支图面板入口（P4 上区 + P5 下区变更区与搜索 + P6 布局记忆）。
-// 免构建 TSX：Orca 加载时剥类型、编译 JSX、解析相对导入；只允许 import 'orca' 与相对导入。
-// 纯逻辑（lane 布局/diff 解析/搜索匹配）走 ./logic/*.mjs，node --test 直测（TC-008/011/012）。
+// Git graph panel entry (P4 upper region + P5 lower change region and search + P6 layout memory).
+// Build-free TSX: Orca strips types, compiles JSX and resolves relative imports on load; only import 'orca' and relative paths are allowed.
+// Pure logic (lane layout / diff parsing / search matching) lives in ./logic/*.mjs, tested directly with node --test (TC-008/011/012).
 import {
   atom,
   derived,
@@ -30,7 +30,7 @@ import type { FilesState } from './components/LowerRegion'
 import type { DiffMode, DiffViewState } from './components/DiffViewer'
 import { stringsFor } from './i18n.mjs'
 
-/** 分支行（branches.list 返回）。 */
+/** Branch entry (branches.list result). */
 interface BranchInfo {
   name: string
   sha: string
@@ -39,22 +39,22 @@ interface BranchInfo {
   behind: number | null
 }
 
-/** wip.status 返回（WIP 虚拟行数据源）。 */
+/** wip.status result (data source of the WIP virtual row). */
 interface WipStatus {
   files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
   summary: { add: number; mod: number; del: number }
   branchInfo: { head: string | null; ahead: number | null; behind: number | null } | null
 }
 
-// ---- 窗口与防抖常量（atom 初始化引用，先于状态声明） ----
-/** 文件树行窗口上限（宿主组件树节点预算，E-06）。 */
+// ---- Window and debounce constants (referenced by atom initializers, declared before state) ----
+/** File-tree row window cap (host component-tree node budget, E-06). */
 const FILE_ROW_WINDOW = 100
-/** diff 行渲染窗口上限（同上）。 */
+/** Diff row render window cap (same budget). */
 const DIFF_ROW_WINDOW = 200
-/** 搜索输入防抖（ms）。 */
+/** Search input debounce (ms). */
 const SEARCH_DEBOUNCE_MS = 300
 
-// ---- 面板状态（atom） ----
+// ---- Panel state (atoms) ----
 const workspaceId = atom<string | null>(null)
 const rootPath = atom<string | null>(null)
 const repos = atom<RepoInfo[]>([])
@@ -63,7 +63,7 @@ const branchList = atom<BranchInfo[]>([])
 const branchFilter = atom('all')
 const commits = atom<CommitRow[]>([])
 const nextCursor = atom<number | null>(null)
-/** 当前页起始游标（翻页窗口浏览，E-06）。 */
+/** Current page start cursor (paged window browsing, E-06). */
 const pageStart = atom(0)
 const wip = atom<WipStatus | null>(null)
 const selectedSha = atom<string | null>(null)
@@ -71,13 +71,13 @@ const highlightSha = atom<string | null>(null)
 const loading = atom(false)
 const loadingMore = atom(false)
 const errorText = atom<string | null>(null)
-// 搜索状态（P5：编译非法即红框且拦截请求，合法输入 300ms 防抖重拉）
+// Search state (P5: an invalid compile flags a red border and blocks requests; valid input re-fetches on a 300ms debounce)
 const search = atom('')
 const caseSensitive = atom(false)
 const regexOn = atom(false)
-// SHA 点击后展示的完整 SHA（宿主面板无剪贴板，E-05）
+// Full SHA revealed on short-SHA press (host panel has no clipboard, E-05)
 const revealedSha = atom<string | null>(null)
-// 下区状态（P5）
+// Lower-region state (P5)
 const filesState = atom<FilesState>({ status: 'idle', files: [], summary: null, error: null })
 const selectedFile = atom<string | null>(null)
 const diffState = atom<DiffViewState>({ status: 'idle', hunks: [], hasMore: false, cursor: null, truncated: false, error: null })
@@ -85,21 +85,21 @@ const diffMode = atom<DiffMode>('side-by-side')
 const collapsedDirs = atom<Set<string>>(new Set())
 const fileRowCap = atom(FILE_ROW_WINDOW)
 const diffRowCap = atom(DIFF_ROW_WINDOW)
-// 布局记忆（P6，storage 持久化，TC-010）
+// Layout memory (P6, persisted to storage, TC-010)
 const widthPreset = atom<WidthPreset>('layout.widthPreset', 'normal', { persist: 'storage' })
 const lowerCollapsed = atom<boolean>('layout.lowerCollapsed', false, { persist: 'storage' })
-// 偏好读写失败提示（TC-010-3：内存态保持 + 显式提示，不静默）
+// Preference read/write failure notice (TC-010-3: in-memory value kept + explicit notice, never silent)
 const prefWarning = atom<string | null>(null)
 
-// ---- 派生状态 ----
+// ---- Derived state ----
 const currentRepo = derived(() => read(repos).find((repo) => repo.key === read(repoKey)) ?? null)
 const headSha = derived(() => read(currentRepo)?.head ?? null)
-// WIP 虚拟行显示条件：有 HEAD 且工作区有变更（§6.2.2.3）
+// WIP virtual row visibility: a HEAD exists and the working tree has changes (§6.2.2.3)
 const wipVisible = derived(() => {
   const status = read(wip)
   return status !== null && read(headSha) !== null && status.files.length > 0
 })
-// 布局输入：WIP 虚拟提交置顶接 HEAD，其余为已载提交
+// Layout input: the WIP virtual commit sits on top of HEAD; the rest are loaded commits
 const layoutInput = derived(() => {
   const list = read(commits).map((commit) => ({ sha: commit.sha, parents: commit.parents, refs: commit.refs }))
   if (read(wipVisible)) {
@@ -109,7 +109,7 @@ const layoutInput = derived(() => {
 })
 const layout = derived(() => layoutLanes(read(layoutInput), { paletteSize: LANE_PALETTE_SIZE }))
 const glyph = derived(() => buildGlyphLines(read(layoutInput), read(layout), { wipSha: 'WIP' }))
-// sha → 行视图模型（ahead/behind 跟随当前分支行；WIP 行取 branchInfo）
+// sha → row view model (ahead/behind follows the current branch row; the WIP row takes branchInfo)
 const rowsBySha = derived(() => {
   const head = read(headSha)
   const headBranch = read(branchList).find((branch) => branch.isHead) ?? null
@@ -143,16 +143,16 @@ const rowsBySha = derived(() => {
   }
   return map
 })
-// 搜索编译（非法正则 → ok:false，驱动红框与请求拦截）
+// Search compilation (an invalid regex → ok:false, driving the red border and request interception)
 const compiledSearch = derived(() =>
   compileSearch(read(search), { caseSensitive: read(caseSensitive), regex: read(regexOn) })
 )
-// 搜索生效（合法且非空关键字）
+// Search active (valid and non-empty keyword)
 const searchActive = derived(() => {
   const compiled = read(compiledSearch)
   return compiled.ok && compiled.text !== ''
 })
-// 展示行 = 已载行 ∩ 搜索匹配（message/author 命中已由 worker 预过滤，sha 走本地过滤）
+// Displayed rows = loaded rows ∩ search matches (message/author hits are pre-filtered by the worker; sha filters locally)
 const displayRows = derived(() => {
   const all = read(rowsBySha)
   const compiled = read(compiledSearch)
@@ -168,15 +168,15 @@ const displayRows = derived(() => {
   }
   return filtered
 })
-// 下区分组树
+// Lower-region grouped tree
 const treeNodes = derived(() => buildFileTree(read(filesState).files))
 
-// ---- 数据流 ----
+// ---- Data flow ----
 
-/** 面板每页渲染提交数（E-06：宿主组件树硬上限 5000 节点 / 512KB，分页窗口浏览，翻页替换渲染）。 */
+/** Commits rendered per page (E-06: host component tree caps at 5000 nodes / 512KB; browse as a paged window, each page replaces the render). */
 const PAGE_ROWS = 50
 
-/** worker 搜索参数：合法且非空时按字段映射（sha 无 git 过滤对应，仅本地过滤，不发 search 参数）。 */
+/** Worker search params: mapped by field when valid and non-empty (sha has no git filter counterpart, stays local, no search param sent). */
 function searchParamOf(): { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } | undefined {
   const compiled = read(compiledSearch)
   if (!compiled.ok || compiled.text === '') {
@@ -186,7 +186,7 @@ function searchParamOf(): { text: string; caseSensitive: boolean; fields: Array<
   return fields === null ? undefined : { text: compiled.text, caseSensitive: read(caseSensitive), fields }
 }
 
-/** graph.load 的入参：'all'/'current' 或分支名锚定 refs；cursor/limit 翻页；search 过滤。 */
+/** graph.load input: refs anchored to 'all'/'current' or a branch name; cursor/limit paging; search filtering. */
 function graphLoadInput(
   key: string,
   branch: string,
@@ -207,12 +207,12 @@ function graphLoadInput(
   return input
 }
 
-/** 错误文案统一提取。 */
+/** Uniform error-message extraction. */
 function errorOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** wip.status 条目 → 文件条目（无行统计来源；未跟踪按新增展示）。 */
+/** wip.status entry → file entry (no line-stat source; untracked shown as added). */
 function wipFileEntries(status: WipStatus): FileEntryVM[] {
   return status.files.map((file) => ({
     path: file.path,
@@ -223,7 +223,7 @@ function wipFileEntries(status: WipStatus): FileEntryVM[] {
   }))
 }
 
-/** 清空下区会话态（选中/差异/折叠目录/行窗口）。 */
+/** Clear lower-region session state (selection/diff/collapsed dirs/row windows). */
 function clearLower(): void {
   set(filesState, { status: 'idle', files: [], summary: null, error: null })
   set(selectedFile, null)
@@ -233,7 +233,7 @@ function clearLower(): void {
   set(diffRowCap, DIFF_ROW_WINDOW)
 }
 
-/** 下区文件列表装载：提交走 commit.files；WIP 直接用已载 wip.status（含未跟踪，不重复请求）。 */
+/** Lower-region file-list load: commits go through commit.files; WIP reuses the loaded wip.status (untracked included, no duplicate request). */
 async function loadFilesFor(sha: string): Promise<void> {
   const key = read(repoKey)
   if (key === null) {
@@ -251,7 +251,7 @@ async function loadFilesFor(sha: string): Promise<void> {
   set(filesState, { status: 'loading', files: [], summary: null, error: null })
   try {
     const result = await plugin.request('commit.files', { repoKey: key, sha })
-    // 竞态守卫：选中已切换则丢弃过期响应
+    // Race guard: drop the stale response if the selection has moved on
     if (read(selectedSha) !== sha) {
       return
     }
@@ -264,13 +264,13 @@ async function loadFilesFor(sha: string): Promise<void> {
   }
 }
 
-/** 选中提交/WIP：上区选中态 + 下区联动装载。 */
+/** Select a commit/WIP: upper-region selection + lower-region linked load. */
 function selectCommit(sha: string): void {
   set(selectedSha, sha)
   void loadFilesFor(sha)
 }
 
-/** 单文件 diff 分片装载（append 为 hunk 续取）。 */
+/** Single-file diff slice load (append continues more hunks). */
 async function loadDiffFor(sha: string, path: string, cursor = 0, append = false): Promise<void> {
   const key = read(repoKey)
   if (key === null) {
@@ -303,7 +303,7 @@ async function loadDiffFor(sha: string, path: string, cursor = 0, append = false
   }
 }
 
-/** 文件点选：联动 diff 首片装载。 */
+/** File press: triggers the first diff slice load. */
 function selectFile(path: string): void {
   set(selectedFile, path)
   set(diffRowCap, DIFF_ROW_WINDOW)
@@ -313,7 +313,7 @@ function selectFile(path: string): void {
   }
 }
 
-/** diff 模式切换：会话态即时生效并写回用户级设置（manifest contributes.settings）。 */
+/** Diff mode switch: applies to session state immediately and writes back the user-level setting (manifest contributes.settings). */
 function switchDiffMode(mode: DiffMode): void {
   set(diffMode, mode)
   host
@@ -322,7 +322,7 @@ function switchDiffMode(mode: DiffMode): void {
     .catch((error: unknown) => set(prefWarning, errorOf(error)))
 }
 
-/** 拉取单仓数据面：branches.list + graph.load 指定页（含当前搜索）+ wip.status，并落到行状态。 */
+/** Fetch one repository's data plane: branches.list + graph.load for the page (with the current search) + wip.status, landed into row state. */
 async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> {
   const [branchesResult, graphResult, wipResult] = await Promise.all([
     plugin.request('branches.list', { repoKey: key }),
@@ -334,7 +334,7 @@ async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> 
   set(nextCursor, graphResult.nextCursor)
   set(pageStart, cursor)
   set(wip, wipResult)
-  // 分支定位高亮：以目标分支 tip 为锚加载后 tip 即首行，按 sha 高亮（D-007：无编程滚动，锚定加载保证可见）
+  // Branch locate-highlight: anchored loading puts the target branch tip on the first row, highlighted by sha (D-007: no programmatic scroll; anchored loading guarantees visibility)
   if (branch !== 'all' && branch !== 'current') {
     const tip = branchesResult.branches.find((item) => item.name === branch)?.sha ?? null
     set(highlightSha, tip)
@@ -343,7 +343,7 @@ async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> 
   } else {
     set(highlightSha, null)
   }
-  // 默认选中：WIP 行优先，其次 HEAD 行，再次首行；空仓无选中（下区保持空态）
+  // Default selection: WIP row first, then the HEAD row, then the first row; empty repo keeps no selection (lower region stays empty)
   const head = read(headSha)
   const first = graphResult.commits[0]?.sha ?? null
   const target = read(wipVisible) ? 'WIP' : head ?? first
@@ -355,7 +355,7 @@ async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> 
   }
 }
 
-/** 全量加载：readContext → repos.scan → 默认根仓 → 单仓数据面。 */
+/** Full load: readContext → repos.scan → default root repo → single-repo data plane. */
 async function loadAll(): Promise<void> {
   set(loading, true)
   set(errorText, null)
@@ -370,7 +370,7 @@ async function loadAll(): Promise<void> {
     set(rootPath, ping.rootPath)
     const scan = await plugin.request('repos.scan', { workspaceId: context.workspaceId })
     set(repos, scan.repos)
-    // 默认选根仓（relPath 为空），无根仓取首仓
+    // Default to the root repo (relPath empty), else the first repo
     const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
     if (!root) {
       set(repoKey, null)
@@ -389,7 +389,7 @@ async function loadAll(): Promise<void> {
   }
 }
 
-/** 切换仓库：重置分支过滤、搜索与选中态后拉新仓数据。 */
+/** Switch repository: reset branch filter, search and selection, then fetch the new repo. */
 async function switchRepo(key: string): Promise<void> {
   set(loading, true)
   set(errorText, null)
@@ -408,7 +408,7 @@ async function switchRepo(key: string): Promise<void> {
   }
 }
 
-/** 切换分支：以目标分支 tip 为锚重新载图并高亮（TC-009 载图/定位/高亮路径）。 */
+/** Switch branch: reload the graph anchored to the target branch tip and highlight it (TC-009 load/locate/highlight path). */
 async function switchBranch(branch: string): Promise<void> {
   const key = read(repoKey)
   if (key === null) {
@@ -426,7 +426,7 @@ async function switchBranch(branch: string): Promise<void> {
   }
 }
 
-/** 翻页：cursor 页起替换渲染（E-06 节点/字节上限内窗口浏览，更早/更新双向）。 */
+/** Paging: the cursor page replaces the render (window browsing within the E-06 node/byte caps, both older and newer). */
 async function loadPage(cursor: number): Promise<void> {
   const key = read(repoKey)
   if (key === null) {
@@ -448,12 +448,12 @@ async function loadPage(cursor: number): Promise<void> {
   }
 }
 
-// ---- 搜索接线（P5） ----
+// ---- Search wiring (P5) ----
 
-/** 搜索防抖定时器（模块级，卸载清理）。 */
+/** Search debounce timer (module-level, cleaned up on unmount). */
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
-/** 搜索调度：非法正则即时红框并拦截请求；合法输入防抖 300ms（开关切换立即执行）。 */
+/** Search scheduling: an invalid regex flags the red border immediately and blocks requests; valid input debounces 300ms (toggles run immediately). */
 function scheduleSearch(immediate: boolean): void {
   const compiled = read(compiledSearch)
   if (!compiled.ok) {
@@ -477,18 +477,18 @@ function scheduleSearch(immediate: boolean): void {
   }, SEARCH_DEBOUNCE_MS)
 }
 
-/** 搜索输入：更新关键字并按防抖调度（清空关键字立即恢复全量）。 */
+/** Search input: update the keyword and schedule with debounce (clearing restores the full list immediately). */
 function onSearchInput(value: string): void {
   set(search, value)
   scheduleSearch(value === '')
 }
 
-/** 开关切换：立即重新搜索（无防抖）。 */
+/** Toggle switch: re-run the search immediately (no debounce). */
 function onSearchToggle(): void {
   scheduleSearch(true)
 }
 
-/** 搜索重拉：仅 graph.load（带 search 参数），不动分支/仓库数据面。 */
+/** Search re-fetch: graph.load only (with the search param); branch/repo data planes untouched. */
 async function runSearch(): Promise<void> {
   const key = read(repoKey)
   if (key === null) {
@@ -514,10 +514,10 @@ async function runSearch(): Promise<void> {
   }
 }
 
-/** 面板挂载前执行一次；订阅随面板销毁清理。 */
+/** Runs once before the panel mounts; subscriptions are cleaned up when the panel is destroyed. */
 export function setup(ctx: PanelContext): () => void {
   ctx.subscriptions.push(
-    // worker watcher 去抖后推送：当前仓库变更即重拉当前页（含当前搜索，D-003）
+    // Debounced worker watcher push: reload the current page (with the current search) when the current repo changes (D-003)
     plugin.on('graph.changed', (payload) => {
       const key = read(repoKey)
       if (key !== null && payload.repoKey === key) {
@@ -528,7 +528,7 @@ export function setup(ctx: PanelContext): () => void {
       }
     })
   )
-  // 用户级偏好（diff 默认模式）来自 manifest contributes.settings；读取失败保持默认并显式提示
+  // User-level preference (default diff mode) comes from manifest contributes.settings; on read failure keep the default and surface an explicit notice
   host
     .call('settings.get')
     .then((result) => {
@@ -546,9 +546,10 @@ export function setup(ctx: PanelContext): () => void {
 }
 
 /**
- * 面板组件：工具栏 + 上区表格 + 下区变更区。
- * 文案包在渲染期经 orca.env.locale 解析（locale 为宿主 UI 语言；面板是唯一感知点，
- * 子组件只接收 locale prop，不重复读 env——A-102：宿主不推送 locale 变更时重开面板生效）。
+ * Panel component: toolbar + upper-region table + lower change region.
+ * The string pack resolves from orca.env.locale at render time (locale is the host UI language;
+ * the panel is the only sensing point — child components receive the locale prop and never read env
+ * themselves — A-102: if the host does not push locale changes, reopening the panel applies them).
  */
 export default function Panel() {
   const t = stringsFor(env.locale)
@@ -618,7 +619,7 @@ export default function Panel() {
           highlightSha={read(highlightSha)}
           onRowSelect={(sha) => set(selectedSha, sha)}
           onShaPress={(sha) => {
-            // 点 SHA 短码 = 选中该行 + 展示完整 SHA + 联动下区（E-05 无剪贴板 / E-07 Button 仅文本子节点）
+            // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children)
             set(revealedSha, sha === 'WIP' ? t.ui.wipRowMessage : sha)
             selectCommit(sha)
           }}

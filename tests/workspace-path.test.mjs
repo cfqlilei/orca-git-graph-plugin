@@ -1,10 +1,10 @@
-// TC-004 通道部分：workspaceId → workspace.list 匹配 → 工作树根路径。
-// 被测对象：worker/workspace-path.mjs#resolveWorkspacePath
+// TC-004 channel part: workspaceId → workspace.list match → the workspace root path.
+// Target: worker/workspace-path.mjs#resolveWorkspacePath
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { resolveWorkspacePath } from '../worker/workspace-path.mjs'
 
-/** 构造仅含 host.call 的假 orca 对象，workspace.list 返回给定行。 */
+/** Build a fake orca object with only host.call; workspace.list returns the given rows. */
 function fakeOrca(workspaces, methods = {}) {
   return {
     host: {

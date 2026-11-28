@@ -1,5 +1,5 @@
-// TC-005：仓库扫描深度与忽略规则。
-// 被测对象：worker/repo-scan.mjs#scanRepos
+// TC-005: repository scan depth and ignore rules.
+// Target: worker/repo-scan.mjs#scanRepos
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -12,17 +12,18 @@ after(async () => {
 })
 
 /**
- * 构建主夹具：根仓（扫描根本身）+ 2级/3级子仓 + submodule + worktree 指针仓。
- * 深度口径：根=0 级；root/team/nested2 为 2 级；root/p1/p2/nested3 为 3 级。
+ * Build the main fixture: the root repo (the scan root itself) + 2-/3-level child repos + a
+ * submodule + a worktree pointer repo. Depth convention: root = level 0; root/team/nested2 is
+ * level 2; root/p1/p2/nested3 is level 3.
  */
 async function buildMainFixture() {
   const root = await tmpRoot()
   await initRepo(root)
-  // 2 级普通子仓
+  // Level-2 plain child repo
   const nested2 = await initRepo(join(root, 'team', 'nested2'))
-  // 3 级普通子仓
+  // Level-3 plain child repo
   await initRepo(join(root, 'p1', 'p2', 'nested3'))
-  // 真实 submodule（.git 为 gitfile，指向根仓 .git/modules/...）
+  // A real submodule (.git is a gitfile pointing into the root repo's .git/modules/...)
   await writeFile(join(root, 'sm.txt'), 'x\n')
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '加入 submodule 前置提交')
@@ -38,7 +39,7 @@ async function buildMainFixture() {
     'libs/nested2sm'
   )
   await git(root, 'commit', '-m', '登记 submodule')
-  // worktree 指针仓（.git 为 gitfile，指向根仓 .git/worktrees/...）
+  // A worktree pointer repo (.git is a gitfile pointing into the root repo's .git/worktrees/...)
   await git(root, 'worktree', 'add', join(root, 'wt-branch'), '-b', 'wt1')
   return { root, nested2 }
 }
@@ -49,17 +50,17 @@ test('TC-005-1 正常：根仓/2级/3级子仓/gitfile 指针仓全部发现，i
   const relPaths = repos.map((r) => r.relPath).sort()
   assert.deepEqual(relPaths, ['', 'libs/nested2sm', 'p1/p2/nested3', 'team/nested2', 'wt-branch'])
   const byPath = Object.fromEntries(repos.map((r) => [r.relPath, r]))
-  // submodule 判定：gitfile 指向 .git/modules 下为真，指向 .git/worktrees（wt-branch）与普通目录为假
+  // Submodule detection: a gitfile under .git/modules is true; one under .git/worktrees (wt-branch) or a plain dir is false
   assert.equal(byPath['libs/nested2sm'].isSubmodule, true)
   assert.equal(byPath[''].isSubmodule, false)
   assert.equal(byPath['team/nested2'].isSubmodule, false)
   assert.equal(byPath['wt-branch'].isSubmodule, false)
-  // 分支与 HEAD：根仓 main；worktree 仓 wt1；HEAD 为 40 位 sha
+  // Branch and HEAD: root repo main; worktree repo wt1; HEADs are 40-hex shas
   assert.equal(byPath[''].branch, 'main')
   assert.equal(byPath['wt-branch'].branch, 'wt1')
   assert.match(byPath[''].head, /^[0-9a-f]{40}$/)
   assert.match(byPath['wt-branch'].head, /^[0-9a-f]{40}$/)
-  // submodule 子仓行分支可读（main）
+  // The submodule child row's branch is readable (main)
   assert.equal(byPath['libs/nested2sm'].branch, 'main')
   assert.equal(errors.length, 0)
 })
@@ -67,9 +68,9 @@ test('TC-005-1 正常：根仓/2级/3级子仓/gitfile 指针仓全部发现，i
 test('TC-005-2 边界：4 级深度子仓不被扫；node_modules/.tmp 内仓库被忽略', async () => {
   const root = await tmpRoot()
   await initRepo(join(root, 'r'))
-  // 4 级深度：r(1)/l1(2)/l2(3)/l3(4) 内含 .git，超出深度 3
+  // Level-4 depth: r(1)/l1(2)/l2(3)/l3(4) holds a .git, beyond depth 3
   await initRepo(join(root, 'r', 'l1', 'l2', 'l3'))
-  // node_modules / .tmp 内的仓库被忽略
+  // Repos inside node_modules / .tmp are ignored
   await initRepo(join(root, 'r', 'node_modules', 'pkg'))
   await initRepo(join(root, 'r', '.tmp', 'scratch'))
   const { repos } = await scanRepos(root)
@@ -79,7 +80,7 @@ test('TC-005-2 边界：4 级深度子仓不被扫；node_modules/.tmp 内仓库
 test('TC-005-3 异常：gitfile 指向不存在目标时跳过记错，不中断整扫', async () => {
   const root = await tmpRoot()
   await initRepo(join(root, 'good'))
-  // 坏指针：.git 为 gitfile 但目标不存在
+  // Broken pointer: .git is a gitfile but its target does not exist
   const broken = join(root, 'broken')
   await mkdir(broken)
   await writeFile(join(broken, '.git'), 'gitdir: /nonexistent/gitdir\n')

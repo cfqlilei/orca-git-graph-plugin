@@ -1,5 +1,5 @@
-// TC-007：worker 只读 git 子命令白名单。
-// 被测对象：worker/run-git.mjs（buildGitArgs 拼装 + runGit 执行）
+// TC-007: the worker's read-only git subcommand allowlist.
+// Target: worker/run-git.mjs (buildGitArgs assembly + runGit execution)
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -15,7 +15,7 @@ test('TC-007-1 正常：白名单子命令执行且全命令注入 --no-optional
   const repo = await initRepo(join(root, 'r'))
   const out = await runGit(repo, 'log', ['--oneline'])
   assert.match(out, /初始提交/)
-  // 拼装纯函数：全局选项 --no-optional-locks 位于子命令之前
+  // Assembly pure function: the global --no-optional-locks option sits before the subcommand
   assert.deepEqual(buildGitArgs('log', ['-n', '1']), ['--no-optional-locks', 'log', '-n', '1'])
   assert.deepEqual(buildGitArgs('status', []), ['--no-optional-locks', 'status'])
 })
@@ -33,7 +33,7 @@ test('TC-007-2 边界：白名单子命令带危险 flag（--exec / --output / -
     await assert.rejects(
       () => runGit(repo, 'log', danger),
       (error) => {
-        assert.match(error.message, /黑名单|拒绝/)
+        assert.match(error.message, /blocklist|refus/)
         return true
       },
       `应拒绝参数 ${danger.join(' ')}`
@@ -48,7 +48,7 @@ test('TC-007-3 异常：非白名单子命令抛错，不静默', async () => {
     await assert.rejects(
       () => runGit(repo, sub, []),
       (error) => {
-        assert.match(error.message, /白名单/)
+        assert.match(error.message, /allowlist/)
         return true
       },
       `应拒绝子命令 ${sub}`

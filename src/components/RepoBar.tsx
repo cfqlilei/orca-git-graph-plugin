@@ -1,47 +1,47 @@
-// CMP-001 RepoBar：上区工具栏——仓库下拉 > 分支下拉 > 刷新按钮，右起搜索框与 Aa/.* 开关、列宽预设。
+// CMP-001 RepoBar: upper-region toolbar — repository dropdown > branch dropdown > refresh button; search box with Aa/.* toggles and column-width preset on the right.
 import { Button, IconButton, Input, Row, Select, Separator } from 'orca'
 import type { RepoInfo } from '../protocol'
 import { repoOptionLabel, stringsFor } from '../i18n.mjs'
 import type { WidthPreset } from './GraphTable'
 
-/** RepoBar 入参。 */
+/** RepoBar props. */
 export interface RepoBarProps {
-  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  /** Host UI language (resolved by the panel; components never read env). */
   locale: string
-  /** 仓库清单（repos.scan 结果）。 */
+  /** Repository list (repos.scan result). */
   repos: RepoInfo[]
-  /** 当前选中仓库 key。 */
+  /** Currently selected repository key. */
   repoKey: string | null
-  /** 切换仓库。 */
+  /** Switch repository. */
   onRepoChange: (key: string) => void
-  /** 分支清单（branches.list 结果）。 */
+  /** Branch list (branches.list result). */
   branches: Array<{ name: string; isHead: boolean }>
-  /** 分支过滤值：'all' / 'current' / 分支名。 */
+  /** Branch filter value: 'all' / 'current' / a branch name. */
   branchFilter: string
-  /** 切换分支（定位到分支 tip 并高亮）。 */
+  /** Switch branch (locates the branch tip and highlights it). */
   onBranchChange: (branch: string) => void
-  /** 数据加载中（下拉与刷新禁用）。 */
+  /** Data loading (dropdowns and refresh disabled). */
   loading: boolean
-  /** 手动刷新。 */
+  /** Manual refresh. */
   onRefresh: () => void
-  /** 搜索关键字。 */
+  /** Search keyword. */
   search: string
   onSearchChange: (value: string) => void
-  /** 搜索非法（正则编译失败）：红框提示且不发请求。 */
+  /** Invalid search (regex compile failure): red-border notice and no request sent. */
   searchInvalid: boolean
-  /** 大小写敏感开关。 */
+  /** Case-sensitivity toggle. */
   caseSensitive: boolean
   onCaseToggle: () => void
-  /** 正则模式开关。 */
+  /** Regex-mode toggle. */
   regexOn: boolean
   onRegexToggle: () => void
-  /** 列宽预设档位（D-009：拖拽改预设）。 */
+  /** Column-width preset (D-009: drag becomes presets). */
   widthPreset: WidthPreset
   onWidthPresetChange: (preset: WidthPreset) => void
 }
 
 /**
- * 工具栏组件：左起仓库/分支/刷新，右起搜索与模式开关。
+ * Toolbar component: repository/branch/refresh from the left; search and mode toggles from the right.
  */
 export function RepoBar(props: RepoBarProps) {
   const t = stringsFor(props.locale)

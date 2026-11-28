@@ -1,5 +1,5 @@
-// TC-012 搜索匹配器：字段前缀 / 大小写开关 / 正则开关 / 非法正则返回错误对象（不抛未捕获）。
-// 被测模块：src/logic/search-matcher.mjs（纯函数，node --test 直测）。
+// TC-012 search matcher: field prefixes / case toggle / regex toggle / invalid regex returns an
+// error object (never throws uncaught). Target: src/logic/search-matcher.mjs (pure, node --test).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { compileSearch, parseSearchInput, workerSearchFields } from '../src/logic/search-matcher.mjs'

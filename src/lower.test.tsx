@@ -1,6 +1,6 @@
-// TC-011 变更区文件树与 diff 双模式 + TC-010 布局记忆持久化（orca/testing 离线套件）。
-// 真实 worker 模块路由 + 真实临时 git 仓夹具；树非法（超节点/字节预算）会进 view.errors。
-// 本文件由 orca plugin test 转译执行，不参与 tsc -p .（tsconfig 已排除 *.test.tsx）。
+// TC-011 change-region file tree and dual diff modes + TC-010 layout memory persistence (orca/testing offline suite).
+// Real worker module routing + a real temp git repo fixture; an invalid tree (over the node/byte budget) lands in view.errors.
+// This file is transpiled by orca plugin test and excluded from tsc -p . (tsconfig excludes *.test.tsx).
 import { assert, mount, mockHost, test } from 'orca/testing'
 import * as panel from './panel'
 import { cleanup, git, tmpRoot } from '../tests/helpers.mjs'
@@ -8,16 +8,16 @@ import { createWorkerRouter } from '../tests/panel-support.mjs'
 import { mkdir, writeFile, appendFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-/** 夹具根目录（懒建一次，finally 统一清理）。 */
+/** Fixture root (built lazily once; cleaned up in finally). */
 let root = ''
 let ready = false
 
-/** 生成 a.txt 内容：40 行 line01~line40。 */
+/** Build the a.txt content: 40 lines line01~line40. */
 function lines40(): string {
   return Array.from({ length: 40 }, (_, i) => `line${String(i + 1).padStart(2, '0')}`).join('\n') + '\n'
 }
 
-/** 幂等建夹具：初始 40 行 → 多段修改（4 hunk + 目录文件）→ 重命名与新增 → 超大文件 → WIP 脏文件。 */
+/** Idempotent fixture: initial 40 lines → multi-segment edits (4 hunks + a nested dir file) → rename and add → oversized file → WIP dirty files. */
 async function ensureFixture(): Promise<void> {
   if (ready) {
     return
@@ -28,7 +28,7 @@ async function ensureFixture(): Promise<void> {
   await writeFile(join(root, 'a.txt'), lines40())
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '初始提交')
-  // 多段修改：改 02/10/20/38 四处（间隔 >2×上下文 3 → 4 个 hunk）+ 新增嵌套目录文件
+  // Multi-segment edits: touch lines 02/10/20/38 (gaps >2×context 3 → 4 hunks) + add a nested dir file
   const modified = lines40()
     .split('\n')
     .map((line, index) => ([2, 10, 20, 38].includes(index + 1) ? `CHANGED-${String(index + 1).padStart(2, '0')}` : line))
@@ -38,29 +38,29 @@ async function ensureFixture(): Promise<void> {
   await writeFile(join(root, 'src', 'deep', 'util.txt'), '工具\n')
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '多段修改')
-  // 重命名与新增
+  // Rename and add
   await git(root, 'mv', 'a.txt', 'renamed.txt')
   await writeFile(join(root, 'b.txt'), 'B1\nB2\nB3\n')
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '重命名与新增')
-  // 超大文件：单 hunk 约 82KB（超 48KB 分片预算 → truncated）
+  // Oversized file: one hunk of ~82KB (over the 48KB slice budget → truncated)
   await writeFile(join(root, 'big.txt'), `${Array.from({ length: 2000 }, () => 'X'.repeat(40)).join('\n')}\n`)
   await git(root, 'add', '.')
   await git(root, 'commit', '-m', '超大文件')
-  // WIP：改 b.txt + 未跟踪 note.txt
+  // WIP: modify b.txt + untracked note.txt
   await appendFile(join(root, 'b.txt'), 'B4\n')
   await writeFile(join(root, 'note.txt'), 'note\n')
   ready = true
 }
 
-/** 提交信息 → 完整 sha（夹具内查找）。 */
+/** Commit message → full sha (looked up in the fixture). */
 async function shaOf(message: string): Promise<string> {
   const out = await git(root, 'log', '--format=%H %s', '--all')
   const line = out.split('\n').find((item) => item.endsWith(` ${message}`))
   return line?.slice(0, 40) ?? ''
 }
 
-/** 挂载面板：readContext 指向夹具工作区，请求路由真实 worker（可注入失败钩子与持久化种子）。 */
+/** Mount the panel: readContext points at the fixture workspace, requests route to the real worker (failure hooks and persistence seeds injectable). */
 async function mountPanel(options?: {
   storage?: Record<string, unknown>
   beforeRequest?: (name: string, input: unknown) => unknown
@@ -76,7 +76,7 @@ async function mountPanel(options?: {
     },
     storage: options?.storage
   })
-  // 类型面 routeRequests 缺声明，运行时存在（Orca 1.4.281）
+  // routeRequests lacks a type declaration but exists at runtime (Orca 1.4.281)
   const bridge = host as unknown as {
     routeRequests: (h: (name: string, input: unknown) => Promise<unknown>) => () => void
   }
@@ -92,14 +92,14 @@ async function mountPanel(options?: {
   return { view, stop, router }
 }
 
-/** 树节点（drawnTree 结构的最小类型面）。 */
+/** Tree node (minimal type face of the drawnTree structure). */
 interface TreeNode {
   type?: string
   props?: Record<string, unknown>
   children?: Array<TreeNode | string>
 }
 
-/** 树内是否存在指定类型 + prop 键值的节点。 */
+/** Whether the tree holds a node of the given type with the given prop key/value. */
 function treeHasNode(node: TreeNode | string | null | undefined, type: string, key: string, value: unknown): boolean {
   if (!node || typeof node === 'string') {
     return false
@@ -110,17 +110,17 @@ function treeHasNode(node: TreeNode | string | null | undefined, type: string, k
   return (node.children ?? []).some((child) => treeHasNode(child, type, key, value))
 }
 
-/** 全部文本。 */
+/** All Text contents. */
 function allTexts(view: { findAll: (q: { type: string }) => Array<{ text: string }> }): string[] {
   return view.findAll({ type: 'Text' }).map((element) => element.text)
 }
 
-/** 是否存在指定文本的按钮（文件名载体为 Button，E-07）。 */
+/** Whether a button with the given text exists (file names render as Buttons, E-07). */
 function hasButton(view: { findAll: (q: { type: string; text?: string }) => Array<{ text: string }> }, text: string): boolean {
   return view.findAll({ type: 'Button', text }).length > 0
 }
 
-/** 是否存在子树文本含 needle 的 Callout（标题/正文合并读取）。 */
+/** Whether a Callout whose text contains needle exists (title and body read merged). */
 function hasCalloutInclude(view: { findAll: (q: { type: string }) => Array<{ text: string }> }, needle: string): boolean {
   return view.findAll({ type: 'Callout' }).some((element) => element.text.includes(needle))
 }
@@ -128,7 +128,7 @@ function hasCalloutInclude(view: { findAll: (q: { type: string }) => Array<{ tex
 test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折叠、状态图标', async () => {
   await ensureFixture()
   try {
-    // -- WIP 默认选中 → 下区即出文件树与统计（wip.status 数据源，含未跟踪）--
+    // -- WIP selected by default → the lower region shows the file tree and stats immediately (wip.status source, untracked included) --
     const { view, stop } = await mountPanel()
     await view.settled()
     assert.deepEqual(view.errors, [], '树校验零错误')
@@ -136,7 +136,7 @@ test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折�
     assert(texts.some((value) => value.includes('2 files changed')), 'stat line should show 2 files changed')
     assert(hasButton(view, 'note.txt'), '未跟踪文件应在文件树')
     assert(hasButton(view, 'b.txt'), '修改文件应在文件树')
-    // -- 点提交 SHA → commit.files 联动（嵌套目录 + 目录折叠）--
+    // -- press a commit SHA → commit.files linkage (nested dirs + directory collapse) --
     const multiSha = await shaOf('多段修改')
     const shaButton = view
       .findAll({ type: 'Button' })
@@ -149,13 +149,13 @@ test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折�
     assert(textsAfterCommit.some((value) => value.includes('src/')), '目录行应渲染')
     assert(hasButton(view, 'util.txt'), '嵌套文件应渲染')
     assert(hasButton(view, 'a.txt'), '修改文件应渲染')
-    // 目录折叠：折叠 src 后后代不可见
+    // Directory collapse: collapsing src hides its descendants
     const dirToggle = view.findAll({ type: 'IconButton', label: 'Collapse directory' })[0]
     assert(dirToggle !== undefined, 'directory collapse button should exist')
     await view.press(dirToggle)
     await view.settled()
     assert(!hasButton(view, 'util.txt'), '折叠后嵌套文件应隐藏')
-    // -- 状态图标：重命名提交 R / 新增 A --
+    // -- status letters: rename commit R / add A --
     const renameSha = await shaOf('重命名与新增')
     const renameButton = view
       .findAll({ type: 'Button' })
@@ -186,7 +186,7 @@ test('TC-011-1 diff 双模式：默认并排、行内重排不重取、内容行
     const shaButton = view.findAll({ type: 'Button' }).find((button) => button.text === multiSha.slice(0, 7))
     await view.press(shaButton)
     await view.settled()
-    // 点文件 a.txt → diff 首片（前 3 hunk）
+    // Press file a.txt → first diff slice (first 3 hunks)
     const fileButton = view.findAll({ type: 'Button', text: 'a.txt' })[0]
     assert(fileButton !== undefined, '文件 a.txt 按压载体应存在')
     await view.press(fileButton)
@@ -198,7 +198,7 @@ test('TC-011-1 diff 双模式：默认并排、行内重排不重取、内容行
     assert(diffTexts.some((value) => value === 'line02'), '旧侧行内容应渲染（并排双列）')
     const diffCallsBefore = router.calls.filter((call) => call.name === 'commit.diff').length
     assert.equal(diffCallsBefore, 1, 'diff 首片应只请求一次')
-    // -- 模式切换：仅重排不重取 --
+    // -- mode switch: re-layout only, no re-fetch --
     const inlineButton = view.findAll({ type: 'Button', text: 'Inline' })[0]
     assert(inlineButton !== undefined, 'inline mode button should exist')
     await view.press(inlineButton)
@@ -210,7 +210,7 @@ test('TC-011-1 diff 双模式：默认并排、行内重排不重取、内容行
     )
     const inlineTexts = allTexts(view)
     assert(inlineTexts.some((value) => value.includes('CHANGED-02')), '行内模式内容仍在')
-    // 切回并排
+    // Switch back to side-by-side
     const sideButton = view.findAll({ type: 'Button', text: 'Side-by-side' })[0]
     await view.press(sideButton)
     await view.settled()
@@ -235,7 +235,7 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // -- 多 hunk 分片续取：4 hunk 首 3 + 续取第 4 --
+    // -- multi-hunk slicing: first 3 of 4 hunks + fetch the 4th --
     const multiSha = await shaOf('多段修改')
     await view.press(view.findAll({ type: 'Button' }).find((button) => button.text === multiSha.slice(0, 7))!)
     await view.settled()
@@ -248,7 +248,7 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
     await view.settled()
     assert.deepEqual(view.errors, [])
     assert(allTexts(view).some((value) => value.includes('CHANGED-38')), '续取后第 4 hunk 内容应渲染')
-    // -- 超预算截断提示 --
+    // -- over-budget truncation hint --
     const bigSha = await shaOf('超大文件')
     await view.press(view.findAll({ type: 'Button' }).find((button) => button.text === bigSha.slice(0, 7))!)
     await view.settled()
@@ -257,7 +257,7 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
     assert.deepEqual(view.errors, [], '截断场景树校验仍零错误（行窗口兜住节点预算）')
     assert(hasCalloutInclude(view, 'Content truncated'), 'truncation callout should render')
     assert(allTexts(view).some((value) => value.includes('Showing first')), 'row-window hint should render')
-    // -- 空差异（WIP 未跟踪文件对 HEAD 无 diff）--
+    // -- empty diff (a WIP untracked file has no diff against HEAD) --
     const wipButton = view.findAll({ type: 'Button', text: 'WIP' })[0]
     assert(wipButton !== undefined, 'WIP 行 SHA 按压载体应存在')
     await view.press(wipButton)
@@ -314,24 +314,24 @@ test('TC-011-3 diff 取失败错误态与重试', async () => {
 test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开恢复', async () => {
   await ensureFixture()
   try {
-    // -- 首次挂载：标准档（COL_MESSAGE 240px）--
+    // -- first mount: normal preset (COL_MESSAGE 240px) --
     const first = await mountPanel()
     await first.view.settled()
     assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 240), '标准档列宽 240 应存在')
-    // 切换宽松档 → storage 写入 + 列宽即时变化（240 × 1.25 = 300）
+    // Switch to wide → storage write + column width changes instantly (240 × 1.25 = 300)
     const widthSelect = first.view.findAll({ type: 'Select' })[2]
     assert(widthSelect !== undefined, '列宽预设下拉应存在')
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
     assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 300), '宽松档列宽 300 应存在')
     assert.equal(first.view.persisted.storage['layout.widthPreset'], 'wide', '列宽预设应写入 storage')
-    // TC-010-2 最小宽度约束：紧凑档为下限（240 × 0.85 = 204）
+    // TC-010-2 minimum width constraint: compact is the floor (240 × 0.85 = 204)
     await first.view.select(widthSelect, 'compact')
     await first.view.settled()
     assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 204), '紧凑档列宽 204 应存在')
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
-    // 下区折叠 → storage 写入 + 文件树隐藏
+    // Collapse the lower region → storage write + file tree hidden
     const collapseButton = first.view.findAll({ type: 'IconButton', label: 'Collapse changes' })[0]
     assert(collapseButton !== undefined, 'lower-region collapse button should exist')
     await first.view.press(collapseButton)
@@ -340,7 +340,7 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     assert(!hasButton(first.view, 'note.txt'), '折叠后文件树应隐藏')
     await first.view.unmount()
     first.stop()
-    // -- 重开面板（storage 种子模拟重启）：布局恢复 --
+    // -- reopen the panel (storage seed simulates a restart): layout restored --
     const second = await mountPanel({
       storage: {
         'layout.widthPreset': 'wide',
@@ -351,7 +351,7 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     assert.deepEqual(second.view.errors, [])
     assert(treeHasNode(second.view.drawnTree(), 'Box', 'width', 300), '重开后宽松档列宽应恢复')
     assert(!hasButton(second.view, 'note.txt'), '重开后下区折叠应恢复')
-    // 展开恢复可见
+    // Expanding restores visibility
     const expandButton = second.view.findAll({ type: 'IconButton', label: 'Expand changes' })[0]
     await second.view.press(expandButton)
     await second.view.settled()

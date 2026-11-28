@@ -1,28 +1,28 @@
-// 仓库扫描（方案 §6.3.3「worker 仓库扫描命令 repos.scan」，TC-005）。
-// 纯文件系统发现：BFS 深度 ≤3（根为第 0 级，即根、1、2、3 级目录均做仓库判定，4 级不进入），
-// 识别 .git 目录 / gitfile 指针（worktree 指针与 submodule 同形态），
-// 不调用 git 子进程：分支与 HEAD 直接读 gitdir 文件；ahead/behind/未提交数由
-// branches.list 与 wip.status 数据命令承担，扫描保持零子进程、毫秒级。
+// Repository scan (plan §6.3.3 "worker repository scan command repos.scan", TC-005).
+// Pure filesystem discovery: BFS depth ≤3 (root is level 0, so the root and level 1-3 directories all get repo detection, level 4 is not entered),
+// recognizing .git directories / gitfile pointers (worktree pointers and submodules share the shape),
+// with no git subprocess: branch and HEAD are read straight from gitdir files; ahead/behind/uncommitted counts
+// are the job of the branches.list and wip.status data commands, keeping the scan subprocess-free and millisecond-fast.
 import { readdir, readFile, stat, realpath } from 'node:fs/promises'
 import { join, relative, resolve, sep, dirname } from 'node:path'
 
-/** 仓库判定最大深度：第 3 级子目录内的仓库仍可发现，第 4 级不进入。 */
+/** Max depth for repo detection: repos inside level-3 subdirectories are still found, level 4 is not entered. */
 const MAX_DEPTH = 3
-/** 忽略清单：这些目录名不进入、不向下递归。 */
+/** Ignore list: these directory names are neither entered nor recursed into. */
 const IGNORED_NAMES = new Set(['node_modules', '.tmp'])
 
 /**
- * 判定目录名是否忽略（隐藏目录忽略，.git 名本身用于仓库判定不在此列）。
- * @param {string} name 目录名
+ * Whether a directory name is ignored (hidden dirs are ignored; the .git name itself is used for repo detection and is not in that set).
+ * @param {string} name directory name
  */
 function isIgnoredDir(name) {
   return IGNORED_NAMES.has(name) || (name.startsWith('.') && name !== '.git')
 }
 
 /**
- * 读取 gitfile 内容并解析 gitdir 目标路径。
- * @param {string} gitfilePath .git 文件路径
- * @returns {Promise<string|null>} gitdir 路径；文件内容不是合法 gitfile 时返回 null
+ * Read the gitfile content and resolve the gitdir target path.
+ * @param {string} gitfilePath .git file path
+ * @returns {Promise<string|null>} gitdir path; null when the content is not a valid gitfile
  */
 async function readGitfileTarget(gitfilePath) {
   let text
@@ -36,10 +36,10 @@ async function readGitfileTarget(gitfilePath) {
 }
 
 /**
- * 读取 worktree gitdir 的 commondir（共享对象/refs 的主 gitdir）。
- * linked worktree 的 refs/heads 等共享 ref 存于 commondir，HEAD 等每工作树 ref 存于本 gitdir。
- * @param {string} gitDir gitdir 路径
- * @returns {Promise<string|null>} commondir 路径；非 worktree（无 commondir 文件）返回 null
+ * Read a worktree gitdir's commondir (the main gitdir sharing objects/refs).
+ * Shared refs of a linked worktree such as refs/heads live in the commondir; per-worktree refs like HEAD live in this gitdir.
+ * @param {string} gitDir gitdir path
+ * @returns {Promise<string|null>} commondir path; null when not a worktree (no commondir file)
  */
 async function readCommonDir(gitDir) {
   let text
@@ -52,8 +52,8 @@ async function readCommonDir(gitDir) {
 }
 
 /**
- * 读取仓库分支与 HEAD 提交（纯文件读取，loose ref 与 packed-refs 两种标准存储均支持）。
- * @param {string} gitDir gitdir 路径（gitfile 场景为解析后的真实 gitdir）
+ * Read the repository branch and HEAD commit (pure file reads; both standard stores, loose refs and packed-refs, are supported).
+ * @param {string} gitDir gitdir path (in the gitfile case, the resolved real gitdir)
  * @returns {Promise<{branch: string|null, head: string|null}>}
  */
 async function readBranchAndHead(gitDir) {
@@ -63,13 +63,13 @@ async function readBranchAndHead(gitDir) {
   } catch {
     return { branch: null, head: null }
   }
-  // 分离头指针：HEAD 直接是 40 位 sha
+  // Detached HEAD: HEAD is a bare 40-hex sha
   if (!headText.startsWith('ref:')) {
     return { branch: null, head: /^[0-9a-f]{40}$/.test(headText) ? headText : null }
   }
   const ref = headText.slice(4).trim()
   const branch = ref.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : ref
-  // ref 查找目录：本 gitdir 优先，worktree 场景再查 commondir（共享 ref 所在）
+  // Ref lookup directories: this gitdir first, then the commondir in the worktree case (where shared refs live)
   const commonDir = await readCommonDir(gitDir)
   const refDirs = commonDir ? [gitDir, commonDir] : [gitDir]
   for (const dir of refDirs) {
@@ -79,7 +79,7 @@ async function readBranchAndHead(gitDir) {
         return { branch, head: sha }
       }
     } catch {
-      // loose ref 不在此目录，继续
+      // Loose ref not in this directory, continue
     }
     try {
       const packed = await readFile(join(dir, 'packed-refs'), 'utf8')
@@ -90,16 +90,16 @@ async function readBranchAndHead(gitDir) {
         }
       }
     } catch {
-      // packed-refs 不存在：unborn 分支（暂存区无提交）
+      // packed-refs missing: unborn branch (no commit yet)
     }
   }
   return { branch, head: null }
 }
 
 /**
- * 判定 gitdir 是否 submodule（位于某父仓 .git/modules/ 下）。
- * linked worktree 位于 .git/worktrees/ 下，不算 submodule。
- * @param {string} gitDir 解析后的真实 gitdir 路径
+ * Whether a gitdir belongs to a submodule (under some parent repo's .git/modules/).
+ * A linked worktree lives under .git/worktrees/ and is not a submodule.
+ * @param {string} gitDir resolved real gitdir path
  */
 function isSubmoduleGitdir(gitDir) {
   const parts = gitDir.split(sep)
@@ -108,11 +108,11 @@ function isSubmoduleGitdir(gitDir) {
 }
 
 /**
- * 判定单个目录是否仓库，是则返回登记行，否则返回 null；gitfile 异常记入 errors。
- * @param {string} dirPath 目录路径
- * @param {string} relPath 相对扫描根路径（分隔符 /）
- * @param {string} name 目录名
- * @param {string[]} errors 异常登记表
+ * Detect whether a single directory is a repository; return its row if so, else null; gitfile anomalies go to errors.
+ * @param {string} dirPath directory path
+ * @param {string} relPath path relative to the scan root (/ separator)
+ * @param {string} name directory name
+ * @param {string[]} errors anomaly log
  */
 async function detectRepo(dirPath, relPath, name, errors) {
   const dotGit = join(dirPath, '.git')
@@ -123,23 +123,23 @@ async function detectRepo(dirPath, relPath, name, errors) {
     if (st.isDirectory()) {
       gitDir = dotGit
     } else if (st.isFile()) {
-      // gitfile：解析 gitdir 指针（worktree 指针与 submodule 同形态）；相对路径相对 .git 文件所在目录
+      // gitfile: resolve the gitdir pointer (worktree pointers and submodules share the shape); relative paths are relative to the .git file's directory
       const raw = await readGitfileTarget(dotGit)
       if (!raw) {
-        errors.push(`gitfile 内容非法，跳过 ${relPath}`)
+        errors.push(`invalid gitfile content, skipping ${relPath}`)
         return null
       }
       const target = resolve(dirname(dotGit), raw)
       const targetStat = await stat(target).catch(() => null)
       if (!targetStat || !targetStat.isDirectory()) {
-        errors.push(`gitfile 指向不存在的 gitdir（${target}），跳过 ${relPath}`)
+        errors.push(`gitfile points to a missing gitdir (${target}), skipping ${relPath}`)
         return null
       }
       gitDir = target
       submodule = isSubmoduleGitdir(target)
     }
   } catch {
-    // 无 .git：普通目录
+    // No .git: a plain directory
   }
   if (!gitDir) {
     return null
@@ -149,9 +149,9 @@ async function detectRepo(dirPath, relPath, name, errors) {
 }
 
 /**
- * 解析仓库工作目录对应的真实 gitdir（watcher 监听目标）。
- * @param {string} repoPath 仓库工作目录（repos.scan 返回的 key）
- * @returns {Promise<string|null>} gitdir 路径；.git 不存在或 gitfile 目标失效返回 null
+ * Resolve the real gitdir of a repository working directory (watcher target).
+ * @param {string} repoPath repository working directory (the key returned by repos.scan)
+ * @returns {Promise<string|null>} gitdir path; null when .git is missing or the gitfile target is dead
  */
 export async function gitDirFor(repoPath) {
   const dotGit = join(repoPath, '.git')
@@ -170,32 +170,32 @@ export async function gitDirFor(repoPath) {
       return targetStat && targetStat.isDirectory() ? target : null
     }
   } catch {
-    // 无 .git
+    // No .git
   }
   return null
 }
 
 /**
- * BFS 扫描 root 下深度 ≤3 的 git 仓库（含 root 自身）。
- * @param {string} root 扫描根（工作树根路径）
+ * BFS-scan git repositories under root to depth ≤3 (root itself included).
+ * @param {string} root scan root (worktree root path)
  * @returns {Promise<{repos: Array<{key: string, name: string, relPath: string, branch: string|null, head: string|null, isSubmodule: boolean}>, errors: string[]}>}
- *   key 为真实路径（去重键）；relPath 相对 root（分隔符统一 /）；errors 记录 gitfile 指向不存在等异常（跳过不中断）
+ *   key is the real path (dedupe key); relPath is relative to root (unified / separator); errors records anomalies like a gitfile pointing nowhere (skipped, not aborting)
  */
 export async function scanRepos(root) {
   const repos = []
   const errors = []
-  /** 真实路径去重表。 */
+  /** Real-path dedupe table. */
   const seen = new Set()
   const rootReal = await realpath(root)
 
-  // 扫描根本身：根仓登记 relPath ''
+  // Scan the root itself: the root repo registers with relPath ''
   const rootRow = await detectRepo(rootReal, '', rootReal.split(sep).pop(), errors)
   if (rootRow) {
     seen.add(rootReal)
     repos.push(rootRow)
   }
 
-  // BFS：队列元素为待扫描目录 {dir, depth}；扫描 depth 目录即对其子目录（depth+1 级）做仓库判定
+  // BFS: queue items are directories to scan {dir, depth}; scanning a depth directory means repo-detecting its children (level depth+1)
   const queue = [{ dir: rootReal, depth: 0 }]
   while (queue.length > 0) {
     const { dir, depth } = queue.shift()
@@ -203,14 +203,14 @@ export async function scanRepos(root) {
     try {
       entries = await readdir(dir, { withFileTypes: true })
     } catch (error) {
-      errors.push(`目录不可读 ${dir}: ${error.message}`)
+      errors.push(`unreadable directory ${dir}: ${error.message}`)
       continue
     }
     for (const entry of entries) {
       if (isIgnoredDir(entry.name)) {
         continue
       }
-      // 目录候选：真目录或指向目录的符号链接（按真实路径去重，天然防环）
+      // Directory candidate: a real directory or a symlink pointing at one (dedupe by real path, cycle-safe by construction)
       let isDir = entry.isDirectory()
       if (entry.isSymbolicLink() && !isDir) {
         try {
@@ -231,7 +231,7 @@ export async function scanRepos(root) {
           repos.push(row)
         }
       }
-      // 子目录深度未超限则入队继续向下（仓库内部还可能嵌套独立仓库）
+      // Enqueue the child while depth allows (independent repos can nest inside a repo)
       if (depth + 1 < MAX_DEPTH) {
         queue.push({ dir: childPath, depth: depth + 1 })
       }

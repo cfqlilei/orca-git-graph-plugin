@@ -1,5 +1,5 @@
-// TC-014：.git 监视去抖与 worker 推送。
-// 被测对象：worker/watcher.mjs#createRepoWatcher
+// TC-014: .git watching debounce and worker push.
+// Target: worker/watcher.mjs#createRepoWatcher
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -14,7 +14,7 @@ after(async () => {
   await cleanup()
 })
 
-/** 等待条件成立（轮询），超时抛错。 */
+/** Wait until the predicate holds (polling); fails on timeout. */
 async function waitFor(predicate, timeoutMs = 4000, stepMs = 50) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -26,7 +26,7 @@ async function waitFor(predicate, timeoutMs = 4000, stepMs = 50) {
   assert.fail('等待条件超时')
 }
 
-/** 在 repo 做一次提交（触发 HEAD/refs/index 变化）。 */
+/** Make one commit in repo (touches HEAD/refs/index). */
 async function touch(repo) {
   await writeFile(join(repo, `w${Date.now()}.txt`), '变更\n')
   await git(repo, 'add', '.')
@@ -55,7 +55,7 @@ test('TC-014-2 边界：连发多次变更只推送一次', async () => {
   await touch(repo)
   await touch(repo)
   await touch(repo)
-  // 去抖窗口结束后应只有一次推送
+  // After the debounce window only one push should remain
   await new Promise((resolve) => setTimeout(resolve, 700))
   assert.equal(count, 1)
   watcher.dispose()
@@ -132,19 +132,19 @@ test('边界：内容未变的伪事件不推送（index 仅 mtime 变化 / HEAD
   const watcher = createRepoWatcher({ onChanged: () => { count += 1 }, debounceMs: 100 })
   watcher.watch('repo-7', join(repo, '.git'))
   await new Promise((resolve) => setTimeout(resolve, 300))
-  // 伪事件一：index 字节不变仅刷新 mtime（等价宿主 git status 刷 stat 缓存）
+  // Fake event 1: index bytes unchanged, only mtime refreshed (like the host's git status refreshing its stat cache)
   const indexPath = join(repo, '.git', 'index')
   const indexBytes = await readFile(indexPath)
   const stale = new Date(Date.now() - 60_000)
   await utimes(indexPath, stale, stale)
   await writeFile(indexPath, indexBytes)
-  // 伪事件二：HEAD 重写同内容
+  // Fake event 2: HEAD rewritten with identical content
   const headPath = join(repo, '.git', 'HEAD')
   const headBytes = await readFile(headPath)
   await writeFile(headPath, headBytes)
   await new Promise((resolve) => setTimeout(resolve, 600))
   assert.equal(count, 0, '内容未变的伪事件不应推送')
-  // 真实变更（提交）仍推送
+  // A real change (commit) still pushes
   await touch(repo)
   await waitFor(() => count >= 1)
   assert.equal(count, 1)
@@ -154,7 +154,7 @@ test('边界：内容未变的伪事件不推送（index 仅 mtime 变化 / HEAD
 test('边界：链接工作树提交（分支 ref 在主仓 common dir）也触发推送', async () => {
   const root = await tmpRoot()
   const mainRepo = await initRepo(join(root, 'r8'))
-  // 建链接工作树：其分支 ref 位于主仓 .git/refs，HEAD/index 位于工作树 gitdir（D-011）
+  // Add a linked worktree: its branch ref lives in the main repo's .git/refs, HEAD/index in the worktree gitdir (D-011)
   const wtPath = join(root, 'r8-wt')
   await git(mainRepo, 'worktree', 'add', '-b', 'wt-branch', wtPath)
   const events = []

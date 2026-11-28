@@ -1,62 +1,62 @@
-// 面板 ↔ worker 类型契约，双侧共用（声明合并进 'orca' 模块，照抄 hello-worker-panel 做法）。
-// 请求与响应字段定义见方案 §6.5 接口与数据契约。
+// Panel ↔ worker type contract, shared by both sides (declaration-merged into the 'orca'
+// module, following the hello-worker-panel pattern). Request/response fields: plan §6.5.
 export {}
 
-/** 一行仓库信息（repos.scan 返回行，纯文件发现，不含 git 子进程聚合）。 */
+/** One repository row (repos.scan output; pure file discovery, no git subprocess aggregation). */
 export interface RepoInfo {
-  /** 仓库唯一键：工作树真实路径。 */
+  /** Repository unique key: the real path of the worktree. */
   key: string
-  /** 目录名。 */
+  /** Directory name. */
   name: string
-  /** 相对工作树根路径（分隔符 /）。 */
+  /** Path relative to the workspace root ('/' separator). */
   relPath: string
-  /** 当前分支名；detached HEAD 为 null。 */
+  /** Current branch name; null for detached HEAD. */
   branch: string | null
-  /** HEAD 提交 sha；空仓为 null。 */
+  /** HEAD commit sha; null for an empty repository. */
   head: string | null
-  /** 是否 submodule（.git 为指向父仓 .git/modules/ 的 gitfile）。 */
+  /** Whether it is a submodule (.git is a gitfile into the parent's .git/modules/). */
   isSubmodule: boolean
 }
 
-/** 提交行（graph.load 返回行；lane 由面板端纯函数计算，不占传输体积）。 */
+/** Commit row (graph.load output; lanes are computed by pure panel-side functions, not shipped). */
 export interface CommitRow {
   sha: string
-  /** 父提交 sha 列表（按 git log 顺序）。 */
+  /** Parent commit shas (in git log order). */
   parents: string[]
-  /** 指向该提交的 refs（分支/tag/HEAD 等装饰）。 */
+  /** Refs pointing at the commit (branch/tag/HEAD decorations). */
   refs: string[]
-  /** 提交标题（subject）。 */
+  /** Commit title (subject). */
   message: string
   author: string
   email: string
-  /** ISO 严格格式时间。 */
+  /** Strict ISO timestamp. */
   date: string
-  /** 变更文件数。 */
+  /** Changed file count. */
   files: number
-  /** 新增行数合计。 */
+  /** Total added lines. */
   add: number
-  /** 修改行数合计（numstat 中同时含增删的文件按修改计）。 */
+  /** Total modified lines (numstat files carrying both additions and deletions count as modified). */
   mod: number
-  /** 删除行数合计。 */
+  /** Total deleted lines. */
   del: number
 }
 
-/** hunk 分片（commit.diff 返回行）。 */
+/** Hunk slice (commit.diff output row). */
 export interface DiffHunk {
-  /** @@ 头（含旧/新起止行号）。 */
+  /** @@ header (with old/new start lines and counts). */
   header: string
-  /** hunk 正文行（含 +/-/ 前缀）。 */
+  /** Hunk body lines (with +/-/ prefixes). */
   lines: string[]
 }
 
 declare module 'orca' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginRequests {
-    /** 通道联通探活：解析 workspaceId 对应工作树根路径并原样返回。 */
+    /** Channel liveness probe: resolves the workspace root for the workspaceId and echoes it back. */
     'ping': { input: { workspaceId: string }; output: { ok: boolean; rootPath: string } }
-    /** 仓库扫描：工作树根 + 1~3 级子目录 git 仓库发现。 */
+    /** Repository scan: workspace root + git repository discovery in subdirectories of depth 1~3. */
     'repos.scan': { input: { workspaceId: string }; output: { repos: RepoInfo[]; revision: string } }
-    /** 分支与 tag 列表（含 ahead/behind）。 */
+    /** Branch and tag list (with ahead/behind). */
     'branches.list': {
       input: { repoKey: string }
       output: {
@@ -64,34 +64,35 @@ declare module 'orca' {
         tags: Array<{ name: string; sha: string }>
       }
     }
-    /** 提交图分页加载。 */
+    /** Commit graph paged loading. */
     'graph.load': {
       input: {
         repoKey: string
-        /** refs 限定：'all'（默认）/ 'current' / 指定分支名或 rev。 */
+        /** refs restriction: 'all' (default) / 'current' / a branch name or rev. */
         refs?: string
         cursor?: number
         limit?: number
-        /** 搜索：message/author 字段映射为 --grep/--author。 */
+        /** Search: message/author fields map to --grep/--author. */
         search?: { text: string; caseSensitive?: boolean; fields?: Array<'message' | 'author'> }
       }
       output: { commits: CommitRow[]; nextCursor: number | null; revision: string | null }
     }
-    /** 提交文件列表（sha 为 'WIP' 时取工作区对 HEAD 的变更）。 */
+    /** Commit file list (sha 'WIP' takes the working-tree changes against HEAD). */
     'commit.files': {
       input: { repoKey: string; sha: string }
       output: {
-        /** status 为 --name-status 原值首字母：A/M/D/T，重命名含相似度（如 R100），复制为 C。 */
+        /** status is the first letter of the raw --name-status value: A/M/D/T; renames carry the
+         * similarity (e.g. R100), copies are C. */
         files: Array<{ path: string; status: string; add: number | null; del: number | null }>
         summary: { add: number; mod: number; del: number }
       }
     }
-    /** 提交/工作区单文件 diff 的 hunk 分片。 */
+    /** Hunk slices of a commit/working-tree single-file diff. */
     'commit.diff': {
       input: { repoKey: string; sha: string; path: string; cursor?: number }
       output: { hunks: DiffHunk[]; hasMore: boolean; cursor: number | null; truncated: boolean }
     }
-    /** 工作区状态（porcelain v2 解析）。 */
+    /** Working-tree status (porcelain v2 parsing). */
     'wip.status': {
       input: { repoKey: string }
       output: {
@@ -103,7 +104,8 @@ declare module 'orca' {
   }
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginPanelEvents {
-    /** worker 侧 .git 监视去抖后推送：仓库有变更，面板重拉当前页。 */
+    /** Pushed after the worker-side .git watcher debounces: the repository changed, the panel
+     * reloads the current page. */
     'graph.changed': { repoKey: string; revision: string }
   }
 }

@@ -1,5 +1,5 @@
-// TC-013：分页协议与消息预算边界（graph-page 页大小自适应部分）。
-// 被测对象：worker/graph-page.mjs 页预算（默认 100 条、序列化 >56KB 自动减半）
+// TC-013: paging protocol and message budget edges (the graph-page adaptive page-size part).
+// Target: worker/graph-page.mjs page budget (default 100 rows, serialized >56KB halves automatically)
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ after(async () => {
   await cleanup()
 })
 
-/** 造 n 个提交，每个提交携带给定大小的 message。 */
+/** Create n commits, each carrying a message of the given size. */
 async function commitsWith(repo, n, messageSize) {
   for (let i = 0; i < n; i++) {
     await writeFile(join(repo, `f${i}.txt`), `内容 ${i}\n`)
@@ -39,7 +39,7 @@ test('TC-013-1 正常：默认页 100 条序列化 ≤56KB', async () => {
 test('TC-013-1 正常：超限自动减半（大 message 下页收缩）', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'big'))
-  // 每条 message 约 1.5KB → 默认 100 条远超 56KB，按减半序列收缩到 ≤56KB
+  // Each message is ~1.5KB → the default 100 rows far exceed 56KB; the halving sequence shrinks the page to ≤56KB
   await commitsWith(repo, 64, 1500)
   const { commits } = await loadGraph(repo, {})
   assert.ok(commits.length < 64, `页应收缩，实际 ${commits.length}`)
@@ -50,7 +50,7 @@ test('TC-013-1 正常：超限自动减半（大 message 下页收缩）', async
 test('TC-013-2 边界：单提交超大 message 页收缩到 1 条仍不超限', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'huge'))
-  // 两条约 45KB 的超大 message：整页超 56KB，收缩到 1 条后 ≤56KB
+  // Two ~45KB oversized messages: the whole page exceeds 56KB, shrinking to 1 row stays ≤56KB
   await commitsWith(repo, 2, 45 * 1024)
   const { commits } = await loadGraph(repo, {})
   assert.equal(commits.length, 1)

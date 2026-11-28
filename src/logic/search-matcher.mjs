@@ -1,9 +1,11 @@
-// 搜索匹配器（方案 §6.2.3 搜索与分支过滤，TC-012）。
-// 职责：解析搜索输入的字段前缀（author:/sha:/message:），按大小写/正则开关编译匹配函数；
-// 非法正则返回错误对象（不抛未捕获，面板据此红框提示并拦截请求）。
-// worker 侧仅支持 message(--grep)/author(--author) 映射，sha 无 git 过滤对应，走面板本地过滤。
+// Search matcher (plan §6.2.3 search and branch filtering, TC-012).
+// Duty: parse the field prefix of the search input (author:/sha:/message:) and compile a match
+// function per the case/regex toggles; an invalid regex returns an error object (nothing
+// uncaught is thrown — the panel uses it for the red-frame hint and request interception).
+// The worker side only supports the message(--grep)/author(--author) mappings; sha has no git
+// filter counterpart and goes through panel-local filtering.
 
-/** 支持的字段前缀 → 匹配字段。 */
+/** Supported field prefixes → match field. */
 const FIELD_PREFIXES = {
   'author:': 'author',
   'sha:': 'sha',
@@ -11,8 +13,8 @@ const FIELD_PREFIXES = {
 }
 
 /**
- * 解析搜索输入：行首字段前缀拆出匹配字段，其余为关键字。
- * @param {string} raw 原始输入
+ * Parse the search input: a leading field prefix selects the match field, the rest is the keyword.
+ * @param {string} raw raw input
  * @returns {{field: 'message'|'author'|'sha', text: string}}
  */
 export function parseSearchInput(raw) {
@@ -25,15 +27,15 @@ export function parseSearchInput(raw) {
 }
 
 /**
- * 编译搜索条件为匹配函数。
- * @param {string} raw 原始输入（含可选字段前缀）
- * @param {{caseSensitive?: boolean, regex?: boolean}} opts 开关
+ * Compile the search condition into a match function.
+ * @param {string} raw raw input (with optional field prefix)
+ * @param {{caseSensitive?: boolean, regex?: boolean}} opts toggles
  * @returns {{ok: true, field: 'message'|'author'|'sha', text: string, test: (value: string) => boolean}
- *   | {ok: false, error: string}} 非法正则返回 ok:false（不抛出）
+ *   | {ok: false, error: string}} an invalid regex returns ok:false (no throw)
  */
 export function compileSearch(raw, opts = {}) {
   const { field, text } = parseSearchInput(raw)
-  // 空关键字匹配一切（清空搜索框恢复全量视图）
+  // An empty keyword matches everything (clearing the search box restores the full view)
   if (text === '') {
     return { ok: true, field, text, test: () => true }
   }
@@ -53,9 +55,9 @@ export function compileSearch(raw, opts = {}) {
 }
 
 /**
- * 匹配字段 → worker graph.load 的 search.fields 参数。
- * @param {'message'|'author'|'sha'} field 匹配字段
- * @returns {Array<'message'|'author'>|null} sha 无 git 过滤对应返回 null（不发 search 参数）
+ * Match field → the search.fields parameter of worker graph.load.
+ * @param {'message'|'author'|'sha'} field match field
+ * @returns {Array<'message'|'author'>|null} sha has no git filter counterpart, returns null (no search parameter sent)
  */
 export function workerSearchFields(field) {
   if (field === 'message' || field === 'author') {

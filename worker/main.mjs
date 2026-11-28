@@ -1,6 +1,6 @@
-// worker 入口：orca.panels.handle 注册全部数据处理器（不占用 contributes.commands，方案 §6.3.3）。
-// 命令面：ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status；
-// watcher：repos.scan 建立监听，.git 变更去抖后经 orca.panels.post('graph.changed') 推送（D-003）。
+// Worker entry: orca.panels.handle registers every data handler (no contributes.commands used, plan §6.3.3).
+// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status;
+// watcher: repos.scan sets up watching, .git changes are debounced and pushed via orca.panels.post('graph.changed') (D-003).
 import { resolveWorkspacePath } from './workspace-path.mjs'
 import { scanRepos, gitDirFor } from './repo-scan.mjs'
 import { loadGraph, listBranches } from './graph-page.mjs'
@@ -11,9 +11,9 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 /**
- * 链接工作树的共享 gitdir（读 commondir 文件，相对路径解析）；
- * 普通仓库无 commondir，返回 gitDir 本身。分支 ref 位于共享 gitdir（D-011）。
- * @param {string} gitDir 工作树 gitdir
+ * Shared gitdir of a linked worktree (reads the commondir file, resolving relative paths);
+ * a plain repository has no commondir and gets gitDir itself. Branch refs live in the shared gitdir (D-011).
+ * @param {string} gitDir worktree gitdir
  */
 async function commonDirFor(gitDir) {
   try {
@@ -30,14 +30,14 @@ export { commonDirFor }
 
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
-  /** workspaceId → 工作树根路径缓存；workspace.created/removed 事件后整体失效重解析（F-21）。 */
+  /** workspaceId → worktree root path cache; invalidated wholesale after workspace.created/removed events (F-21). */
   const rootCache = new Map()
-  /** repoKey → 真实 gitdir 缓存（watcher 监听目标）。 */
+  /** repoKey → real gitdir cache (watcher targets). */
   const gitDirs = new Map()
 
   /**
-   * .git 监视：去抖后经 orca.panels.post 推送面板重拉（TC-014）。
-   * watch 失败（如平台不支持 recursive）由 watcher 内部显式降级标记，面板侧退化为手动刷新。
+   * .git watching: debounced pushes via orca.panels.post trigger a panel refetch (TC-014).
+   * Watch failures (e.g. no recursive support on the platform) are explicitly flagged inside the watcher; the panel degrades to manual refresh.
    */
   const watcher = createRepoWatcher({
     onChanged: (repoKey, revision) => {
@@ -45,10 +45,10 @@ export default async function activate(orca) {
     }
   })
 
-  /** 解析（带缓存的）workspaceId 对应工作树根路径。 */
+  /** Resolve the worktree root path of a workspaceId (cached). */
   async function rootFor(workspaceId) {
     if (typeof workspaceId !== 'string' || workspaceId === '') {
-      throw new Error('请求缺少 workspaceId')
+      throw new Error('request is missing workspaceId')
     }
     if (!rootCache.has(workspaceId)) {
       rootCache.set(workspaceId, await resolveWorkspacePath(orca, workspaceId))
@@ -56,15 +56,15 @@ export default async function activate(orca) {
     return rootCache.get(workspaceId)
   }
 
-  /** 校验 repoKey 并返回仓库工作目录（未知 repoKey 直接抛错，不兜底）。 */
+  /** Validate repoKey and return the repository working directory (unknown repoKey throws, no fallback). */
   function repoFor(repoKey) {
     if (typeof repoKey !== 'string' || repoKey === '') {
-      throw new Error('请求缺少 repoKey')
+      throw new Error('request is missing repoKey')
     }
     return repoKey
   }
 
-  /** 对扫描结果逐仓建立 watcher（重复 watch 自动去重；仓库删除自动清理）。 */
+  /** Watch each repo from the scan (repeat watches dedupe; removed repos clean up). */
   async function watchRepos(repos) {
     for (const repo of repos) {
       const gitDir = await gitDirFor(repo.key)
@@ -72,10 +72,10 @@ export default async function activate(orca) {
         continue
       }
       gitDirs.set(repo.key, gitDir)
-      // 链接工作树：refs 监听共享 gitdir；普通仓库 commonDir 即 gitDir（D-011）
+      // Linked worktree: refs watch the shared gitdir; a plain repository's commonDir is its gitDir (D-011)
       watcher.watch(repo.key, gitDir, await commonDirFor(gitDir))
     }
-    // 仓库已消失：清理遗留监听
+    // Repo is gone: clean up leftover watches
     const alive = new Set(repos.map((repo) => repo.key))
     for (const key of gitDirs.keys()) {
       if (!alive.has(key)) {
@@ -85,52 +85,52 @@ export default async function activate(orca) {
     }
   }
 
-  // 通道探活：ping 返回工作树根路径解析结果（TC-004 通道往返）
+  // Channel probe: ping returns the resolved worktree root path (TC-004 channel round trip)
   orca.panels.handle('ping', async ({ workspaceId }) => {
     const rootPath = await rootFor(workspaceId)
     return { ok: true, rootPath }
   })
 
-  // 仓库扫描：根 + 1~3 级子目录 git 仓库发现（TC-005），并维护 watcher
+  // Repository scan: root + 1-3 level subdirectory git discovery (TC-005), and watcher upkeep
   orca.panels.handle('repos.scan', async ({ workspaceId }) => {
     const rootPath = await rootFor(workspaceId)
     const { repos, errors } = await scanRepos(rootPath)
-    // gitfile 指向不存在等异常：记入宿主插件日志（不中断、不静默）
+    // Anomalies such as a gitfile pointing nowhere: logged to the host plugin log (no abort, not silent)
     for (const error of errors) {
       orca.log(`repos.scan: ${error}`)
     }
-    // revision：各仓 head 拼接的变更令牌，仓库任一 HEAD 变化即不同
+    // revision: change token joined from each repo's head; any HEAD change makes it differ
     const revision = repos.map((repo) => repo.head ?? '-').join(',')
     await watchRepos(repos)
     return { repos, revision }
   })
 
-  // 分支与 tag 列表（含 ahead/behind）
+  // Branch and tag list (incl. ahead/behind)
   orca.panels.handle('branches.list', async ({ repoKey }) => {
     return await listBranches(repoFor(repoKey))
   })
 
-  // 提交图分页加载（页预算 56KB 自动减半）
+  // Commit graph paged load (56KB page budget, auto-halved)
   orca.panels.handle('graph.load', async ({ repoKey, refs, cursor, limit, search }) => {
     return await loadGraph(repoFor(repoKey), { refs, cursor, limit, search })
   })
 
-  // 提交文件列表（sha='WIP' 取工作区对 HEAD 变更）
+  // Commit file list (sha='WIP' takes workspace changes against HEAD)
   orca.panels.handle('commit.files', async ({ repoKey, sha }) => {
     return await listCommitFiles(repoFor(repoKey), sha)
   })
 
-  // 单文件 diff 的 hunk 分片（≤3 hunk 或 ≤48KB，cursor 续取）
+  // Single-file diff hunk slicing (≤3 hunks or ≤48KB, cursor continuation)
   orca.panels.handle('commit.diff', async ({ repoKey, sha, path, cursor }) => {
     return await sliceCommitDiff(repoFor(repoKey), sha, path, cursor)
   })
 
-  // 工作区状态（porcelain v2 解析）
+  // Workspace status (porcelain v2 parse)
   orca.panels.handle('wip.status', async ({ repoKey }) => {
     return await loadWipStatus(repoFor(repoKey))
   })
 
-  // 工作区事件（manifest contributes.events 声明，需 workspace:read 能力）：清缓存，下次请求重扫
+  // Workspace events (declared in manifest contributes.events, needs workspace:read): clear caches, next request rescans
   orca.events.on('workspace.created', () => {
     rootCache.clear()
   })

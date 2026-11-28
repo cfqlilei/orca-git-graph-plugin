@@ -1,10 +1,11 @@
-// TC-008：lane 拓扑布局算法（方案 §6.2.3 上区分支图表格与 lane 拓扑）。
-// 覆盖：线性 / 分叉+合并 / 章鱼合并（3 父）/ 交叉 / 跨页悬垂 / 孤儿 / WIP 虚拟节点 / 色环取模。
+// TC-008: lane topology layout algorithm (plan §6.2.3 upper-region graph table and lane topology).
+// Covers: linear / fork+merge / octopus merge (3 parents) / crossings / cross-page dangling edges /
+// orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { layoutLanes, buildGlyphLines } from '../src/logic/lane-layout.mjs'
 
-/** 提交行极简构造（parents 顺序 = git log %P 顺序，首父为主干）。 */
+/** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
   return { sha, parents, refs: [] }
 }
@@ -28,7 +29,7 @@ test('TC-008-1 线性历史：全部落 lane0，无肘形线', () => {
 })
 
 test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane', () => {
-  // m(parents a2,b1) a2(parent a1) b1(parent a1) a1 —— git --graph 等价形态
+  // m(parents a2,b1) a2(parent a1) b1(parent a1) a1 — the git --graph equivalent shape
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const { items, laneCount } = layoutLanes(commits)
   assert.equal(laneCount, 2)
@@ -36,14 +37,14 @@ test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane
     items.map((x) => x.laneIndex),
     [0, 0, 1, 0]
   )
-  // m 的两下行边：主干 a2 留 lane0，分叉 b1 占新高 lane1
+  // m's two down edges: trunk a2 stays on lane0, fork b1 takes the new-high lane1
   assert.deepEqual(items[0].downEdges, [
     { toSha: 'a2', toLane: 0, dangling: false },
     { toSha: 'b1', toLane: 1, dangling: false }
   ])
-  // b1 合并入 a1 所在 lane0（lane1 随即回收）
+  // b1 merges into a1's lane0 (lane1 is recycled immediately)
   assert.deepEqual(items[2].downEdges, [{ toSha: 'a1', toLane: 0, dangling: false }])
-  // a1 的上行边来自 a2(lane0) 与 b1(lane1)
+  // a1's up edges come from a2(lane0) and b1(lane1)
   assert.deepEqual(items[3].upEdges, [
     { fromSha: 'a2', fromLane: 0, dangling: false },
     { fromSha: 'b1', fromLane: 1, dangling: false }
@@ -92,7 +93,7 @@ test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () =
 })
 
 test('TC-008-1 交叉：并行支在汇聚点上方交叉穿行', () => {
-  // h(p f,g) g(p e1) f(p d1) e1(p c1) d1(p c1) c1 —— 两支互穿后汇聚
+  // h(p f,g) g(p e1) f(p d1) e1(p c1) d1(p c1) c1 — two branches cross then converge
   const commits = [c('h', 'f', 'g'), c('g', 'e1'), c('f', 'd1'), c('e1', 'c1'), c('d1', 'c1'), c('c1')]
   const { items, laneCount } = layoutLanes(commits)
   assert.deepEqual(
@@ -119,10 +120,10 @@ test('TC-008-2 跨页边界：父在下一页时下行边悬垂标记', () => {
   const commits = [c('c2', 'c1')]
   const { items, laneCount } = layoutLanes(commits)
   assert.deepEqual(items[0].downEdges, [{ toSha: 'c1', toLane: 0, dangling: true }])
-  // 下一页首个提交 c1 的上行边同样悬垂（子在前页）
+  // The next page's first commit c1 has equally dangling up edges (its child is on the previous page)
   const next = [c('c1')]
   const nextLayout = layoutLanes(next)
-  // c1 在下一页独立布局：无上行边来源行，子信息不在本页
+  // c1 is laid out independently on the next page: no up-edge source row, child info not on this page
   assert.deepEqual(nextLayout.items[0].upEdges, [])
   assert.equal(laneCount, 1)
 })
@@ -132,7 +133,7 @@ test('TC-008-3 孤儿提交（无父）：不产生下行连边', () => {
   const { items } = layoutLanes(commits)
   assert.deepEqual(items[0].downEdges, [])
   assert.deepEqual(items[1].downEdges, [])
-  // a 无父即回收空槽，b 复用 lane0（两根互不相连，渲染为上下两个孤立节点）
+  // a has no parent so its slot frees up and b reuses lane0 (two unconnected roots render as two isolated nodes)
   assert.deepEqual(
     items.map((x) => x.laneIndex),
     [0, 0]
@@ -161,7 +162,7 @@ test('TC-008-1 颜色索引对色环取模（默认 8 色，可传入调色板�
     layout3.items.map((x) => x.colorIndex),
     [0, 0, 1, 2, 0]
   )
-  // 第 3 lane 在 3 色环上回到 0：构造 4 lane 场景
+  // The 3rd lane wraps back to 0 on a 3-color ring: build a 4-lane case
   const wide = [c('m', 'a', 'b', 'd', 'e'), c('a', 'z'), c('b', 'z'), c('d', 'z'), c('e', 'z'), c('z')]
   const wide3 = layoutLanes(wide, { paletteSize: 3 })
   assert.deepEqual(
@@ -188,10 +189,10 @@ test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const layout = layoutLanes(commits, { paletteSize: 8 })
   const { lines } = buildGlyphLines(commits, layout)
-  // 肘形线 slot0（lane0 色）与 slot1（lane1 色）
+  // Elbow line slot0 (lane0 color) and slot1 (lane1 color)
   const elbow = lines[1].slots
   assert.equal(elbow[0].colorIndex, 0)
   assert.equal(elbow[1].colorIndex, 1)
-  // a2 行的 lane1 竖线颜色 = 1
+  // The lane1 vertical on the a2 row has color 1
   assert.equal(lines[2].slots[1].colorIndex, 1)
 })

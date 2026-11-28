@@ -1,21 +1,21 @@
-// search-matcher.mjs 的 TS 侧声明（tsc -p . 用；运行时直接加载 .mjs）。
+// TS-side declarations for search-matcher.mjs (used by tsc -p .; the runtime loads the .mjs directly).
 
-/** 搜索匹配字段。 */
+/** Search match field. */
 export type SearchField = 'message' | 'author' | 'sha'
 
-/** parseSearchInput 返回。 */
+/** parseSearchInput return. */
 export interface ParsedSearch {
   field: SearchField
   text: string
 }
 
-/** compileSearch 编译选项。 */
+/** compileSearch compile options. */
 export interface SearchOptions {
   caseSensitive?: boolean
   regex?: boolean
 }
 
-/** 编译成功形态。 */
+/** Successful compile shape. */
 export interface CompiledSearch {
   ok: true
   field: SearchField
@@ -23,7 +23,7 @@ export interface CompiledSearch {
   test: (value: string) => boolean
 }
 
-/** 编译失败形态（非法正则，不抛出）。 */
+/** Failed compile shape (invalid regex, no throw). */
 export interface SearchCompileError {
   ok: false
   error: string

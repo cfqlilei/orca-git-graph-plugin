@@ -1,16 +1,20 @@
-// lane 拓扑布局纯函数（方案 §6.2.3 上区分支图表格与 lane 拓扑，TC-008）。
-// 输入：按拓扑排序（新→旧）的提交序列；输出：每提交 lane 归属与上下行连边、逐行字形槽位。
-// 布局规则：分叉（多父提交的额外父）占新高 lane；槽位期待被合并消费后回收，后续落最低空 lane。
-// 渲染规则（E-04 后图形层为定宽 lane 列 + Unicode 制表符）：每行每 lane 一槽，
-// 节点 ●/○、竖线 │；换 lane 边在子行下方插入肘形线，槽位按「上下左右臂」组合映射制表符。
+// Lane topology layout pure functions (plan §6.2.3 upper branch-graph table and lane topology,
+// TC-008). Input: commits in topological order (new→old); output: per-commit lane assignment and
+// up/down edges, plus per-row glyph slots.
+// Layout rules: a fork (the extra parents of a multi-parent commit) takes a fresh high lane; a
+// slot whose expectation is consumed by a merge is recycled, later commits take the lowest free
+// lane. Rendering rules (after E-04 the glyph layer is a fixed-width lane column + Unicode
+// box-drawing characters): one slot per lane per row, nodes ●/○, vertical │; a lane-shifting
+// edge inserts an elbow line below the child row, slots map to box characters by their
+// up/down/left/right arm combination.
 
-/** 臂方向位掩码：上/下/左/右。 */
+/** Arm direction bitmasks: up/down/left/right. */
 const UP = 1
 const DOWN = 2
 const LEFT = 4
 const RIGHT = 8
 
-/** 臂组合 → 制表符（纵横、四角、丁字、十字）。 */
+/** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
   [UP | DOWN]: '│',
   [LEFT | RIGHT]: '─',
@@ -26,9 +30,9 @@ const ARM_CHARS = {
 }
 
 /**
- * lane 布局主函数。
- * @param {Array<{sha: string, parents: string[], refs?: string[]}>} commits 拓扑序（新→旧）提交序列
- * @param {{paletteSize?: number}} [opts] paletteSize 色环长度（默认 8）
+ * Lane layout main function.
+ * @param {Array<{sha: string, parents: string[], refs?: string[]}>} commits commit sequence in topological order (new→old)
+ * @param {{paletteSize?: number}} [opts] paletteSize color-wheel length (default 8)
  * @returns {{items: Array<{sha: string, laneIndex: number, colorIndex: number,
  *   upEdges: Array<{fromSha: string, fromLane: number, dangling: boolean}>,
  *   downEdges: Array<{toSha: string, toLane: number, dangling: boolean}>}>,
@@ -39,10 +43,11 @@ export function layoutLanes(commits, opts = {}) {
   const n = commits.length
   const index = new Map(commits.map((commit, i) => [commit.sha, i]))
   const lane = new Array(n)
-  // active[slot] = 该槽期待的下一个 sha；null 为空闲槽（合并回收后的最低空 lane 供后续落位）
+  // active[slot] = the next sha that slot expects; null is a free slot (after a merge recycle the
+  // lowest free lane serves later placement)
   const active = []
 
-  /** sha 当前被哪个槽期待（取最低槽）；未被期待返回 -1。 */
+  /** Which slot currently expects this sha (lowest slot); -1 when not expected. */
   const slotOf = (sha) => {
     for (let s = 0; s < active.length; s++) {
       if (active[s] === sha) {
@@ -56,7 +61,8 @@ export function layoutLanes(commits, opts = {}) {
     const commit = commits[i]
     let k = slotOf(commit.sha)
     if (k < 0) {
-      // 分支尖/跨页首行：未被任何槽期待 → 回收的最低空 lane，无则追加新槽
+      // Branch tip / first row of a page: expected by no slot → the lowest recycled free lane,
+      // or append a new slot when none is free
       k = slotOf(null)
       if (k < 0) {
         k = active.length
@@ -65,14 +71,16 @@ export function layoutLanes(commits, opts = {}) {
     }
     lane[i] = k
     const parents = commit.parents
-    // 额外父（分叉）：已在某槽期待的复用（合并边），否则占新高 lane（方案布局规则）
+    // Extra parents (fork): reuse a slot that already expects it (merge edge), else take a fresh
+    // high lane (plan layout rule)
     for (let p = 1; p < parents.length; p++) {
       if (slotOf(parents[p]) >= 0) {
         continue
       }
       active.push(parents[p])
     }
-    // 首父（主干）：已被其他槽期待（交叉场景）则本槽回收，否则续占本槽
+    // First parent (mainline): if another slot already expects it (crossing case) this slot
+    // recycles, else it keeps expecting on this slot
     if (parents.length > 0) {
       const first = parents[0]
       let elsewhere = false
@@ -84,12 +92,13 @@ export function layoutLanes(commits, opts = {}) {
       }
       active[k] = elsewhere ? null : first
     } else {
-      // 根提交：无父，槽位回收
+      // Root commit: no parents, the slot recycles
       active[k] = null
     }
   }
 
-  // 连边 pass：下行边指向父行（跨页缺失标 dangling，沿用当前 lane 直落），上行边反向收集
+  // Edge pass: down edges point at parent rows (missing across pages are marked dangling and
+  // keep dropping in the current lane), up edges are collected in reverse
   const items = commits.map((commit, i) => ({
     sha: commit.sha,
     laneIndex: lane[i],
@@ -116,19 +125,21 @@ export function layoutLanes(commits, opts = {}) {
 }
 
 /**
- * 逐行字形槽位（渲染数据，D-005 调整后 LaneGlyph 的输入）。
- * 提交行：节点槽 ●（WIP 为 ○）+ 上方区域有下行竖直占用的槽 │。
- * 肘形线：子行下方区域内换 lane 的边，按臂组合映射制表符。
- * @param {Array<{sha: string, parents: string[]}>} commits 与布局同序的提交序列
- * @param {ReturnType<typeof layoutLanes>} layout layoutLanes 结果
- * @param {{wipSha?: string}} [opts] wipSha 虚拟工作区节点 sha（渲染 ○）
+ * Per-row glyph slots (render data, the LaneGlyph input after the D-005 change).
+ * Commit rows: a node slot ● (○ for WIP) + a │ slot for lanes with vertical occupancy below in
+ * the region above. Elbow lines: edges shifting lanes inside the region below the child row,
+ * mapped to box characters by arm combination.
+ * @param {Array<{sha: string, parents: string[]}>} commits commit sequence in the same order as the layout
+ * @param {ReturnType<typeof layoutLanes>} layout layoutLanes result
+ * @param {{wipSha?: string}} [opts] wipSha virtual working-tree node sha (rendered ○)
  * @returns {{lines: Array<{kind: 'commit'|'wip'|'elbow', sha?: string,
  *   slots: Array<{char: string, colorIndex: number} | null>}>, laneCount: number}}
  */
 export function buildGlyphLines(commits, layout, opts = {}) {
   const { items, laneCount, paletteSize } = layout
   const index = new Map(commits.map((commit, i) => [commit.sha, i]))
-  // 可视边（悬垂边不产生跨行可视段，悬垂标记保留在布局数据）
+  // Visible edges (dangling edges produce no cross-row visual segment; the dangling flag stays in
+  // the layout data)
   const edges = []
   for (let i = 0; i < commits.length; i++) {
     for (const edge of items[i].downEdges) {
@@ -138,9 +149,11 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       }
     }
   }
-  // 区域竖直占用分上下半区（肘形线把区域分成上下两段）：
-  // pass 边全程占 lane（上下皆有）；换 lane 边起始 lane 只占上半区（节点到肘形线），
-  // 目标 lane 在起始区域只占下半区（肘形线到区域底），后续区域全程占用直到父行。
+  // Region vertical occupancy splits into upper and lower halves (an elbow line splits the region
+  // in two): a pass edge occupies its lane for the whole region (both halves); a lane-shifting
+  // edge's start lane occupies only the upper half (node to elbow line), the target lane occupies
+  // only the lower half of the start region (elbow line to region bottom), and later regions in
+  // full until the parent row.
   const occAbove = Array.from({ length: commits.length }, () => new Set())
   const occBelow = Array.from({ length: commits.length }, () => new Set())
   for (const e of edges) {
@@ -158,7 +171,8 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       }
     }
   }
-  // 区域 r 的臂掩码：上下半区给 U/D 臂，换 lane 边叠加水平臂与角臂
+  // Arm mask of region r: the halves give U/D arms, lane-shifting edges add horizontal and corner
+  // arms
   const regionArms = occAbove.map((above, r) => {
     const arms = new Map()
     for (const laneIndex of above) {
@@ -185,7 +199,8 @@ export function buildGlyphLines(commits, layout, opts = {}) {
 
   const lines = []
   for (let r = 0; r < commits.length; r++) {
-    // 提交行：节点槽 + 上一区域下半区占用的槽画 │（穿过或到达本行）
+    // Commit row: node slot + │ for slots occupied in the lower half of the previous region
+    // (passing through or arriving at this row)
     const nodeLane = items[r].laneIndex
     const isWip = commits[r].sha === opts.wipSha
     const rowSlots = new Array(laneCount).fill(null)
@@ -198,7 +213,7 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     }
     rowSlots[nodeLane] = { char: isWip ? '○' : '●', colorIndex: items[r].colorIndex }
     lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
-    // 肘形线：本区域内存在换 lane 边才插入
+    // Elbow line: inserted only when a lane-shifting edge exists in this region
     if (hasShift(edges, r)) {
       const elbowSlots = new Array(laneCount).fill(null)
       for (const [laneIndex, mask] of regionArms[r]) {
@@ -210,7 +225,7 @@ export function buildGlyphLines(commits, layout, opts = {}) {
   return { lines, laneCount }
 }
 
-/** 区域 r 内是否存在换 lane 边。 */
+/** Whether a lane-shifting edge exists inside region r. */
 function hasShift(edges, r) {
   return edges.some((e) => e.from === r && e.a !== e.b)
 }

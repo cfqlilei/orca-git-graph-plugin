@@ -1,16 +1,16 @@
-// commit.diff hunk 分片（方案 §6.3.3 分页协议与消息预算，TC-013 分片部分）。
-// 提交用 show --unified=3，WIP 用 diff --unified=3；首次返回 ≤3 hunk 或 ≤48KB 先到为准，
-// cursor 为已取 hunk 下标，续取从下一 hunk 开始；单 hunk 超预算时截断正文并置 truncated。
+// commit.diff hunk slicing (plan §6.3.3 paging protocol and message budget, TC-013 slicing part).
+// Commits use show --unified=3, WIP uses diff --unified=3; the first slice returns ≤3 hunks or ≤48KB, whichever comes first,
+// cursor is the index of hunks already fetched, continuation starts at the next hunk; a single hunk over budget gets its body truncated with truncated set.
 import { runGit } from './run-git.mjs'
 
-/** 单次返回最大 hunk 数。 */
+/** Max hunks per slice. */
 const MAX_HUNKS = 3
-/** 单次返回字节预算。 */
+/** Byte budget per slice. */
 const MAX_BYTES = 48 * 1024
 
 /**
- * 将 unified diff 文本解析为 hunk 列表。
- * @param {string} diff 原始 diff 文本
+ * Parse unified diff text into a hunk list.
+ * @param {string} diff raw diff text
  * @returns {Array<{header: string, lines: string[]}>}
  */
 export function parseHunks(diff) {
@@ -30,11 +30,11 @@ export function parseHunks(diff) {
 }
 
 /**
- * commit.diff：单文件 diff 的 hunk 分片。
- * @param {string} cwd 仓库工作目录
- * @param {string} sha 提交 sha；'WIP' 取工作区 diff
- * @param {string} path 文件路径
- * @param {number} [cursor] 续取游标（已取 hunk 数）
+ * commit.diff: hunk slicing of a single-file diff.
+ * @param {string} cwd repository working directory
+ * @param {string} sha commit sha; 'WIP' takes the workspace diff
+ * @param {string} path file path
+ * @param {number} [cursor] continuation cursor (hunks already fetched)
  * @returns {Promise<{hunks: Array<{header: string, lines: string[]}>, hasMore: boolean, cursor: number|null, truncated: boolean}>}
  */
 export async function sliceCommitDiff(cwd, sha, path, cursor = 0) {
@@ -58,7 +58,7 @@ export async function sliceCommitDiff(cwd, sha, path, cursor = 0) {
       break
     }
     if (hunks.length === 0 && size > MAX_BYTES) {
-      // 首个 hunk 即超预算：截断正文行，置 truncated（不静默吞掉、也不无限放大）
+      // First hunk already over budget: truncate body lines and set truncated (neither silently dropped nor infinitely enlarged)
       const kept = []
       let budget = MAX_BYTES - Buffer.byteLength(`${hunk.header}\n`, 'utf8')
       for (const line of hunk.lines) {
@@ -77,7 +77,7 @@ export async function sliceCommitDiff(cwd, sha, path, cursor = 0) {
     used += size
   }
   const consumed = start + hunks.length
-  // truncated 时该文件分片不完整，游标停在当前位置（不提供跨 hunk 内部续取）
+  // With truncated the file's slice is incomplete, the cursor stays put (no intra-hunk continuation)
   const hasMore = !truncated && consumed < all.length
   return { hunks, hasMore, cursor: hasMore ? consumed : null, truncated }
 }

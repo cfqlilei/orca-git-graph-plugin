@@ -1,15 +1,15 @@
-// CMP-004 DiffViewer：hunk 分片渲染，side-by-side / inline 双模式（模式切换仅重排，不重取数据）。
-// 行渲染窗口（E-06）：宿主组件树节点/字节有硬上限，diff 行按窗口展示，超出的经按钮续展。
+// CMP-004 DiffViewer: hunk-slice rendering with side-by-side / inline dual modes (mode switches only re-layout, never re-fetch).
+// Row render window (E-06): the host component tree caps nodes/bytes, so diff rows render windowed; the rest extends via a button.
 import { Box, Button, Callout, EmptyState, Row, Spinner, Text } from 'orca'
 import type { DiffHunk } from '../protocol'
 import { alignHunkLines, flattenHunkLines, parseHunkHeader } from '../logic/diff-parse.mjs'
 import type { AlignedRow, FlatRow } from '../logic/diff-parse.mjs'
 import { rowsShownLine, stringsFor } from '../i18n.mjs'
 
-/** diff 展示模式。 */
+/** Diff display mode. */
 export type DiffMode = 'side-by-side' | 'inline'
 
-/** diff 数据面状态（hunk 累积 + 分片游标）。 */
+/** Diff data-plane state (accumulated hunks + slice cursor). */
 export interface DiffViewState {
   status: 'idle' | 'loading' | 'error' | 'ready'
   hunks: DiffHunk[]
@@ -19,34 +19,34 @@ export interface DiffViewState {
   error: string | null
 }
 
-/** 行号列宽（px）。 */
+/** Line-number column width (px). */
 const LINE_NO_PX = 38
 
-/** DiffViewer 入参。 */
+/** DiffViewer props. */
 export interface DiffViewerProps {
-  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  /** Host UI language (resolved by the panel; components never read env). */
   locale: string
   state: DiffViewState
   mode: DiffMode
-  /** 模式切换（面板持久化为用户偏好）。 */
+  /** Mode switch (persisted by the panel as a user preference). */
   onModeChange: (mode: DiffMode) => void
-  /** 行渲染窗口上限。 */
+  /** Row render window cap. */
   rowCap: number
-  /** 提升行窗口上限。 */
+  /** Raise the row window cap. */
   onRaiseRows: () => void
-  /** hunk 分片续取。 */
+  /** Continue fetching hunk slices. */
   onLoadMoreHunks: () => void
-  /** 错误态重试。 */
+  /** Error-state retry. */
   onRetry: () => void
 }
 
-/** hunk 头行号起算参数（非法头按 1 起算，纯展示降级不阻断）。 */
+/** Hunk-header line-number start parameters (an invalid header falls back to 1; display-only degradation, never blocking). */
 function startsOf(hunk: DiffHunk): { oldStart?: number; newStart?: number } {
   const range = parseHunkHeader(hunk.header)
   return range === null ? {} : { oldStart: range.oldStart, newStart: range.newStart }
 }
 
-/** side-by-side 单行：左旧右新两半，行号定宽列。 */
+/** One side-by-side row: old on the left, new on the right, fixed-width line-number columns. */
 function SideRow(props: { row: AlignedRow }) {
   const { row } = props
   const oldTone = row.kind === 'ctx' ? undefined : row.kind === 'add' ? undefined : 'danger'
@@ -69,7 +69,7 @@ function SideRow(props: { row: AlignedRow }) {
   )
 }
 
-/** inline 单行：单列上下文着色。 */
+/** One inline row: single column with context coloring. */
 function InlineRow(props: { row: FlatRow }) {
   const { row } = props
   const tone = row.kind === 'add' ? 'success' : row.kind === 'del' ? 'danger' : undefined
@@ -85,7 +85,7 @@ function InlineRow(props: { row: FlatRow }) {
 }
 
 /**
- * diff 视图：模式切换行 + hunk 序列（头 + 行窗口）+ 分片续取/截断提示。
+ * Diff view: mode-switch row + hunk sequence (header + row window) + slice continuation/truncation notices.
  */
 export function DiffViewer(props: DiffViewerProps) {
   const { state } = props
@@ -138,7 +138,7 @@ export function DiffViewer(props: DiffViewerProps) {
       </Box>
     )
   }
-  // 行窗口：跨 hunk 累计行数，超出窗口的部分经「继续展示后续行」续展
+  // Row window: rows accumulate across hunks; the part beyond the window extends via the show-more-rows button
   const rendered: Array<{ hunk: DiffHunk; rows: Array<AlignedRow> | Array<FlatRow> }> = []
   let used = 0
   let total = 0

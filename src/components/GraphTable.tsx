@@ -1,6 +1,7 @@
-// CMP-002 GraphTable：上区七列提交表（日期时间/分支标记/图形/提交信息/作者/变更/SHA）。
-// E-04/D-006 调整：组件面板无 DOM/SVG 与滚动位置反馈 → 图形列为定宽 lane 字形列，
-// 整页渲染 + 「加载更多」按钮翻页（宿主 Table 组件单元格仅标量，无法承载图形列，故页面专用自绘）。
+// CMP-002 GraphTable: the upper region's seven-column commit table (datetime/refs/graph/message/author/changes/SHA).
+// E-04/D-006 adjustment: component panels have no DOM/SVG or scroll-position feedback → the graph
+// column is a fixed-width lane glyph column, rendered page-wide + a Load-more button for paging
+// (the host Table component takes scalar cells only and cannot carry the graph column, so this view is custom-drawn).
 import { Badge, Box, Button, EmptyState, Row, Spinner, Text } from 'orca'
 import type { CommitRow } from '../protocol'
 import { stringsFor } from '../i18n.mjs'
@@ -8,7 +9,7 @@ import type { Strings } from '../i18n.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import { LANE_SLOT_PX, LaneGlyph } from './LaneGlyph'
 
-/** 固定列宽基准（px）：日期时间/分支标记/提交信息/作者/变更/SHA；图形列随 lane 数动态。 */
+/** Base fixed column widths (px): datetime/refs/message/author/changes/SHA; the graph column scales with lane count. */
 const COL_DATETIME = 92
 const COL_REFS = 150
 const COL_MESSAGE = 240
@@ -16,31 +17,31 @@ const COL_AUTHOR = 96
 const COL_CHANGES = 76
 const COL_SHA = 72
 
-/** 列宽预设档位（宿主面板无拖拽事件，拖拽调节改为预设档位，D-009；atom persist 记忆）。 */
+/** Column-width presets (the host panel has no drag events, so drag-resizing becomes presets, D-009; remembered via atom persist). */
 export type WidthPreset = 'compact' | 'normal' | 'wide'
 
-/** 预设 → 缩放系数。 */
+/** Preset → scale factor. */
 export const WIDTH_PRESETS: Record<WidthPreset, number> = {
   compact: 0.85,
   normal: 1,
   wide: 1.25
 }
 
-/** 单列最小宽度（px，紧凑档即下限，对应原「最小宽度约束」语义）。 */
+/** Per-column minimum width (px; the compact preset is the floor, matching the original min-width constraint). */
 export const MIN_COL_PX = 48
 
-/** 基准列宽 × 预设缩放，取整并钳制最小宽度。 */
+/** Base width × preset scale, rounded and clamped to the minimum width. */
 export function scalePx(base: number, scale: number): number {
   return Math.max(MIN_COL_PX, Math.round(base * scale))
 }
 
-/** 行视图模型：commit 行与 WIP 虚拟行统一形态。 */
+/** Row view model: one shape for commit rows and the WIP virtual row. */
 export interface TableRowVM {
   kind: 'commit' | 'wip'
   sha: string
-  /** 显示名 MM-DD HH:mm；WIP 行为空。 */
+  /** Displayed as MM-DD HH:mm; empty on the WIP row. */
   datetime: string
-  /** 原始 refs 装饰（'HEAD -> x' / 远端 / 'tag: x'）。 */
+  /** Raw refs decoration ('HEAD -> x' / remotes / 'tag: x'). */
   refs: string[]
   message: string
   author: string
@@ -48,62 +49,63 @@ export interface TableRowVM {
   add: number
   mod: number
   del: number
-  /** 是否 HEAD 提交行（左侧竖条标记）。 */
+  /** Whether this is the HEAD commit row (marked by the left bar). */
   isHead: boolean
-  /** 领先上游提交数（无上游为 null）。 */
+  /** Commits ahead of upstream (null without an upstream). */
   ahead: number | null
-  /** 落后上游提交数。 */
+  /** Commits behind upstream. */
   behind: number | null
 }
 
-/** GraphTable 入参。 */
+/** GraphTable props. */
 export interface GraphTableProps {
-  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  /** Host UI language (resolved by the panel; components never read env). */
   locale: string
-  /** 字形行序列（commit/wip/elbow 交错）。 */
+  /** Glyph line sequence (commit/wip/elbow interleaved). */
   lines: GlyphLine[]
-  /** sha → 行视图模型。 */
+  /** sha → row view model. */
   rowsBySha: Map<string, TableRowVM>
-  /** 图形列 lane 数（决定列宽）。 */
+  /** Graph-column lane count (drives the column width). */
   laneCount: number
-  /** 当前选中行 sha。 */
+  /** Currently selected row sha. */
   selectedSha: string | null
-  /** 分支定位高亮行 sha。 */
+  /** Branch locate-highlight row sha. */
   highlightSha: string | null
-  /** 行选中（联动下区，P4 记录状态）。 */
+  /** Row selection (linked to the lower region, recorded state in P4). */
   onRowSelect: (sha: string) => void
-  /** SHA 点击（宿主无剪贴板，改为展示完整 SHA，E-05）。 */
+  /** SHA press (host has no clipboard; reveals the full SHA instead, E-05). */
   onShaPress: (sha: string) => void
-  /** 列宽预设缩放系数（1 为标准档）。 */
+  /** Column-width preset scale factor (1 is the normal preset). */
   widthScale: number
-  /** 初始加载中。 */
+  /** Initial load in progress. */
   loading: boolean
-  /** 无提交（空仓/空分支/搜索无结果）。 */
+  /** No commits (empty repo/branch or no search results). */
   empty: boolean
-  /** 空态标题/描述（搜索无结果与空仓区分文案）。 */
+  /** Empty-state title/description (distinct copy for no-search-results vs empty repo). */
   emptyTitle: string
   emptyDesc: string
-  /** 还有更早的提交（下一页）。 */
+  /** Older commits remain (next page). */
   hasMore: boolean
-  /** 存在更新的提交（上一页，翻页窗口浏览）。 */
+  /** Newer commits exist (previous page, paged window browsing). */
   hasNewer: boolean
-  /** 翻页加载中。 */
+  /** Page fetch in progress. */
   loadingMore: boolean
-  /** 加载更早一页。 */
+  /** Load one page older. */
   onLoadMore: () => void
-  /** 加载更新一页。 */
+  /** Load one page newer. */
   onLoadNewer: () => void
 }
 
-/** 单个 ref 徽章视图。 */
+/** Single ref badge view. */
 interface RefBadgeVM {
   label: string
   tone: 'accent' | 'neutral' | 'success' | 'warning'
 }
 
 /**
- * refs 装饰分类：本地分支 accent / 远端 neutral / tag success / HEAD warning。
- * worker 已把 'HEAD -> x' 展开为整体 + 分支名，此处跳过与箭头形式重复的裸分支名。
+ * Refs decoration classification: local branch accent / remote neutral / tag success / HEAD warning.
+ * The worker already expands 'HEAD -> x' into the whole plus the branch name; the bare branch name
+ * duplicating the arrow form is skipped here.
  */
 export function classifyRefs(refs: string[], t: Strings): RefBadgeVM[] {
   const arrowBranch = refs.find((ref) => ref.startsWith('HEAD -> '))?.slice(8)
@@ -127,13 +129,13 @@ export function classifyRefs(refs: string[], t: Strings): RefBadgeVM[] {
   return out
 }
 
-/** ISO 严格时间 → 'MM-DD HH:mm' 短显示。 */
+/** Strict ISO time → short 'MM-DD HH:mm' display. */
 export function formatDatetime(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso)
   return m ? `${m[2]}-${m[3]} ${m[4]}:${m[5]}` : iso
 }
 
-/** CommitRow → 行视图模型（ahead/behind 由调用方补）。 */
+/** CommitRow → row view model (ahead/behind filled by the caller). */
 export function commitToVM(commit: CommitRow): TableRowVM {
   return {
     kind: 'commit',
@@ -152,7 +154,7 @@ export function commitToVM(commit: CommitRow): TableRowVM {
   }
 }
 
-/** 变更迷你条形图：files 数 + 增/改/删三段比例条。 */
+/** Mini changes bar: the files count + a three-segment added/modified/deleted ratio bar. */
 function ChangesBar(props: { files: number; add: number; mod: number; del: number }) {
   const { files, add, mod, del } = props
   const max = Math.max(add, mod, del, 1)
@@ -174,7 +176,7 @@ function ChangesBar(props: { files: number; add: number; mod: number; del: numbe
   )
 }
 
-/** ahead/behind 徽标对（跟随当前分支行与 WIP 行）。 */
+/** ahead/behind badge pair (follows the current branch row and the WIP row). */
 function AheadBehind(props: { ahead: number | null; behind: number | null; t: Strings }) {
   const { ahead, behind, t } = props
   return (
@@ -186,11 +188,11 @@ function AheadBehind(props: { ahead: number | null; behind: number | null; t: St
 }
 
 /**
- * 七列提交表：表头 + 字形行序列 + 加载更多。
+ * Seven-column commit table: header + glyph line sequence + load-more.
  */
 export function GraphTable(props: GraphTableProps) {
   const t = stringsFor(props.locale)
-  // 预设缩放后的实际列宽（所有列统一走 colW，保证档位切换整表一致）
+  // Effective column widths after preset scaling (every column goes through colW so preset switches stay table-wide consistent)
   const colW = (base: number): number => scalePx(base, props.widthScale)
   const graphWidth = props.laneCount * LANE_SLOT_PX + 8
   if (props.loading) {
@@ -247,7 +249,7 @@ export function GraphTable(props: GraphTableProps) {
       {header}
       {props.lines.map((line, index) => {
         if (line.kind === 'elbow') {
-          // 肘形线：不可交互，与提交行同列宽（含 Button 左右内边距对齐）
+          // Elbow line: non-interactive, same column widths as commit rows (including Button padding alignment)
           return (
             <Box key={`elbow-${index}`} direction="row" align="center" height={24} shrink={false}>
               <Box width={2} height={24} shrink={false} />
@@ -277,9 +279,9 @@ export function GraphTable(props: GraphTableProps) {
             background={selected ? 'accent' : highlighted ? 'warning' : 'none'}
             shrink={false}
           >
-            {/* HEAD 行左侧竖条标记 */}
+            {/* Left bar marker for the HEAD row */}
             <Box width={2} height={24} background={row.isHead ? 'accent' : 'none'} shrink={false} />
-            {/* 行主体：纯 Box 列布局（E-07：Button 子节点仅限文本，整行按压不可行，选中改为点 SHA 短码） */}
+            {/* Row body: pure Box column layout (E-07: Button takes text-only children, whole-row press is impossible, so selection happens via the short SHA) */}
             <Box direction="row" align="center" gap="none" paddingX="sm" shrink={false}>
               <Box width={colW(COL_DATETIME)} shrink={false}>
                 <Text size="xs" muted>{row.datetime || '–'}</Text>
@@ -306,7 +308,7 @@ export function GraphTable(props: GraphTableProps) {
                 <ChangesBar files={row.files} add={row.add} mod={row.mod} del={row.del} />
               </Box>
             </Box>
-            {/* SHA 短码：点按选中该行并展示完整 SHA（宿主面板无剪贴板，E-05；Button 子节点仅文本，E-07） */}
+            {/* Short SHA: press to select the row and reveal the full SHA (host panel has no clipboard, E-05; Button takes text-only children, E-07) */}
             <Box width={colW(COL_SHA)} shrink={false}>
               <Button variant="ghost" size="xs" disabled={false} onPress={() => props.onShaPress(row.sha)}>
                 {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}

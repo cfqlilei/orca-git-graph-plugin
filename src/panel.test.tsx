@@ -1,7 +1,8 @@
-// TC-009 上区交互与中文文案（含用例 2 空态/非法正则、用例 3 错误态重试）。
-// `orca plugin test .` 在 Node 中以 Orca 同款运行时与真实树校验器挂载面板；plugin.request
-// 路由到真实 worker 模块 + 真实临时 git 仓夹具——树非法（超 5000 节点 / 512KB / 非法组件）会进 view.errors。
-// 本文件由 orca plugin test 转译执行，不参与 tsc -p .（tsconfig 已排除 *.test.tsx）。
+// TC-009 upper-region interaction and copy (incl. case 2 empty states / invalid regex, case 3 error retry).
+// `orca plugin test .` mounts the panel in Node with Orca's own runtime and real tree validator;
+// plugin.request routes to the real worker modules + a real temp git repo fixture — an invalid tree
+// (over 5000 nodes / 512KB / invalid components) lands in view.errors.
+// This file is transpiled by orca plugin test and excluded from tsc -p . (tsconfig excludes *.test.tsx).
 import { assert, mount, mockHost, test } from 'orca/testing'
 import * as panel from './panel'
 import { cleanup, git, initRepo, tmpRoot } from '../tests/helpers.mjs'
@@ -9,11 +10,11 @@ import { createWorkerRouter } from '../tests/panel-support.mjs'
 import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-/** 夹具根目录（懒建一次，finally 统一清理）。 */
+/** Fixture root (built lazily once; cleaned up in finally). */
 let root = ''
 let ready = false
 
-/** 幂等建夹具：main 两提交 + feat 分支一提交 + no-ff 合并 + 工作区脏文件。 */
+/** Idempotent fixture: two commits on main + one feat commit + no-ff merge + dirty worktree file. */
 async function ensureFixture(): Promise<void> {
   if (ready) {
     return
@@ -28,7 +29,7 @@ async function ensureFixture(): Promise<void> {
   ready = true
 }
 
-/** 挂载面板：readContext 指向夹具工作区，请求路由真实 worker（可注入失败钩子与指定工作树根/语言）。 */
+/** Mount the panel: readContext points at the fixture workspace, requests route to the real worker (failure hooks and a custom workspace root / locale are injectable). */
 async function mountPanel(options?: {
   workspaceRoot?: string
   locale?: string
@@ -44,7 +45,7 @@ async function mountPanel(options?: {
       }
     }
   })
-  // 类型面 routeRequests 缺声明，运行时存在（Orca 1.4.281）
+  // routeRequests lacks a type declaration but exists at runtime (Orca 1.4.281)
   const bridge = host as unknown as {
     routeRequests: (h: (name: string, input: unknown) => Promise<unknown>) => () => void
   }
@@ -60,17 +61,17 @@ async function mountPanel(options?: {
   return { view, stop, router }
 }
 
-/** 等待搜索防抖（300ms）窗口过去。 */
+/** Wait out the search debounce window (300ms). */
 async function waitForDebounce(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 450))
 }
 
 test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推送重拉', async () => {
   await ensureFixture()
-  // 工作区脏文件（WIP 虚拟行数据源）
+  // Dirty worktree file (data source of the WIP virtual row)
   await appendFile(join(root, 'a.txt'), 'dirty\n')
   try {
-    // -- 载图主路径 --
+    // -- graph load main path --
     const { view, stop } = await mountPanel()
     await view.settled()
     assert.deepEqual(view.errors, [], '树校验零错误')
@@ -83,10 +84,10 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
       texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),
       'lane 连线字符应渲染'
     )
-    // -- WIP 虚拟行 --
+    // -- WIP virtual row --
     assert(texts.some((value) => value.includes('Working changes')), 'WIP virtual row should render on top')
     assert(texts.some((value) => value === '○'), 'WIP 虚线节点应渲染')
-    // -- 切分支定位高亮 --
+    // -- branch switch locate-and-highlight --
     const selects = view.findAll({ type: 'Select' })
     assert.equal(selects.length, 3, '工具栏应有仓库/分支/列宽三个下拉')
     await view.select(selects[1], 'feat')
@@ -94,15 +95,15 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     assert.deepEqual(view.errors, [])
     const textsAfterSwitch = view.findAll({ type: 'Text' }).map((element) => element.text)
     assert(textsAfterSwitch.some((value) => value.includes('分支提交')), '分支 tip 提交应在锚定页首行')
-    // 定位高亮：drawnTree 中存在 background=warning 的 Box 子树含分支 tip 短码
-    //（findAll 只返回最内层元素，行容器带 Box 子节点查不到，须走树遍历）
+    // Locate highlight: some Box subtree with background=warning contains the branch tip short SHA
+    // (findAll returns only innermost elements; row containers carry Box children, so walk the tree)
     const tipShort = view.findAll({ type: 'Button' }).filter((b) => /^[0-9a-f]{7}$/.test(String(b.text)))[0]?.text
     assert(typeof tipShort === 'string', '分支 tip SHA 短码应存在')
     assert(
       boxWithBackgroundContains(view.drawnTree(), 'warning', String(tipShort)),
       '定位高亮行应存在（warning 背景）'
     )
-    // -- 行选中（点 SHA 短码，E-07 交互载体）--
+    // -- row selection (pressing the SHA short code, E-07 interaction vehicle) --
     const shaButtons = view
       .findAll({ type: 'Button' })
       .filter((button) => typeof button.text === 'string' && /^[0-9a-f]{7}$/.test(button.text))
@@ -110,7 +111,7 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     await view.press(shaButtons[0])
     await view.settled()
     assert.deepEqual(view.errors, [])
-    // 选中态：accent 背景行 + 完整 SHA 展示（Callout）
+    // Selected state: accent-background row + full SHA shown in a Callout
     assert(
       boxWithBackgroundContains(view.drawnTree(), 'accent', String(tipShort)),
       '选中行应有 accent 背景'
@@ -120,7 +121,7 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
       calloutTexts.some((value) => typeof value === 'string' && value.includes(String(tipShort))),
       '选中后应展示完整 SHA'
     )
-    // -- graph.changed 推送重拉 --
+    // -- graph.changed push re-fetch --
     await view.post('graph.changed', { repoKey: root, revision: 'r2' })
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -129,7 +130,7 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     await view.unmount()
     stop()
   } finally {
-    // 还原脏文件并清理临时目录
+    // Restore the dirty file and clean up the temp dir
     if (ready) {
       await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
       await cleanup()
@@ -140,7 +141,7 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
 
 test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红框且不发请求', async () => {
   try {
-    // -- 空仓：仅 git init，无提交 --
+    // -- empty repo: git init only, no commits --
     const emptyRoot = await tmpRoot()
     await mkdir(emptyRoot, { recursive: true })
     await git(emptyRoot, 'init', '-b', 'main')
@@ -155,7 +156,7 @@ test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红�
     emptyMount.stop()
     await cleanup()
 
-    // -- 搜索无结果：worker --grep 无命中 → 专用空态 --
+    // -- no search result: worker --grep misses → dedicated empty state --
     await ensureFixture()
     const { view, stop, router } = await mountPanel()
     await view.settled()
@@ -174,7 +175,7 @@ test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红�
     const input = lastLoad.input as { search?: { text: string } }
     assert.equal(input.search?.text, '完全不存在的关键字', '搜索参数应传 worker')
 
-    // -- 正则非法：红框提示且不发请求（基线取开关重跑之后，追加 '[' 使正则非法）--
+    // -- invalid regex: red-frame hint and no request (baseline counted after the toggle re-run; appending '[' breaks the regex) --
     const regexButton = view.findAll({ type: 'Button', text: '.*' })[0]
     await view.press(regexButton)
     await view.settled()
@@ -312,14 +313,14 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
   }
 })
 
-/** 树节点（drawnTree 结构的最小类型面）。 */
+/** Tree node (minimal type face of the drawnTree structure). */
 interface TreeNode {
   type?: string
   props?: Record<string, unknown>
   children?: Array<TreeNode | string>
 }
 
-/** 子树内全部文本拼接。 */
+/** Concatenate all text inside a subtree. */
 function subtreeText(node: TreeNode | null | undefined): string {
   if (!node) {
     return ''
@@ -332,7 +333,7 @@ function subtreeText(node: TreeNode | null | undefined): string {
   return childText
 }
 
-/** 是否存在 background=指定值的 Box，且其子树文本含 needle（行容器带子 Box，findAll 查不到）。 */
+/** Whether a Box with the given background exists whose subtree text contains needle (row containers carry child Boxes, invisible to findAll). */
 function boxWithBackgroundContains(root: TreeNode | null, background: string, needle: string): boolean {
   if (!root || typeof root === 'string') {
     return false

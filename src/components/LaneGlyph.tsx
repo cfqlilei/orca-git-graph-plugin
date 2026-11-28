@@ -1,20 +1,22 @@
-// CMP-003 LaneGlyph：单行 lane 字形（E-04/D-005 调整后由 SVG 改为定宽 lane 列 + Unicode 制表符）。
-// 每 lane 一列 12px 定宽 Box，槽位置字形按 colorIndex 映射语义 Tone 着色，保证跨行像素对齐。
+// CMP-003 LaneGlyph: single-row lane glyph (after the E-04/D-005 change, SVG became a fixed-width
+// lane column of Unicode box-drawing characters). One 12px fixed-width Box per lane; slot glyphs
+// are tinted by semantic Tone mapped from colorIndex, keeping pixel alignment across rows.
 import { Box, Text } from 'orca'
 import type { GlyphSlot } from '../logic/lane-layout.mjs'
 
-/** 单 lane 列宽（px）。 */
+/** Single lane column width (px). */
 export const LANE_SLOT_PX = 12
 
-/** colorIndex → 语义 Tone 调色板（宿主 Tone 词汇表共 5 色，E-04 后替代 8 色环）。 */
+/** colorIndex → semantic Tone palette (the host Tone vocabulary has 5 colors; replaces the
+ * 8-color wheel after E-04). */
 const TONES = ['accent', 'success', 'warning', 'danger', 'neutral'] as const
 
-/** 调色板长度（面板端色环取模基数）。 */
+/** Palette length (modulo base for the panel-side color wheel). */
 export const LANE_PALETTE_SIZE = TONES.length
 
 /**
- * 单行 lane 图形。
- * @param props slots buildGlyphLines 输出的槽位数组（null 为空槽）
+ * Single-row lane glyph.
+ * @param props slots slot array from buildGlyphLines (null = empty slot)
  */
 export function LaneGlyph(props: { slots: Array<GlyphSlot | null> }) {
   return (

@@ -1,13 +1,14 @@
-// 面板 e2e 共享支撑：plugin.request → 真实 worker 模块路由（带调用登记）。
-// 仅被 *.test.tsx 引用（orca plugin test 转译执行），自身不含用例、不依赖 'orca/testing'。
+// Panel e2e shared support: plugin.request → real worker module routing (with call recording).
+// Referenced only by *.test.tsx (transpiled by orca plugin test); holds no cases itself and does not depend on 'orca/testing'.
 import { scanRepos } from '../worker/repo-scan.mjs'
 import { listBranches, loadGraph } from '../worker/graph-page.mjs'
 import { listCommitFiles, loadWipStatus } from '../worker/change-list.mjs'
 import { sliceCommitDiff } from '../worker/diff-slice.mjs'
 
 /**
- * 建真实 worker 路由：夹具仓直读，调用名与次数登记到 calls（含失败调用）。
- * @param {string} workspaceRoot 夹具工作树根
+ * Build a real worker route: reads the fixture repo directly; call names and counts are recorded
+ * in calls (failed calls included).
+ * @param {string} workspaceRoot fixture workspace root
  * @returns {{calls: Array<{name: string, input: unknown}>, handler: (name: string, input: unknown) => Promise<unknown>}}
  */
 export function createWorkerRouter(workspaceRoot) {

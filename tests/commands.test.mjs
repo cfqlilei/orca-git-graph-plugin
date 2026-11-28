@@ -1,5 +1,5 @@
-// TC-006：worker 数据命令面输出正确性（真实临时 git 仓 fixture）。
-// 被测对象：worker/graph-page.mjs（loadGraph/listBranches）、worker/change-list.mjs（listCommitFiles/loadWipStatus）、worker/diff-slice.mjs（sliceCommitDiff）
+// TC-006: worker data-command surface output correctness (real temp git repo fixture).
+// Targets: worker/graph-page.mjs (loadGraph/listBranches), worker/change-list.mjs (listCommitFiles/loadWipStatus), worker/diff-slice.mjs (sliceCommitDiff)
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
@@ -17,10 +17,10 @@ after(async () => {
   await cleanup()
 })
 
-/** 提交时间序号：保证 git log 按时间排序确定性。 */
+/** Commit timestamp sequence: keeps git log ordering deterministic. */
 let dateSeq = 0
 
-/** 在 repo 内做一次文件提交（时间递增，保证 log 顺序确定）。 */
+/** Make one file commit in repo (timestamps increase, keeping log order deterministic). */
 async function commitFile(repo, name, content, message, author = '测试作者') {
   await writeFile(join(repo, name), content)
   dateSeq += 1
@@ -40,7 +40,7 @@ async function commitFile(repo, name, content, message, author = '测试作者')
   return (await git(repo, 'rev-parse', 'HEAD')).trim()
 }
 
-/** 构建分叉+合并夹具：main: c1 → c3 → M(merge feat)；feat: c1 → c2（提交时间递增，顺序确定）。 */
+/** Build a fork+merge fixture: main: c1 → c3 → M(merge feat); feat: c1 → c2 (commit timestamps increase, order deterministic). */
 async function buildForkMerge() {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'fm'))
@@ -50,7 +50,7 @@ async function buildForkMerge() {
   const c2 = await commitFile(repo, 'b.txt', 'feat 行1\nfeat 行2\n', 'feat: 新增 b')
   await git(repo, 'checkout', 'main')
   const c3 = await commitFile(repo, 'a.txt', 'hello\nmain 行1\n', 'main: 修改 a', '主干部署')
-  // 合并提交时间晚于两侧，保证 log 排序 merge 在首
+  // Merge commit dated after both sides so log sorting puts the merge first
   dateSeq += 1
   const mergeDate = `2026-11-01T10:${String(dateSeq).padStart(2, '0')}:00+08:00`
   await exec('git', ['merge', '--no-ff', '-m', 'merge: 合并 feat', 'feat'], {
@@ -70,19 +70,19 @@ test('TC-006-1 正常：分叉+合并的 graph.load 返回 parents/refs/统计�
   const mergeRow = commits.find((c) => c.sha === shas.merge)
   const c2Row = commits.find((c) => c.sha === shas.c2)
   const c1Row = commits.find((c) => c.sha === shas.c1)
-  // 合并提交双父
+  // Merge commit has two parents
   assert.deepEqual(mergeRow.parents.sort(), [shas.c3, shas.c2].sort())
-  // refs 装饰：HEAD -> main 与 main 指向 merge
+  // Refs decoration: HEAD -> main and main points at the merge
   assert.ok(mergeRow.refs.some((r) => r.includes('HEAD -> main')), `refs 应含 HEAD -> main：${mergeRow.refs}`)
   assert.ok(mergeRow.refs.some((r) => r === 'main'))
-  // 根提交无父
+  // Root commit has no parents
   assert.deepEqual(c1Row.parents, [])
-  // 字段解析
+  // Field parsing
   assert.equal(c2Row.message, 'feat: 新增 b')
   assert.equal(c2Row.author, '测试作者')
   assert.equal(c2Row.email, '测试作者@example.com')
   assert.match(c2Row.date, /^2026-11-01T\d{2}:\d{2}:\d{2}\+\d{2}:\d{2}$/)
-  // 统计：c2 新增文件 2 行
+  // Stats: c2 adds one file of 2 lines
   assert.equal(c2Row.files, 1)
   assert.equal(c2Row.add, 2)
   assert.equal(c2Row.mod, 0)
@@ -93,17 +93,17 @@ test('TC-006-1 正常：分叉+合并的 graph.load 返回 parents/refs/统计�
 test('TC-006-1 正常：commit.files 与 numstat 聚合一致（合并提交）', async () => {
   const { repo, shas } = await buildForkMerge()
   const { files, summary } = await listCommitFiles(repo, shas.merge)
-  // merge（--no-ff）对 main 侧带入 b.txt：A 2 行
+  // The --no-ff merge brings b.txt to the main side: A with 2 lines
   const bRow = files.find((f) => f.path === 'b.txt')
   assert.equal(bRow.status, 'A')
   assert.equal(bRow.add, 2)
   assert.equal(bRow.del, 0)
   assert.equal(summary.add, 1)
-  // c2 提交：单文件 A
+  // c2 commit: one added file
   const c2Files = await listCommitFiles(repo, shas.c2)
   assert.equal(c2Files.files.length, 1)
   assert.deepEqual(c2Files.summary, { add: 1, mod: 0, del: 0 })
-  // 根提交：diff-tree --root 可见初始文件
+  // Root commit: diff-tree --root shows the initial file
   const c1Files = await listCommitFiles(repo, shas.c1)
   assert.equal(c1Files.files.length, 1)
   assert.equal(c1Files.files[0].path, 'a.txt')
@@ -111,7 +111,7 @@ test('TC-006-1 正常：commit.files 与 numstat 聚合一致（合并提交）'
 
 test('TC-006-1 正常：commit.diff hunk 与 git show 输出等价', async () => {
   const { repo, shas } = await buildForkMerge()
-  // c3 修改 a.txt：hello → hello+main 行1，单 hunk
+  // c3 modifies a.txt: hello → hello+main line 1, one hunk
   const sliced = await sliceCommitDiff(repo, shas.c3, 'a.txt')
   assert.equal(sliced.hunks.length, 1)
   assert.match(sliced.hunks[0].header, /^@@ -1 \+1,2 @@/)
@@ -119,7 +119,7 @@ test('TC-006-1 正常：commit.diff hunk 与 git show 输出等价', async () =>
   assert.equal(sliced.hasMore, false)
   assert.equal(sliced.cursor, null)
   assert.equal(sliced.truncated, false)
-  // 与 git show 原始输出等价：hunk 行拼接 = show 的 hunk 部分
+  // Equivalent to raw git show output: joined hunk lines = the show hunk section
   const raw = await git(repo, 'show', '--format=', '--unified=3', shas.c3, '--', 'a.txt')
   const rawLines = raw.split('\n')
   const hunkStart = rawLines.findIndex((l) => l.startsWith('@@'))
@@ -131,7 +131,7 @@ test('TC-006-1 正常：commit.diff hunk 与 git show 输出等价', async () =>
 test('TC-006-1 正常：wip.status 解析 porcelain v2（staged/unstaged/untracked/branch.ab）', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'wip'))
-  // staged：修改 a.txt 后 add；unstaged：再改一次；untracked：新文件
+  // Staged: modify a.txt then add; unstaged: modify again; untracked: a new file
   await writeFile(join(repo, 'a.txt'), 'hello\nstaged\n')
   await git(repo, 'add', 'a.txt')
   await writeFile(join(repo, 'a.txt'), 'hello\nstaged\nunstaged\n')
@@ -144,24 +144,24 @@ test('TC-006-1 正常：wip.status 解析 porcelain v2（staged/unstaged/untrack
   const newRow = files.find((f) => f.path === 'new.txt')
   assert.equal(newRow.untracked, true)
   assert.equal(files.length, 2)
-  // 聚合口径：a.txt 双侧 M 计修改，new.txt 未跟踪计新增
+  // Aggregation rule: a.txt M on both sides counts as modified; untracked new.txt counts as added
   assert.equal(summary.add, 1)
   assert.equal(summary.mod, 1)
   assert.equal(summary.del, 0)
-  // 无上游：ahead/behind null
+  // No upstream: ahead/behind null
   assert.equal(branchInfo.ahead, null)
   assert.equal(branchInfo.behind, null)
 })
 
 test('TC-006-1 正常：branches.list 返回分支/tag 与 ahead/behind', async () => {
   const root = await tmpRoot()
-  // origin 基线 + clone 领先落后各 1
+  // origin baseline + clone one ahead and one behind
   const origin = await initRepo(join(root, 'origin'))
   const clone = join(root, 'clone')
   await exec('git', ['clone', origin, clone], { cwd: root, env: { ...process.env, ...GIT_ENV } })
   await commitFile(origin, 'o.txt', 'o\n', 'origin: 落后提交')
   await commitFile(clone, 'c.txt', 'c\n', 'clone: 领先提交')
-  // 刷新远端跟踪引用，使 ahead/behind 计入 origin 侧新提交（夹具准备动作）
+  // Refresh the remote-tracking ref so ahead/behind counts the new origin commit (fixture preparation)
   await exec('git', ['fetch', 'origin'], { cwd: clone, env: { ...process.env, ...GIT_ENV } })
   await git(clone, 'tag', 'v1.0.0')
   const { branches, tags } = await listBranches(clone)
@@ -189,7 +189,7 @@ test('TC-006-2 边界：空仓（零提交）graph.load 返回空页不报错', 
 test('TC-006-2 边界：单提交 + 二进制文件（numstat 为 -）', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'bin'))
-  // PNG 魔数开头写入二进制差异
+  // Write a binary diff starting with the PNG magic bytes
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3])
   await writeFile(join(repo, 'img.png'), png)
   await git(repo, 'add', '.')
@@ -200,7 +200,7 @@ test('TC-006-2 边界：单提交 + 二进制文件（numstat 为 -）', async (
   assert.equal(binRow.files, 1)
   assert.equal(binRow.add, 0)
   assert.equal(binRow.del, 0)
-  // commit.files：二进制 add/del 为 null
+  // commit.files: binary add/del are null
   const { files } = await listCommitFiles(repo, binRow.sha)
   assert.equal(files[0].add, null)
   assert.equal(files[0].del, null)
@@ -215,33 +215,33 @@ test('TC-006-3 异常：坏 SHA 返回错误（action_failed 带 stderr 摘要�
 
 test('正常：refs 限定（all / current / 指定分支）', async () => {
   const { repo, shas } = await buildForkMerge()
-  // 指定 feat：最新为 c2
+  // refs 'feat': newest is c2
   const featPage = await loadGraph(repo, { refs: 'feat' })
   assert.equal(featPage.commits[0].sha, shas.c2)
   assert.equal(featPage.commits.length, 2)
-  // current（HEAD=main）：最新为 merge
+  // current (HEAD=main): newest is the merge
   const curPage = await loadGraph(repo, { refs: 'current' })
   assert.equal(curPage.commits[0].sha, shas.merge)
   assert.equal(curPage.commits.length, 4)
-  // all（默认）：全部 refs
+  // all (default): every ref
   const allPage = await loadGraph(repo, { refs: 'all' })
   assert.equal(allPage.commits.length, 4)
 })
 
 test('正常：搜索 --grep 与 --author 组合、大小写开关', async () => {
   const { repo } = await buildForkMerge()
-  // 命中 message
+  // Match by message
   const byMsg = await loadGraph(repo, { search: { text: '新增' } })
   assert.equal(byMsg.commits.length, 1)
   assert.equal(byMsg.commits[0].message, 'feat: 新增 b')
-  // 命中 author
+  // Match by author
   const byAuthor = await loadGraph(repo, { search: { text: '主干部署', fields: ['author'] } })
   assert.equal(byAuthor.commits.length, 1)
   assert.equal(byAuthor.commits[0].sha, (await loadGraph(repo, { refs: 'current' })).commits[1].sha)
-  // 组合：同一文本同时映射 --grep 与 --author，git 语义为 AND——'新增' 非作者名，0 命中
+  // Combined: the same text maps to both --grep and --author, git semantics AND — the text is no author name, 0 hits
   const both = await loadGraph(repo, { search: { text: '新增', fields: ['message', 'author'] } })
   assert.equal(both.commits.length, 0)
-  // 大小写不敏感开关：'FEAT' 命中 'feat: 新增 b' 与 'merge: 合并 feat'
+  // Case-insensitive toggle: 'FEAT' matches both fixture messages containing feat
   const ci = await loadGraph(repo, { search: { text: 'FEAT', caseSensitive: false } })
   assert.equal(ci.commits.length, 2)
   const cs = await loadGraph(repo, { search: { text: 'FEAT', caseSensitive: true } })
@@ -258,7 +258,7 @@ test('正常：cursor 分页（limit 2 → 下一页续取）', async () => {
   assert.equal(page2.commits.length, 2)
   assert.equal(page2.commits[0].sha, shas.c2)
   assert.equal(page2.nextCursor, null)
-  // 两页拼接无重复
+  // The two pages join without overlap
   const all = [...page1.commits, ...page2.commits].map((c) => c.sha)
   assert.equal(new Set(all).size, 4)
 })
