@@ -4,6 +4,7 @@
 import {
   atom,
   derived,
+  env,
   host,
   plugin,
   read,
@@ -27,7 +28,7 @@ import type { FileEntryVM } from './components/FileTree'
 import { LowerRegion } from './components/LowerRegion'
 import type { FilesState } from './components/LowerRegion'
 import type { DiffMode, DiffViewState } from './components/DiffViewer'
-import { UI_TEXT } from './i18n-zh.mjs'
+import { stringsFor } from './i18n.mjs'
 
 /** 分支行（branches.list 返回）。 */
 interface BranchInfo {
@@ -129,7 +130,7 @@ const rowsBySha = derived(() => {
       sha: 'WIP',
       datetime: '',
       refs: read(currentRepo)?.branch ? [read(currentRepo)?.branch ?? ''] : [],
-      message: UI_TEXT.wipRowMessage,
+      message: stringsFor(env.locale).ui.wipRowMessage,
       author: '',
       files: status.files.length,
       add: status.summary.add,
@@ -361,7 +362,7 @@ async function loadAll(): Promise<void> {
   try {
     const context = (await host.call('workspace.readContext')) as { workspaceId?: string } | null
     if (!context || typeof context.workspaceId !== 'string') {
-      set(errorText, UI_TEXT.noContext)
+      set(errorText, stringsFor(env.locale).ui.noContext)
       return
     }
     set(workspaceId, context.workspaceId)
@@ -534,7 +535,7 @@ export function setup(ctx: PanelContext): () => void {
       const mode = result.settings.diffMode
       set(diffMode, mode === 'inline' ? 'inline' : 'side-by-side')
     })
-    .catch(() => set(prefWarning, UI_TEXT.prefReadFailed))
+    .catch(() => set(prefWarning, stringsFor(env.locale).ui.prefReadFailed))
   void loadAll()
   return () => {
     if (searchTimer !== null) {
@@ -544,8 +545,13 @@ export function setup(ctx: PanelContext): () => void {
   }
 }
 
-/** 面板组件：工具栏 + 上区表格 + 下区变更区。 */
+/**
+ * 面板组件：工具栏 + 上区表格 + 下区变更区。
+ * 文案包在渲染期经 orca.env.locale 解析（locale 为宿主 UI 语言；面板是唯一感知点，
+ * 子组件只接收 locale prop，不重复读 env——A-102：宿主不推送 locale 变更时重开面板生效）。
+ */
 export default function Panel() {
+  const t = stringsFor(env.locale)
   const err = read(errorText)
   const repoList = read(repos)
   const compiled = read(compiledSearch)
@@ -553,6 +559,7 @@ export default function Panel() {
   return (
     <Stack gap="md">
       <RepoBar
+        locale={env.locale}
         repos={repoList}
         repoKey={read(repoKey)}
         onRepoChange={(key) => void switchRepo(key)}
@@ -578,31 +585,32 @@ export default function Panel() {
         onWidthPresetChange={(preset) => set(widthPreset, preset)}
       />
       {read(revealedSha) !== null ? (
-        <Callout tone="accent" title={UI_TEXT.shaRevealLabel}>
+        <Callout tone="accent" title={t.ui.shaRevealLabel}>
           <Text size="xs">{read(revealedSha)}</Text>
         </Callout>
       ) : null}
       {!compiled.ok ? (
-        <Callout tone="danger" title={`${UI_TEXT.searchInvalidPrefix}${compiled.error}`}>
-          <Text size="xs">{UI_TEXT.noSearchResultDesc}</Text>
+        <Callout tone="danger" title={`${t.ui.searchInvalidPrefix}${compiled.error}`}>
+          <Text size="xs">{t.ui.noSearchResultDesc}</Text>
         </Callout>
       ) : null}
       {read(prefWarning) !== null ? (
-        <Callout tone="warning" title={UI_TEXT.prefSaveWarningTitle}>
+        <Callout tone="warning" title={t.ui.prefSaveWarningTitle}>
           <Text size="xs">{read(prefWarning)}</Text>
         </Callout>
       ) : null}
       {err !== null ? (
-        <Callout tone="danger" title={UI_TEXT.loadFailed}>
+        <Callout tone="danger" title={t.ui.loadFailed}>
           <Text size="xs">{err}</Text>
           <Button variant="outline" size="xs" disabled={false} onPress={() => void loadAll()}>
-            {UI_TEXT.retry}
+            {t.ui.retry}
           </Button>
         </Callout>
       ) : repoList.length === 0 && !read(loading) ? (
-        <EmptyState icon="branch" title={UI_TEXT.noReposTitle} description={UI_TEXT.noReposDesc} />
+        <EmptyState icon="branch" title={t.ui.noReposTitle} description={t.ui.noReposDesc} />
       ) : (
         <GraphTable
+          locale={env.locale}
           lines={read(glyph).lines}
           rowsBySha={read(displayRows)}
           laneCount={read(glyph).laneCount}
@@ -611,14 +619,14 @@ export default function Panel() {
           onRowSelect={(sha) => set(selectedSha, sha)}
           onShaPress={(sha) => {
             // 点 SHA 短码 = 选中该行 + 展示完整 SHA + 联动下区（E-05 无剪贴板 / E-07 Button 仅文本子节点）
-            set(revealedSha, sha === 'WIP' ? UI_TEXT.wipRowMessage : sha)
+            set(revealedSha, sha === 'WIP' ? t.ui.wipRowMessage : sha)
             selectCommit(sha)
           }}
           widthScale={WIDTH_PRESETS[read(widthPreset)]}
           loading={read(loading)}
           empty={rowsEmpty}
-          emptyTitle={read(searchActive) ? UI_TEXT.noSearchResultTitle : UI_TEXT.emptyCommitsTitle}
-          emptyDesc={read(searchActive) ? UI_TEXT.noSearchResultDesc : UI_TEXT.emptyCommitsDesc}
+          emptyTitle={read(searchActive) ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
+          emptyDesc={read(searchActive) ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
           hasMore={read(nextCursor) !== null}
           hasNewer={read(pageStart) > 0}
           loadingMore={read(loadingMore)}
@@ -633,6 +641,7 @@ export default function Panel() {
       )}
       {read(repoKey) !== null ? (
         <LowerRegion
+          locale={env.locale}
           collapsed={read(lowerCollapsed)}
           onToggleCollapsed={() => set(lowerCollapsed, !read(lowerCollapsed))}
           filesState={read(filesState)}
@@ -680,7 +689,7 @@ export default function Panel() {
         />
       ) : null}
       <Text muted size="xs">
-        {read(rootPath) !== null ? `工作树根：${read(rootPath)}` : UI_TEXT.loading}
+        {read(rootPath) !== null ? `${t.ui.workspaceRootPrefix}${read(rootPath)}` : t.ui.loading}
       </Text>
     </Stack>
   )

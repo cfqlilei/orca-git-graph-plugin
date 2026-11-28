@@ -133,7 +133,7 @@ test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折�
     await view.settled()
     assert.deepEqual(view.errors, [], '树校验零错误')
     const texts = allTexts(view)
-    assert(texts.some((value) => value.includes('2 个文件变更')), '统计行应显示 2 个文件变更')
+    assert(texts.some((value) => value.includes('2 files changed')), 'stat line should show 2 files changed')
     assert(hasButton(view, 'note.txt'), '未跟踪文件应在文件树')
     assert(hasButton(view, 'b.txt'), '修改文件应在文件树')
     // -- 点提交 SHA → commit.files 联动（嵌套目录 + 目录折叠）--
@@ -150,8 +150,8 @@ test('TC-011-1 文件树与统计：WIP 默认选中、提交联动、目录折�
     assert(hasButton(view, 'util.txt'), '嵌套文件应渲染')
     assert(hasButton(view, 'a.txt'), '修改文件应渲染')
     // 目录折叠：折叠 src 后后代不可见
-    const dirToggle = view.findAll({ type: 'IconButton', label: '折叠目录' })[0]
-    assert(dirToggle !== undefined, '目录折叠按钮应存在')
+    const dirToggle = view.findAll({ type: 'IconButton', label: 'Collapse directory' })[0]
+    assert(dirToggle !== undefined, 'directory collapse button should exist')
     await view.press(dirToggle)
     await view.settled()
     assert(!hasButton(view, 'util.txt'), '折叠后嵌套文件应隐藏')
@@ -199,8 +199,8 @@ test('TC-011-1 diff 双模式：默认并排、行内重排不重取、内容行
     const diffCallsBefore = router.calls.filter((call) => call.name === 'commit.diff').length
     assert.equal(diffCallsBefore, 1, 'diff 首片应只请求一次')
     // -- 模式切换：仅重排不重取 --
-    const inlineButton = view.findAll({ type: 'Button', text: '行内' })[0]
-    assert(inlineButton !== undefined, '行内模式按钮应存在')
+    const inlineButton = view.findAll({ type: 'Button', text: 'Inline' })[0]
+    assert(inlineButton !== undefined, 'inline mode button should exist')
     await view.press(inlineButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -211,7 +211,7 @@ test('TC-011-1 diff 双模式：默认并排、行内重排不重取、内容行
     const inlineTexts = allTexts(view)
     assert(inlineTexts.some((value) => value.includes('CHANGED-02')), '行内模式内容仍在')
     // 切回并排
-    const sideButton = view.findAll({ type: 'Button', text: '并排' })[0]
+    const sideButton = view.findAll({ type: 'Button', text: 'Side-by-side' })[0]
     await view.press(sideButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -242,8 +242,8 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
     await view.press(view.findAll({ type: 'Button', text: 'a.txt' })[0])
     await view.settled()
     assert(!allTexts(view).some((value) => value.includes('CHANGED-38')), '第 4 hunk 内容首片不含')
-    const moreButton = view.findAll({ type: 'Button', text: '加载更早的 hunk' })[0]
-    assert(moreButton !== undefined, '分片续取按钮应存在')
+    const moreButton = view.findAll({ type: 'Button', text: 'Load earlier hunks' })[0]
+    assert(moreButton !== undefined, 'load-more-hunks button should exist')
     await view.press(moreButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -255,8 +255,8 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
     await view.press(view.findAll({ type: 'Button', text: 'big.txt' })[0])
     await view.settled()
     assert.deepEqual(view.errors, [], '截断场景树校验仍零错误（行窗口兜住节点预算）')
-    assert(hasCalloutInclude(view, '内容过大已截断'), '截断提示应渲染')
-    assert(allTexts(view).some((value) => value.includes('已展示前')), '行窗口提示应渲染')
+    assert(hasCalloutInclude(view, 'Content truncated'), 'truncation callout should render')
+    assert(allTexts(view).some((value) => value.includes('Showing first')), 'row-window hint should render')
     // -- 空差异（WIP 未跟踪文件对 HEAD 无 diff）--
     const wipButton = view.findAll({ type: 'Button', text: 'WIP' })[0]
     assert(wipButton !== undefined, 'WIP 行 SHA 按压载体应存在')
@@ -265,8 +265,8 @@ test('TC-011-2 大 diff 分片续取与 truncated 提示；空 diff（未跟踪�
     await view.press(view.findAll({ type: 'Button', text: 'note.txt' })[0])
     await view.settled()
     assert(
-      view.findAll({ type: 'EmptyState' }).some((element) => element.label === '无差异内容'),
-      '空差异空态应渲染'
+      view.findAll({ type: 'EmptyState' }).some((element) => element.label === 'No diff content'),
+      'empty-diff empty state should render'
     )
     await view.unmount()
     stop()
@@ -292,10 +292,10 @@ test('TC-011-3 diff 取失败错误态与重试', async () => {
     await view.settled()
     await view.press(view.findAll({ type: 'Button', text: 'a.txt' })[0])
     await view.settled()
-    assert(hasCalloutInclude(view, '差异加载失败'), 'diff 错误态应渲染')
+    assert(hasCalloutInclude(view, 'Diff failed to load'), 'diff error state should render')
     failDiffOnce = false
-    const retryButton = view.findAll({ type: 'Button', text: '重试' })[0]
-    assert(retryButton !== undefined, 'diff 重试按钮应存在')
+    const retryButton = view.findAll({ type: 'Button', text: 'Retry' })[0]
+    assert(retryButton !== undefined, 'diff retry button should exist')
     await view.press(retryButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -332,8 +332,8 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
     // 下区折叠 → storage 写入 + 文件树隐藏
-    const collapseButton = first.view.findAll({ type: 'IconButton', label: '折叠变更区' })[0]
-    assert(collapseButton !== undefined, '下区折叠按钮应存在')
+    const collapseButton = first.view.findAll({ type: 'IconButton', label: 'Collapse changes' })[0]
+    assert(collapseButton !== undefined, 'lower-region collapse button should exist')
     await first.view.press(collapseButton)
     await first.view.settled()
     assert.equal(first.view.persisted.storage['layout.lowerCollapsed'], true, '下区折叠应写入 storage')
@@ -352,7 +352,7 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     assert(treeHasNode(second.view.drawnTree(), 'Box', 'width', 300), '重开后宽松档列宽应恢复')
     assert(!hasButton(second.view, 'note.txt'), '重开后下区折叠应恢复')
     // 展开恢复可见
-    const expandButton = second.view.findAll({ type: 'IconButton', label: '展开变更区' })[0]
+    const expandButton = second.view.findAll({ type: 'IconButton', label: 'Expand changes' })[0]
     await second.view.press(expandButton)
     await second.view.settled()
     assert(hasButton(second.view, 'note.txt'), '展开后文件树应恢复可见')

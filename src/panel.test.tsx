@@ -28,9 +28,10 @@ async function ensureFixture(): Promise<void> {
   ready = true
 }
 
-/** 挂载面板：readContext 指向夹具工作区，请求路由真实 worker（可注入失败钩子与指定工作树根）。 */
+/** 挂载面板：readContext 指向夹具工作区，请求路由真实 worker（可注入失败钩子与指定工作树根/语言）。 */
 async function mountPanel(options?: {
   workspaceRoot?: string
+  locale?: string
   beforeRequest?: (name: string, input: unknown) => unknown
 }) {
   const host = mockHost({
@@ -55,7 +56,7 @@ async function mountPanel(options?: {
     }
     return router.handler(name, input)
   })
-  const view = await mount(panel, { host })
+  const view = await mount(panel, { host, locale: options?.locale })
   return { view, stop, router }
 }
 
@@ -83,7 +84,7 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
       'lane 连线字符应渲染'
     )
     // -- WIP 虚拟行 --
-    assert(texts.some((value) => value.includes('工作区变更')), 'WIP 虚拟行应置顶显示')
+    assert(texts.some((value) => value.includes('Working changes')), 'WIP virtual row should render on top')
     assert(texts.some((value) => value === '○'), 'WIP 虚线节点应渲染')
     // -- 切分支定位高亮 --
     const selects = view.findAll({ type: 'Select' })
@@ -147,8 +148,8 @@ test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红�
     await emptyMount.view.settled()
     assert.deepEqual(emptyMount.view.errors, [])
     assert(
-      emptyMount.view.findAll({ type: 'EmptyState' }).some((element) => element.label === '暂无提交'),
-      '空仓应显示「暂无提交」空态'
+      emptyMount.view.findAll({ type: 'EmptyState' }).some((element) => element.label === 'No commits'),
+      'empty repo should show the No-commits empty state'
     )
     await emptyMount.view.unmount()
     emptyMount.stop()
@@ -165,8 +166,8 @@ test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红�
     await view.settled()
     assert.deepEqual(view.errors, [])
     assert(
-      view.findAll({ type: 'EmptyState' }).some((element) => element.label === '未找到匹配的提交'),
-      '搜索无结果应显示专用空态'
+      view.findAll({ type: 'EmptyState' }).some((element) => element.label === 'No matching commits'),
+      'no-search-result should show its dedicated empty state'
     )
     const lastLoad = [...router.calls].reverse().find((call) => call.name === 'graph.load')
     assert(lastLoad !== undefined, '搜索应触发 graph.load')
@@ -183,8 +184,8 @@ test('TC-009-2 边界：空仓空态 / 搜索无结果空态 / 正则非法红�
     await view.settled()
     assert.deepEqual(view.errors, [])
     assert(
-      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('正则表达式无效')),
-      '非法正则应显示提示'
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Invalid regex')),
+      'invalid regex should show the hint'
     )
     assert.equal(view.findAll({ type: 'Input' })[0].props.invalid, true, '搜索框应红框')
     assert.equal(
@@ -211,12 +212,12 @@ test('TC-009-3 异常：worker 报错错误态与重试', async () => {
     })
     await view.settled()
     assert(
-      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('加载失败')),
-      'worker 报错应显示错误态'
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Load failed')),
+      'worker error should show the error state'
     )
     failGraphOnce = false
-    const retryButton = view.findAll({ type: 'Button', text: '重试' })[0]
-    assert(retryButton !== undefined, '重试按钮应存在')
+    const retryButton = view.findAll({ type: 'Button', text: 'Retry' })[0]
+    assert(retryButton !== undefined, 'retry button should exist')
     await view.press(retryButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
@@ -226,6 +227,85 @@ test('TC-009-3 异常：worker 报错错误态与重试', async () => {
     stop()
   } finally {
     if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+// TC-102 locale integration (REQ-102): the panel resolves its string pack from orca.env.locale
+// at render time — zh* uses the ZH pack, the default and unknown locales fall back to EN, and a
+// mounted tree never mixes the two packs.
+test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error text follows locale', async () => {
+  await ensureFixture()
+  // Dirty file so the WIP virtual row and its stat line render.
+  await appendFile(join(root, 'a.txt'), 'dirty\n')
+  try {
+    // -- zh-CN: Chinese chrome, no English chrome (no mixing); fixture data stays Chinese --
+    const zh = await mountPanel({ locale: 'zh-CN' })
+    await zh.view.settled()
+    assert.deepEqual(zh.view.errors, [], 'zh tree validates')
+    const zhTexts = zh.view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(zhTexts.includes('提交信息'), 'zh mount shows the Chinese message column header')
+    assert(
+      zhTexts.some((value) => value.startsWith('工作树根：')),
+      'zh mount shows the Chinese workspace-root footer'
+    )
+    assert(!zhTexts.includes('Message'), 'zh mount must not mix the English column header in')
+    assert(zhTexts.some((value) => value.includes('个文件变更')), 'zh mount shows the Chinese stat line')
+    assert(zhTexts.some((value) => value.includes('合并分支')), 'fixture commit messages still render')
+    await zh.view.unmount()
+    zh.stop()
+
+    // -- default mount (no locale): English chrome, no Chinese chrome --
+    const en = await mountPanel()
+    await en.view.settled()
+    assert.deepEqual(en.view.errors, [], 'en tree validates')
+    const enTexts = en.view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(enTexts.includes('Message'), 'default mount shows the English column header')
+    assert(
+      enTexts.some((value) => value.startsWith('Workspace root: ')),
+      'default mount shows the English workspace-root footer'
+    )
+    assert(!enTexts.includes('提交信息'), 'default mount must not mix the Chinese column header in')
+    assert(enTexts.some((value) => value.includes('files changed')), 'default mount shows the English stat line')
+    await en.view.unmount()
+    en.stop()
+
+    // -- fr falls back to EN --
+    const fr = await mountPanel({ locale: 'fr' })
+    await fr.view.settled()
+    const frTexts = fr.view.findAll({ type: 'Text' }).map((element) => element.text)
+    assert(frTexts.includes('Message'), 'fr mount falls back to the EN header')
+    assert(!frTexts.includes('提交信息'), 'fr mount must not show Chinese chrome')
+    await fr.view.unmount()
+    fr.stop()
+
+    // -- error state follows locale: zh and en each assert once --
+    const zhErr = await mountPanel({
+      locale: 'zh-CN',
+      beforeRequest: (name) => (name === 'graph.load' ? new Error('boom') : undefined)
+    })
+    await zhErr.view.settled()
+    assert(
+      zhErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('加载失败')),
+      'zh error state uses the Chinese title'
+    )
+    await zhErr.view.unmount()
+    zhErr.stop()
+    const enErr = await mountPanel({
+      beforeRequest: (name) => (name === 'graph.load' ? new Error('boom') : undefined)
+    })
+    await enErr.view.settled()
+    assert(
+      enErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Load failed')),
+      'en error state uses the English title'
+    )
+    await enErr.view.unmount()
+    enErr.stop()
+  } finally {
+    if (ready) {
+      await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
       await cleanup()
       ready = false
     }

@@ -1,39 +1,167 @@
-// REQ-013 文案合规：i18n-zh.mjs 全量文案必须含中文（白名单技术记号除外）——面板无英文残留的源头门禁。
+// TC-101 bilingual dictionaries and locale fallback (REQ-102): EN default pack + ZH complete
+// pack, key-set equivalence gate, zh* prefix matching, unknown-locale fallback to EN.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { COLUMN_HEADERS, rowsShownLine, statLine, UI_TEXT } from '../src/i18n-zh.mjs'
+import { repoOptionLabel, rowsShownLine, statLine, stringsFor } from '../src/i18n.mjs'
 
-/** 允许不含中文的技术记号（开关符号/固定英文缩写）。 */
-const WHITELIST = new Set(['Aa', '.*', 'WIP', 'HEAD', '↑', '↓', 'SHA'])
-
-/** 是否含中文字符。 */
+/** Whether a string contains a Chinese character. */
 function hasChinese(value) {
   return /[一-鿿]/.test(value)
 }
 
-test('REQ-013：UI_TEXT 全量文案含中文（白名单技术记号除外）且无空值', () => {
-  const entries = Object.entries(UI_TEXT)
-  assert(entries.length >= 60, `文案条目应覆盖上区/下区/搜索/布局（当前 ${entries.length}）`)
-  const offenders = []
-  for (const [key, value] of entries) {
-    assert.equal(typeof value, 'string', `文案 ${key} 应为字符串`)
-    assert.notEqual(value.trim(), '', `文案 ${key} 不应为空`)
-    if (!hasChinese(value) && !WHITELIST.has(value)) {
-      offenders.push(`${key}=${value}`)
+/** Technical tokens that legitimately carry no Chinese in the ZH pack. */
+const ZH_WHITELIST = new Set(['Aa', '.*', 'WIP', 'HEAD', '↑', '↓', 'SHA'])
+
+/** Key set of a namespace as a comparable sorted string. */
+function keyList(dict) {
+  return Object.keys(dict).sort().join(',')
+}
+
+/** The ui key set is equivalent to the v0.1.0 UI_TEXT key set. */
+const V010_UI_KEYS = [
+  'aheadPrefix',
+  'behindPrefix',
+  'branchAll',
+  'branchCurrent',
+  'branchSelectLabel',
+  'caseToggle',
+  'caseToggleLabel',
+  'copyUnavailableHint',
+  'detachedBranch',
+  'diffLoadFailed',
+  'diffModeInline',
+  'diffModeLabel',
+  'diffModeSideBySide',
+  'dirCollapseLabel',
+  'dirExpandLabel',
+  'emptyCommitsDesc',
+  'emptyCommitsTitle',
+  'fileBinary',
+  'filesChangedUnit',
+  'filesLoadFailed',
+  'headBadge',
+  'loadFailed',
+  'loadMoreHunks',
+  'loadNewer',
+  'loadOlder',
+  'loading',
+  'lowerCollapseLabel',
+  'lowerExpandLabel',
+  'lowerRegionTitle',
+  'noContext',
+  'noDiffDesc',
+  'noDiffTitle',
+  'noFilesDesc',
+  'noFilesTitle',
+  'noReposDesc',
+  'noReposTitle',
+  'noSearchResultDesc',
+  'noSearchResultTitle',
+  'pageWindow',
+  'panelTitle',
+  'prefReadFailed',
+  'prefSaveWarningDesc',
+  'prefSaveWarningTitle',
+  'refreshLabel',
+  'refreshTooltip',
+  'regexToggle',
+  'regexToggleLabel',
+  'repoSelectLabel',
+  'retry',
+  'rootRepoSuffix',
+  'searchInvalidPrefix',
+  'searchLabel',
+  'searchPlaceholder',
+  'selectFileHint',
+  'shaRevealLabel',
+  'showMoreFiles',
+  'showMoreRows',
+  'truncatedDesc',
+  'truncatedTitle',
+  'widthCompact',
+  'widthNormal',
+  'widthPresetLabel',
+  'widthWide',
+  'wipBadge',
+  'wipRowMessage',
+  'workspaceRootPrefix'
+].join(',')
+
+test('TC-101-1 zh* locales resolve the ZH pack; en/undefined resolve the EN default', () => {
+  const zhCn = stringsFor('zh-CN')
+  const zh = stringsFor('zh')
+  assert.equal(zhCn.ui.panelTitle, 'Git 分支图', 'zh-CN should return Chinese strings')
+  assert.equal(zh.ui.panelTitle, 'Git 分支图', 'zh should return Chinese strings')
+  assert.equal(stringsFor('en-US').ui.panelTitle, 'Git Graph', 'en-US should return English strings')
+  assert.equal(stringsFor(undefined).ui.panelTitle, 'Git Graph', 'undefined locale falls back to EN')
+  assert.equal(stringsFor('en').columns.message, 'Message', 'EN column headers in English')
+  assert.equal(zhCn.columns.message, '提交信息', 'ZH column headers in Chinese')
+})
+
+test('TC-101-1 both packs are complete: no empty values, ZH carries Chinese, EN carries none', () => {
+  for (const locale of ['en', 'zh-CN']) {
+    const pack = stringsFor(locale)
+    for (const [key, value] of Object.entries(pack.ui)) {
+      assert.equal(typeof value, 'string', `ui.${key} should be a string`)
+      assert.notEqual(value.trim(), '', `ui.${key} should not be empty`)
+    }
+    for (const [key, value] of Object.entries(pack.columns)) {
+      assert.equal(typeof value, 'string', `columns.${key} should be a string`)
+      assert.notEqual(value.trim(), '', `columns.${key} should not be empty`)
     }
   }
-  assert.deepEqual(offenders, [], `以下文案不含中文：${offenders.join(', ')}`)
+  const zh = stringsFor('zh-CN')
+  const zhOffenders = Object.entries(zh.ui)
+    .filter(([key, value]) => !hasChinese(value) && !ZH_WHITELIST.has(value))
+    .map(([key]) => key)
+  assert.deepEqual(zhOffenders, [], `ZH ui values should be Chinese (offenders: ${zhOffenders.join(', ')})`)
+  const enOffenders = Object.entries(stringsFor('en').ui)
+    .filter(([, value]) => hasChinese(value))
+    .map(([key]) => key)
+  assert.deepEqual(enOffenders, [], `EN ui values should carry no Chinese (offenders: ${enOffenders.join(', ')})`)
 })
 
-test('REQ-013：七列表头全量中文（SHA 为固定技术记号）', () => {
-  for (const [key, value] of Object.entries(COLUMN_HEADERS)) {
-    assert.ok(hasChinese(value) || WHITELIST.has(value), `表头 ${key} 应含中文或属技术记号白名单`)
-  }
+test('TC-101-1 key-set equivalence: both packs match the v0.1.0 UI_TEXT key set', () => {
+  const en = stringsFor('en')
+  const zh = stringsFor('zh-CN')
+  assert.equal(keyList(en.ui), V010_UI_KEYS, 'EN ui key set should equal the v0.1.0 UI_TEXT key set')
+  assert.equal(keyList(zh.ui), V010_UI_KEYS, 'ZH ui key set should equal the v0.1.0 UI_TEXT key set')
+  assert.equal(keyList(en.columns), 'author,changes,datetime,graph,message,refs,sha', 'EN columns key set')
+  assert.equal(keyList(zh.columns), 'author,changes,datetime,graph,message,refs,sha', 'ZH columns key set')
 })
 
-test('REQ-013：拼装函数输出含中文', () => {
-  assert.ok(hasChinese(statLine(3, 1, 1, 1)), '统计行应含中文')
-  assert.ok(hasChinese(rowsShownLine(10, 20)), '行窗口提示应含中文')
-  assert.equal(statLine(3, 1, 1, 1), '3 个文件变更　+1 ~1 -1', '统计行格式应为 N 个文件变更 +A ~M -D')
-  assert.equal(rowsShownLine(10, 20), '已展示前 10 行（共 20 行）', '行窗口提示格式应正确')
+test('TC-101-2 fallback: unknown/empty locales and case/separator variants stay stable', () => {
+  assert.equal(stringsFor('fr').ui.panelTitle, 'Git Graph', 'fr falls back to EN')
+  assert.equal(stringsFor('').ui.panelTitle, 'Git Graph', 'empty locale falls back to EN')
+  assert.equal(stringsFor('ZH_HANT').ui.panelTitle, 'Git 分支图', 'uppercase zh variant still matches')
+  assert.equal(stringsFor('zh_TW').ui.panelTitle, 'Git 分支图', 'underscore zh variant still matches')
+  assert.equal(stringsFor('en_GB').ui.panelTitle, 'Git Graph', 'en_GB resolves EN')
+})
+
+test('TC-101-2 assembly functions take the locale first and fall back to EN', () => {
+  assert.equal(statLine('zh-CN', 3, 1, 1, 1), '3 个文件变更　+1 ~1 -1', 'ZH stat line format')
+  assert.equal(statLine('en', 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'EN stat line format')
+  assert.equal(statLine('fr', 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'unknown locale uses EN format')
+  assert.equal(statLine(undefined, 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'undefined locale uses EN format')
+  assert.equal(rowsShownLine('zh-CN', 10, 20), '已展示前 10 行（共 20 行）', 'ZH rows-shown format')
+  assert.equal(rowsShownLine('en', 10, 20), 'Showing first 10 of 20 rows', 'EN rows-shown format')
+  assert.equal(rowsShownLine('fr', 10, 20), 'Showing first 10 of 20 rows', 'unknown locale uses EN format')
+})
+
+test('TC-101-2 repo option label wraps the relative path per locale', () => {
+  assert.equal(repoOptionLabel('zh-CN', 'repo', ''), 'repo（工作树根）', 'ZH root repo suffix')
+  assert.equal(repoOptionLabel('zh-CN', 'repo', 'sub'), 'repo（sub）', 'ZH nested repo uses fullwidth parens')
+  assert.equal(repoOptionLabel('en', 'repo', ''), 'repo (workspace root)', 'EN root repo suffix')
+  assert.equal(repoOptionLabel('en', 'repo', 'sub'), 'repo (sub)', 'EN nested repo uses halfwidth parens')
+  assert.equal(repoOptionLabel('fr', 'repo', 'sub'), 'repo (sub)', 'unknown locale uses EN wrapping')
+})
+
+test('TC-101-3 key-set gate: unequal packs fail the equivalence assertion (no silent missing key)', () => {
+  const en = stringsFor('en')
+  const broken = stringsFor('zh-CN')
+  const mutilated = { ...broken, ui: { ...broken.ui } }
+  delete mutilated.ui.retry
+  // The gate the production packs must pass: identical sorted key lists per namespace.
+  assert.notEqual(keyList(mutilated.ui), keyList(en.ui), 'a pack with a deleted key must not pass the gate')
+  assert.equal(keyList(broken.ui), keyList(en.ui), 'the real packs must pass the gate')
 })

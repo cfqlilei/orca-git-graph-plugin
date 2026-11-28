@@ -2,7 +2,8 @@
 // 输入为归一后的文件条目（commit.files 的 name-status 原值 / wip.status 的 XY 派生），分组树纯函数可直测。
 import { Box, Button, IconButton, Text } from 'orca'
 import type { Tone } from 'orca'
-import { rowsShownLine, UI_TEXT } from '../i18n-zh.mjs'
+import { rowsShownLine, stringsFor } from '../i18n.mjs'
+import type { Strings } from '../i18n.mjs'
 
 /** 文件条目视图模型：status 为 name-status/porcelain 原值首字母（A/M/D/T/R100/C…）；add/del 为行统计，二进制为 null；noStat 为无行统计来源（wip.status）。 */
 export interface FileEntryVM {
@@ -117,13 +118,13 @@ export function flattenVisible(nodes: FileTreeNode[], collapsed: Set<string>): V
   return rows
 }
 
-/** 单文件行统计文案：`+3 -1`；二进制显示「二进制」；无统计来源显示空。 */
-function fileStatText(file: FileEntryVM): string {
+/** 单文件行统计文案：`+3 -1`；二进制显示字典值；无统计来源显示空。 */
+function fileStatText(file: FileEntryVM, t: Strings): string {
   if (file.noStat === true) {
     return ''
   }
   if (file.add === null || file.del === null) {
-    return UI_TEXT.fileBinary
+    return t.ui.fileBinary
   }
   if (file.add === 0 && file.del === 0) {
     return ''
@@ -133,6 +134,8 @@ function fileStatText(file: FileEntryVM): string {
 
 /** FileTree 入参。 */
 export interface FileTreeProps {
+  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  locale: string
   /** 分组树根列表。 */
   nodes: FileTreeNode[]
   /** 折叠目录路径集合。 */
@@ -153,6 +156,7 @@ export interface FileTreeProps {
  * 变更文件树：目录行（IconButton 折叠/展开）+ 文件行（状态字母 + 文件名 + 行统计）。
  */
 export function FileTree(props: FileTreeProps) {
+  const t = stringsFor(props.locale)
   const allRows = flattenVisible(props.nodes, props.collapsed)
   const capped = allRows.length > props.rowCap
   const rows = capped ? allRows.slice(0, props.rowCap) : allRows
@@ -167,8 +171,8 @@ export function FileTree(props: FileTreeProps) {
               <Box width={row.depth * 14} shrink={false} />
               <IconButton
                 icon={isCollapsed ? 'expand' : 'collapse'}
-                label={isCollapsed ? UI_TEXT.dirExpandLabel : UI_TEXT.dirCollapseLabel}
-                tooltip={isCollapsed ? UI_TEXT.dirExpandLabel : UI_TEXT.dirCollapseLabel}
+                label={isCollapsed ? t.ui.dirExpandLabel : t.ui.dirCollapseLabel}
+                tooltip={isCollapsed ? t.ui.dirExpandLabel : t.ui.dirCollapseLabel}
                 variant="ghost"
                 size="xs"
                 disabled={false}
@@ -203,15 +207,15 @@ export function FileTree(props: FileTreeProps) {
             >
               {node.name}
             </Button>
-            <Text size="xs" muted truncate>{fileStatText(file)}</Text>
+            <Text size="xs" muted truncate>{fileStatText(file, t)}</Text>
           </Box>
         )
       })}
       {capped ? (
         <Box direction="row" align="center" gap="xs" shrink={false}>
-          <Text size="xs" muted>{rowsShownLine(props.rowCap, allRows.length)}</Text>
+          <Text size="xs" muted>{rowsShownLine(props.locale, props.rowCap, allRows.length)}</Text>
           <Button variant="outline" size="xs" disabled={false} onPress={props.onRaiseCap}>
-            {UI_TEXT.showMoreFiles}
+            {t.ui.showMoreFiles}
           </Button>
         </Box>
       ) : null}

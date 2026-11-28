@@ -1,11 +1,13 @@
 // CMP-001 RepoBar：上区工具栏——仓库下拉 > 分支下拉 > 刷新按钮，右起搜索框与 Aa/.* 开关、列宽预设。
 import { Button, IconButton, Input, Row, Select, Separator } from 'orca'
 import type { RepoInfo } from '../protocol'
-import { UI_TEXT } from '../i18n-zh.mjs'
+import { repoOptionLabel, stringsFor } from '../i18n.mjs'
 import type { WidthPreset } from './GraphTable'
 
 /** RepoBar 入参。 */
 export interface RepoBarProps {
+  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  locale: string
   /** 仓库清单（repos.scan 结果）。 */
   repos: RepoInfo[]
   /** 当前选中仓库 key。 */
@@ -42,27 +44,28 @@ export interface RepoBarProps {
  * 工具栏组件：左起仓库/分支/刷新，右起搜索与模式开关。
  */
 export function RepoBar(props: RepoBarProps) {
+  const t = stringsFor(props.locale)
   const repoOptions = props.repos.map((repo) => ({
     value: repo.key,
-    label: repo.relPath === '' ? `${repo.name}${UI_TEXT.rootRepoSuffix}` : `${repo.name}（${repo.relPath}）`
+    label: repoOptionLabel(props.locale, repo.name, repo.relPath)
   }))
   const branchOptions = [
-    { value: 'all', label: UI_TEXT.branchAll },
-    { value: 'current', label: UI_TEXT.branchCurrent },
+    { value: 'all', label: t.ui.branchAll },
+    { value: 'current', label: t.ui.branchCurrent },
     ...props.branches.map((branch) => ({
       value: branch.name,
       label: branch.isHead ? `${branch.name} · HEAD` : branch.name
     }))
   ]
   const widthOptions = [
-    { value: 'compact', label: UI_TEXT.widthCompact },
-    { value: 'normal', label: UI_TEXT.widthNormal },
-    { value: 'wide', label: UI_TEXT.widthWide }
+    { value: 'compact', label: t.ui.widthCompact },
+    { value: 'normal', label: t.ui.widthNormal },
+    { value: 'wide', label: t.ui.widthWide }
   ]
   return (
     <Row gap="sm" align="center" wrap={true}>
       <Select
-        label={UI_TEXT.repoSelectLabel}
+        label={t.ui.repoSelectLabel}
         labelHidden
         value={props.repoKey ?? undefined}
         options={repoOptions}
@@ -70,7 +73,7 @@ export function RepoBar(props: RepoBarProps) {
         onChange={props.onRepoChange}
       />
       <Select
-        label={UI_TEXT.branchSelectLabel}
+        label={t.ui.branchSelectLabel}
         labelHidden
         value={props.branchFilter}
         options={branchOptions}
@@ -79,18 +82,18 @@ export function RepoBar(props: RepoBarProps) {
       />
       <IconButton
         icon="refresh"
-        label={UI_TEXT.refreshLabel}
-        tooltip={UI_TEXT.refreshTooltip}
+        label={t.ui.refreshLabel}
+        tooltip={t.ui.refreshTooltip}
         variant="ghost"
         disabled={props.loading}
         onPress={props.onRefresh}
       />
       <Separator orientation="vertical" />
       <Input
-        label={UI_TEXT.searchLabel}
+        label={t.ui.searchLabel}
         labelHidden
         type="search"
-        placeholder={UI_TEXT.searchPlaceholder}
+        placeholder={t.ui.searchPlaceholder}
         value={props.search}
         invalid={props.searchInvalid}
         disabled={false}
@@ -102,7 +105,7 @@ export function RepoBar(props: RepoBarProps) {
         disabled={false}
         onPress={props.onCaseToggle}
       >
-        {UI_TEXT.caseToggle}
+        {t.ui.caseToggle}
       </Button>
       <Button
         variant={props.regexOn ? 'solid' : 'outline'}
@@ -110,10 +113,10 @@ export function RepoBar(props: RepoBarProps) {
         disabled={false}
         onPress={props.onRegexToggle}
       >
-        {UI_TEXT.regexToggle}
+        {t.ui.regexToggle}
       </Button>
       <Select
-        label={UI_TEXT.widthPresetLabel}
+        label={t.ui.widthPresetLabel}
         labelHidden
         value={props.widthPreset}
         options={widthOptions}

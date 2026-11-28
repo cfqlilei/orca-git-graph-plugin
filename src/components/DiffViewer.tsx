@@ -4,7 +4,7 @@ import { Box, Button, Callout, EmptyState, Row, Spinner, Text } from 'orca'
 import type { DiffHunk } from '../protocol'
 import { alignHunkLines, flattenHunkLines, parseHunkHeader } from '../logic/diff-parse.mjs'
 import type { AlignedRow, FlatRow } from '../logic/diff-parse.mjs'
-import { rowsShownLine, UI_TEXT } from '../i18n-zh.mjs'
+import { rowsShownLine, stringsFor } from '../i18n.mjs'
 
 /** diff 展示模式。 */
 export type DiffMode = 'side-by-side' | 'inline'
@@ -24,6 +24,8 @@ const LINE_NO_PX = 38
 
 /** DiffViewer 入参。 */
 export interface DiffViewerProps {
+  /** 宿主 UI 语言（面板解析后下发，组件不读 env）。 */
+  locale: string
   state: DiffViewState
   mode: DiffMode
   /** 模式切换（面板持久化为用户偏好）。 */
@@ -87,22 +89,23 @@ function InlineRow(props: { row: FlatRow }) {
  */
 export function DiffViewer(props: DiffViewerProps) {
   const { state } = props
+  const t = stringsFor(props.locale)
   if (state.status === 'idle') {
     return (
       <Text muted size="xs">
-        {UI_TEXT.selectFileHint}
+        {t.ui.selectFileHint}
       </Text>
     )
   }
   if (state.status === 'loading') {
-    return <Spinner label={UI_TEXT.loading} />
+    return <Spinner label={t.ui.loading} />
   }
   if (state.status === 'error') {
     return (
-      <Callout tone="danger" title={UI_TEXT.diffLoadFailed}>
+      <Callout tone="danger" title={t.ui.diffLoadFailed}>
         <Text size="xs">{state.error}</Text>
         <Button variant="outline" size="xs" disabled={false} onPress={props.onRetry}>
-          {UI_TEXT.retry}
+          {t.ui.retry}
         </Button>
       </Callout>
     )
@@ -115,7 +118,7 @@ export function DiffViewer(props: DiffViewerProps) {
         disabled={false}
         onPress={() => props.onModeChange('side-by-side')}
       >
-        {UI_TEXT.diffModeSideBySide}
+        {t.ui.diffModeSideBySide}
       </Button>
       <Button
         variant={props.mode === 'inline' ? 'solid' : 'outline'}
@@ -123,7 +126,7 @@ export function DiffViewer(props: DiffViewerProps) {
         disabled={false}
         onPress={() => props.onModeChange('inline')}
       >
-        {UI_TEXT.diffModeInline}
+        {t.ui.diffModeInline}
       </Button>
     </Row>
   )
@@ -131,7 +134,7 @@ export function DiffViewer(props: DiffViewerProps) {
     return (
       <Box direction="column" gap="sm">
         {modeRow}
-        <EmptyState icon="file-text" title={UI_TEXT.noDiffTitle} description={UI_TEXT.noDiffDesc} />
+        <EmptyState icon="file-text" title={t.ui.noDiffTitle} description={t.ui.noDiffDesc} />
       </Box>
     )
   }
@@ -156,8 +159,8 @@ export function DiffViewer(props: DiffViewerProps) {
     <Box direction="column" gap="xs">
       {modeRow}
       {state.truncated ? (
-        <Callout tone="warning" title={UI_TEXT.truncatedTitle}>
-          <Text size="xs">{UI_TEXT.truncatedDesc}</Text>
+        <Callout tone="warning" title={t.ui.truncatedTitle}>
+          <Text size="xs">{t.ui.truncatedDesc}</Text>
         </Callout>
       ) : null}
       <Box direction="column" gap="none" height={320} scroll="y" shrink={false}>
@@ -176,16 +179,16 @@ export function DiffViewer(props: DiffViewerProps) {
       </Box>
       {total > props.rowCap ? (
         <Row gap="xs" align="center">
-          <Text size="xs" muted>{rowsShownLine(props.rowCap, total)}</Text>
+          <Text size="xs" muted>{rowsShownLine(props.locale, props.rowCap, total)}</Text>
           <Button variant="outline" size="xs" disabled={false} onPress={props.onRaiseRows}>
-            {UI_TEXT.showMoreRows}
+            {t.ui.showMoreRows}
           </Button>
         </Row>
       ) : null}
       {state.hasMore ? (
         <Row gap="xs" align="center">
           <Button variant="outline" size="xs" disabled={false} onPress={props.onLoadMoreHunks}>
-            {UI_TEXT.loadMoreHunks}
+            {t.ui.loadMoreHunks}
           </Button>
         </Row>
       ) : null}
