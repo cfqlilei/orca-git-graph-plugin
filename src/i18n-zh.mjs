@@ -28,7 +28,7 @@ export const UI_TEXT = {
   loadOlder: '更早的提交',
   loadNewer: '更新的提交',
   pageWindow: '当前显示第 x~y 条',
-  noContext: '当前 Orca 版本未提供工作区上下文（需 1.4.259+）',
+  noContext: '当前无聚焦工作区，请先在 Orca 中打开工作区后重试。',
   wipRowMessage: '工作区变更',
   wipBadge: 'WIP',
   headBadge: 'HEAD',

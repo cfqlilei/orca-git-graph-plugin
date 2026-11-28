@@ -3,9 +3,11 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { writeFile, rm } from 'node:fs/promises'
+import { readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { createRepoWatcher } from '../worker/watcher.mjs'
+import { commonDirFor } from '../worker/main.mjs'
+import { gitDirFor } from '../worker/repo-scan.mjs'
 import { tmpRoot, cleanup, git, initRepo, GIT_ENV } from './helpers.mjs'
 
 after(async () => {
@@ -121,6 +123,52 @@ test('边界：index 变化（git add 未提交）也触发推送', async () => 
   await waitFor(() => events.length >= 1)
   assert.equal(events[0], 'repo-6')
   watcher.dispose()
+})
+
+test('边界：内容未变的伪事件不推送（index 仅 mtime 变化 / HEAD 重写同内容）', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'r7'))
+  let count = 0
+  const watcher = createRepoWatcher({ onChanged: () => { count += 1 }, debounceMs: 100 })
+  watcher.watch('repo-7', join(repo, '.git'))
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  // 伪事件一：index 字节不变仅刷新 mtime（等价宿主 git status 刷 stat 缓存）
+  const indexPath = join(repo, '.git', 'index')
+  const indexBytes = await readFile(indexPath)
+  const stale = new Date(Date.now() - 60_000)
+  await utimes(indexPath, stale, stale)
+  await writeFile(indexPath, indexBytes)
+  // 伪事件二：HEAD 重写同内容
+  const headPath = join(repo, '.git', 'HEAD')
+  const headBytes = await readFile(headPath)
+  await writeFile(headPath, headBytes)
+  await new Promise((resolve) => setTimeout(resolve, 600))
+  assert.equal(count, 0, '内容未变的伪事件不应推送')
+  // 真实变更（提交）仍推送
+  await touch(repo)
+  await waitFor(() => count >= 1)
+  assert.equal(count, 1)
+  watcher.dispose()
+})
+
+test('边界：链接工作树提交（分支 ref 在主仓 common dir）也触发推送', async () => {
+  const root = await tmpRoot()
+  const mainRepo = await initRepo(join(root, 'r8'))
+  // 建链接工作树：其分支 ref 位于主仓 .git/refs，HEAD/index 位于工作树 gitdir（D-011）
+  const wtPath = join(root, 'r8-wt')
+  await git(mainRepo, 'worktree', 'add', '-b', 'wt-branch', wtPath)
+  const events = []
+  const watcher = createRepoWatcher({ onChanged: (repoKey) => events.push(repoKey), debounceMs: 80 })
+  const wtGitDir = await gitDirFor(wtPath)
+  assert(wtGitDir !== null, '工作树 gitdir 应可解析')
+  const commonDir = await commonDirFor(wtGitDir)
+  assert.notEqual(commonDir, wtGitDir, '链接工作树 commonDir 应不同于工作树 gitdir')
+  watcher.watch('repo-wt', wtGitDir, commonDir)
+  await touch(wtPath)
+  await waitFor(() => events.length >= 1)
+  assert.equal(events[0], 'repo-wt')
+  watcher.dispose()
+  await git(mainRepo, 'worktree', 'remove', '--force', wtPath)
 })
 
 void once

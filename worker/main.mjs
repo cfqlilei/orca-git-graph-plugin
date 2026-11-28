@@ -7,6 +7,26 @@ import { loadGraph, listBranches } from './graph-page.mjs'
 import { listCommitFiles, loadWipStatus } from './change-list.mjs'
 import { sliceCommitDiff } from './diff-slice.mjs'
 import { createRepoWatcher } from './watcher.mjs'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+/**
+ * 链接工作树的共享 gitdir（读 commondir 文件，相对路径解析）；
+ * 普通仓库无 commondir，返回 gitDir 本身。分支 ref 位于共享 gitdir（D-011）。
+ * @param {string} gitDir 工作树 gitdir
+ */
+async function commonDirFor(gitDir) {
+  try {
+    const raw = (await readFile(resolve(gitDir, 'commondir'), 'utf8')).trim()
+    if (raw === '') {
+      return gitDir
+    }
+    return resolve(gitDir, raw)
+  } catch {
+    return gitDir
+  }
+}
+export { commonDirFor }
 
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
@@ -52,7 +72,8 @@ export default async function activate(orca) {
         continue
       }
       gitDirs.set(repo.key, gitDir)
-      watcher.watch(repo.key, gitDir)
+      // 链接工作树：refs 监听共享 gitdir；普通仓库 commonDir 即 gitDir（D-011）
+      watcher.watch(repo.key, gitDir, await commonDirFor(gitDir))
     }
     // 仓库已消失：清理遗留监听
     const alive = new Set(repos.map((repo) => repo.key))
