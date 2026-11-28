@@ -30,13 +30,14 @@ import type { FilesState } from './components/LowerRegion'
 import type { DiffMode, DiffViewState } from './components/DiffViewer'
 import { stringsFor } from './i18n.mjs'
 
-/** Branch entry (branches.list result). */
+/** Branch entry (branches.list result; worktree = the checked-out worktree root path, null when none). */
 interface BranchInfo {
   name: string
   sha: string
   isHead: boolean
   ahead: number | null
   behind: number | null
+  worktree: string | null
 }
 
 /** wip.status result (data source of the WIP virtual row). */

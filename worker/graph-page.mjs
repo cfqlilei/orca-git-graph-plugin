@@ -1,6 +1,9 @@
 // graph.load paging with refs aggregation + branches.list (plan §6.3.3 data command surface, TC-006 / TC-013).
 // git log machine-readable format: --pretty=format separates fields with \x1f and ends records with \x1e; -z NUL-separates records and keeps numstat paths raw, unescaped.
+import { readdir, readFile, realpath } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { runGit } from './run-git.mjs'
+import { commonDirFor } from './repo-scan.mjs'
 
 /** Default commits per page. */
 export const PAGE_DEFAULT_LIMIT = 100
@@ -161,11 +164,70 @@ async function headRevision(cwd) {
 }
 
 /**
- * branches.list: branch and tag list (incl. ahead/behind).
- * @param {string} cwd repository working directory
- * @returns {Promise<{branches: Array<{name: string, sha: string, isHead: boolean, ahead: number|null, behind: number|null}>, tags: Array<{name: string, sha: string}>}>}
+ * Branch → worktree-root mapping, fs read-only (REQ-009; the run-git allowlist stays untouched —
+ * the `worktree` subcommand is write-capable at the subcommand level, F-07/E-102).
+ * Reads the main gitdir HEAD plus every <commonDir>/worktrees/<name>/HEAD; a `ref: refs/heads/X`
+ * line maps X to that worktree's root path (linked roots come from the per-worktree gitdir file).
+ * Missing files, detached HEADs and unreadable entries produce no mapping: worktree data is
+ * display-only, so anomalies degrade to null instead of aborting branches.list (§6.3.2).
+ * @param {string|null} gitDir real gitdir of the repository (gitDirFor result); null skips the mapping
+ * @returns {Promise<Map<string, string>>} branch name → worktree root path
  */
-export async function listBranches(cwd) {
+export async function mapWorktrees(gitDir) {
+  const map = new Map()
+  if (!gitDir) {
+    return map
+  }
+  const commonDir = await commonDirFor(gitDir)
+  /** Parse HEAD text into a branch name (null when detached or malformed). */
+  const branchOf = (text) => {
+    const match = /^ref: refs\/heads\/(.+)$/m.exec(text.trim())
+    return match ? match[1].trim() : null
+  }
+  /** Canonicalize a worktree root (git writes real paths into gitdir files; caller paths may be literals). */
+  const realOrNull = (path) => realpath(path).catch(() => null)
+  // Main worktree: HEAD lives at <commonDir>/HEAD; the root is the .git parent (a bare repo has no worktree)
+  const mainHead = await readFile(join(commonDir, 'HEAD'), 'utf8').then(branchOf).catch(() => null)
+  if (mainHead !== null && basename(commonDir) === '.git') {
+    const mainRoot = await realOrNull(dirname(commonDir))
+    if (mainRoot !== null) {
+      map.set(mainHead, mainRoot)
+    }
+  }
+  // Linked worktrees: <commonDir>/worktrees/<name>/HEAD + gitdir pointer file
+  let entries = []
+  try {
+    entries = await readdir(join(commonDir, 'worktrees'), { withFileTypes: true })
+  } catch {
+    return map
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue
+    }
+    const admin = join(commonDir, 'worktrees', entry.name)
+    const head = await readFile(join(admin, 'HEAD'), 'utf8').then(branchOf).catch(() => null)
+    if (head === null) {
+      continue
+    }
+    // The gitdir file holds '<worktree-root>/.git'; the root is its parent directory (real path)
+    const root = await readFile(join(admin, 'gitdir'), 'utf8')
+      .then((text) => realOrNull(dirname(text.trim())))
+      .catch(() => null)
+    if (root !== null) {
+      map.set(head, root)
+    }
+  }
+  return map
+}
+
+/**
+ * branches.list: branch and tag list (incl. ahead/behind and the branch→worktree mapping).
+ * @param {string} cwd repository working directory
+ * @param {string|null} [gitDir] real gitdir (gitDirFor result); null keeps every worktree field null
+ * @returns {Promise<{branches: Array<{name: string, sha: string, isHead: boolean, ahead: number|null, behind: number|null, worktree: string|null}>, tags: Array<{name: string, sha: string}>}>}
+ */
+export async function listBranches(cwd, gitDir = null) {
   const out = await runGit(cwd, 'for-each-ref', [
     '--format=%(refname:short)%09%(objectname)%09%(HEAD)%09%(upstream:short)%09%(refname)',
     'refs/heads',
@@ -173,6 +235,7 @@ export async function listBranches(cwd) {
   ])
   const branches = []
   const tags = []
+  const worktrees = await mapWorktrees(gitDir)
   for (const line of out.split('\n')) {
     if (line.trim() === '') {
       continue
@@ -199,7 +262,7 @@ export async function listBranches(cwd) {
         behind = null
       }
     }
-    branches.push({ name, sha, isHead: headMark === '*', ahead, behind })
+    branches.push({ name, sha, isHead: headMark === '*', ahead, behind, worktree: worktrees.get(name) ?? null })
   }
   return { branches, tags }
 }

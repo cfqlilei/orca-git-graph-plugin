@@ -56,11 +56,11 @@ declare module 'orca' {
     'ping': { input: { workspaceId: string }; output: { ok: boolean; rootPath: string } }
     /** Repository scan: workspace root + git repository discovery in subdirectories of depth 1~3. */
     'repos.scan': { input: { workspaceId: string }; output: { repos: RepoInfo[]; revision: string } }
-    /** Branch and tag list (with ahead/behind). */
+    /** Branch and tag list (with ahead/behind and the branch→worktree mapping). */
     'branches.list': {
       input: { repoKey: string }
       output: {
-        branches: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null }>
+        branches: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null; worktree: string | null }>
         tags: Array<{ name: string; sha: string }>
       }
     }

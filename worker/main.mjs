@@ -2,30 +2,13 @@
 // Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status;
 // watcher: repos.scan sets up watching, .git changes are debounced and pushed via orca.panels.post('graph.changed') (D-003).
 import { resolveWorkspacePath } from './workspace-path.mjs'
-import { scanRepos, gitDirFor } from './repo-scan.mjs'
+import { scanRepos, gitDirFor, commonDirFor } from './repo-scan.mjs'
 import { loadGraph, listBranches } from './graph-page.mjs'
 import { listCommitFiles, loadWipStatus } from './change-list.mjs'
 import { sliceCommitDiff } from './diff-slice.mjs'
 import { createRepoWatcher } from './watcher.mjs'
-import { readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
 
-/**
- * Shared gitdir of a linked worktree (reads the commondir file, resolving relative paths);
- * a plain repository has no commondir and gets gitDir itself. Branch refs live in the shared gitdir (D-011).
- * @param {string} gitDir worktree gitdir
- */
-async function commonDirFor(gitDir) {
-  try {
-    const raw = (await readFile(resolve(gitDir, 'commondir'), 'utf8')).trim()
-    if (raw === '') {
-      return gitDir
-    }
-    return resolve(gitDir, raw)
-  } catch {
-    return gitDir
-  }
-}
+// Shared gitdir→commondir resolver re-exported for the watcher tests (single implementation in repo-scan).
 export { commonDirFor }
 
 /** @type {import('orca/worker').Activate} */
@@ -105,9 +88,10 @@ export default async function activate(orca) {
     return { repos, revision }
   })
 
-  // Branch and tag list (incl. ahead/behind)
+  // Branch and tag list (incl. ahead/behind and the fs-only branch→worktree mapping, REQ-009)
   orca.panels.handle('branches.list', async ({ repoKey }) => {
-    return await listBranches(repoFor(repoKey))
+    const cwd = repoFor(repoKey)
+    return await listBranches(cwd, await gitDirFor(cwd))
   })
 
   // Commit graph paged load (56KB page budget, auto-halved)

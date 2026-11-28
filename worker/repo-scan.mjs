@@ -97,6 +97,16 @@ async function readBranchAndHead(gitDir) {
 }
 
 /**
+ * Resolve the gitdir's commondir with a plain-repo fallback (shared implementation for the
+ * watcher and the branch→worktree mapping; a linked worktree's shared refs live in the commondir).
+ * @param {string} gitDir gitdir path
+ * @returns {Promise<string>} commondir path; the gitdir itself when no commondir file exists
+ */
+export async function commonDirFor(gitDir) {
+  return (await readCommonDir(gitDir)) ?? gitDir
+}
+
+/**
  * Whether a gitdir belongs to a submodule (under some parent repo's .git/modules/).
  * A linked worktree lives under .git/worktrees/ and is not a submodule.
  * @param {string} gitDir resolved real gitdir path

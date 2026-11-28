@@ -3,12 +3,15 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { realpath } from 'node:fs/promises'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { loadGraph, listBranches } from '../worker/graph-page.mjs'
 import { listCommitFiles, loadWipStatus } from '../worker/change-list.mjs'
 import { sliceCommitDiff } from '../worker/diff-slice.mjs'
+import { buildGitArgs } from '../worker/run-git.mjs'
+import { gitDirFor } from '../worker/repo-scan.mjs'
 import { tmpRoot, cleanup, git, initRepo, GIT_ENV } from './helpers.mjs'
 
 const exec = promisify(execFile)
@@ -274,4 +277,68 @@ test('正常：WIP 文件列表与 diff（sha="WIP" 走工作区 diff）', async
   const diff = await sliceCommitDiff(repo, 'WIP', 'a.txt')
   assert.equal(diff.hunks.length, 1)
   assert.ok(diff.hunks[0].lines.some((l) => l.startsWith('+新增行')))
+})
+
+// ---- TC-007 (revamp plan): branch → worktree mapping (REQ-009, fs read-only, whitelist untouched) ----
+
+test('TC-007-1 正常：链接工作树检出分支映射工作树根路径，主工作树分支同样映射', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'main-repo'))
+  // Linked worktree on a new branch: git worktree add <dir> -b <branch>
+  const wtDir = join(root, 'wt-linked')
+  await exec('git', ['worktree', 'add', '-b', 'feature/x', wtDir], { cwd: repo, env: { ...process.env, ...GIT_ENV } })
+  // git normalizes worktree paths it writes (macOS /var → /private/var): compare real paths
+  const realRepo = await realpath(repo)
+  const realWt = await realpath(wtDir)
+  const { branches } = await listBranches(repo, await gitDirFor(repo))
+  const mainRow = branches.find((b) => b.name === 'main')
+  const featRow = branches.find((b) => b.name === 'feature/x')
+  assert.ok(mainRow, '应含 main')
+  assert.ok(featRow, '应含 feature/x')
+  // Main worktree: HEAD branch maps to the repository root
+  assert.equal(mainRow.worktree, realRepo)
+  // Linked worktree: maps to its own root path
+  assert.equal(featRow.worktree, realWt)
+})
+
+test('TC-007-2 边界：无 worktrees 目录的仓——非检出分支 null，检出分支映射主仓根', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'plain'))
+  await git(repo, 'branch', 'unused')
+  const { branches } = await listBranches(repo, await gitDirFor(repo))
+  const mainRow = branches.find((b) => b.name === 'main')
+  const unusedRow = branches.find((b) => b.name === 'unused')
+  assert.equal(mainRow.worktree, await realpath(repo), '主工作树检出分支应映射（realpath 规范形态）')
+  assert.equal(unusedRow.worktree, null, '未被检出的分支应为 null')
+})
+
+test('TC-007-2 边界：gitDir 为 null（.git 消失）时全分支 worktree=null 不报错', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'gone'))
+  const { branches } = await listBranches(repo, null)
+  assert.ok(branches.length > 0)
+  for (const row of branches) {
+    assert.equal(row.worktree, null)
+  }
+})
+
+test('TC-007-3 异常：worktrees 项 HEAD 缺失或 detached 不误配不抛错', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'broken'))
+  const wtDir = join(root, 'wt-broken')
+  await exec('git', ['worktree', 'add', '-b', 'wtfeat', wtDir], { cwd: repo, env: { ...process.env, ...GIT_ENV } })
+  // Break the linked worktree's HEAD file: mapping is skipped, no throw
+  const commonDir = await gitDirFor(repo)
+  const wtHead = join(commonDir, 'worktrees', 'wt-broken', 'HEAD')
+  await writeFile(wtHead, 'ref: refs/heads/gone-branch\n')
+  const broken = await listBranches(repo, commonDir)
+  assert.equal(broken.branches.find((b) => b.name === 'wtfeat')?.worktree ?? null, null, 'HEAD 指向不存在分支时无映射')
+  // Detached main HEAD: no main-worktree mapping either
+  await writeFile(join(commonDir, 'HEAD'), '0123456789012345678901234567890123456789\n')
+  const detached = await listBranches(repo, commonDir)
+  assert.equal(detached.branches.find((b) => b.name === 'main')?.worktree ?? null, null, 'detached HEAD 不映射任何分支')
+})
+
+test('TC-007 绿灯附带：run-git 白名单不含 worktree（零写红线不变）', async () => {
+  await assert.rejects(async () => buildGitArgs('worktree', ['list']), /not allowlisted/)
 })

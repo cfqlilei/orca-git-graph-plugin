@@ -1,6 +1,6 @@
 // Panel e2e shared support: plugin.request → real worker module routing (with call recording).
 // Referenced only by *.test.tsx (transpiled by orca plugin test); holds no cases itself and does not depend on 'orca/testing'.
-import { scanRepos } from '../worker/repo-scan.mjs'
+import { scanRepos, gitDirFor } from '../worker/repo-scan.mjs'
 import { listBranches, loadGraph } from '../worker/graph-page.mjs'
 import { listCommitFiles, loadWipStatus } from '../worker/change-list.mjs'
 import { sliceCommitDiff } from '../worker/diff-slice.mjs'
@@ -23,7 +23,7 @@ export function createWorkerRouter(workspaceRoot) {
         return { repos, revision: repos.map((repo) => repo.head ?? '-').join(',') }
       }
       case 'branches.list':
-        return await listBranches(workspaceRoot)
+        return await listBranches(workspaceRoot, await gitDirFor(workspaceRoot))
       case 'graph.load':
         return await loadGraph(workspaceRoot, {
           refs: typeof args.refs === 'string' ? args.refs : undefined,
