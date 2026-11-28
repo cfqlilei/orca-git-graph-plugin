@@ -1,0 +1,57 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "git-graph-panel",
+  "name": "Git 分支图",
+  "version": "0.1.0",
+  "description": "类 GitLens 的提交分支图面板：多仓发现、分支拓扑、变更区与内嵌 diff，全链路只读。",
+  "engines": {
+    "orca": ">=1.4.247"
+  },
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "graph",
+        "title": "Git 分支图",
+        "icon": "branch",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "diffMode",
+        "title": "diff 默认模式",
+        "description": "变更区内嵌 diff 的默认展示模式。",
+        "type": "string",
+        "enum": ["inline", "side-by-side"],
+        "enumLabels": ["行内（inline）", "并排（side-by-side）"],
+        "default": "side-by-side"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

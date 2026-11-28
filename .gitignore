@@ -1,0 +1,5 @@
+# orca plugin dev 生成的本地类型目录
+.orca/
+# 本地临时产物
+.tmp/
+node_modules/
