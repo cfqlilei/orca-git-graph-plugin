@@ -49,7 +49,9 @@ function walk(dir) {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) {
       if (!SKIP_DIRS.has(entry)) out.push(...walk(full))
-    } else {
+    } else if (entry !== '.git') {
+      // A linked-worktree checkout carries .git as a gitfile pointing at the host-local main
+      // gitdir: same repo metadata as the skipped .git directory, never working-tree content.
       out.push(full)
     }
   }
