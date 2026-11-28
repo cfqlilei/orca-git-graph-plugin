@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "description": "类 GitLens 的提交分支图面板：多仓发现、分支拓扑、变更区与内嵌 diff，全链路只读。",
   "engines": {
-    "orca": ">=1.4.247"
+    "orca": ">=1.4.248"
   },
   "pluginApi": 1,
   "main": "worker/main.mjs",
