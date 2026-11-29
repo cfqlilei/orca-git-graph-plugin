@@ -36,6 +36,16 @@ export const ELBOW_TOP_PX = 10
 /** Elbow lower vertical band (10 + 2 + 12 = 24 row px). */
 export const ELBOW_BOTTOM_PX = 12
 
+// ---- Node-row geometry (acceptance fixes REQ-003, DP-20261129-07): the node is three stacked
+// solid Box segments — upper arm 2×8 + dot 8×8 + lower arm 2×8 = 24px with zero gap, so the
+// verticals tile straight through the dot (the old Text glyphs left font-metric gaps). ----
+
+/** Node dot diameter (px): solid (plain commits) or ring (merge/fork/WIP) middle segment. */
+export const NODE_DOT_PX = 8
+
+/** Node upper/lower vertical arm height (px); a missing arm renders its segment transparent. */
+export const NODE_ARM_PX = 8
+
 /** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
   [ARM_UP | ARM_DOWN]: '│',
@@ -235,10 +245,15 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       }
     }
     // Node class (REQ-006): merges (≥2 parents) and fork points (≥2 in-page children) render the
-    // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first)
+    // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first).
+    // Geometry (REQ-003, DP-07): the node slot carries up/down arm bits (a missing arm renders its
+    // Box segment transparent), and its colorIndex derives from the lane slot like every line
+    // slot — one color source per lane (REQ-004), not the item entry snapshot.
     const isJunction = commits[r].parents.length >= 2 || items[r].upEdges.length >= 2
     const nodeChar = isWip ? '○' : isJunction ? '◎' : '●'
-    rowSlots[nodeLane] = { char: nodeChar, colorIndex: items[r].colorIndex }
+    const nodeArms =
+      (r > 0 && occBelow[r - 1].has(nodeLane) ? ARM_UP : 0) | (occAbove[r].has(nodeLane) ? ARM_DOWN : 0)
+    rowSlots[nodeLane] = { char: nodeChar, colorIndex: nodeLane % paletteSize, mask: nodeArms }
     lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
     // Elbow line: inserted only when a lane-shifting edge exists in this region
     if (hasShift(edges, r)) {

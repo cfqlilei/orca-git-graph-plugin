@@ -50,12 +50,19 @@ export declare const VERT_W_PX: number
 export declare const HORZ_H_PX: number
 export declare const ELBOW_TOP_PX: number
 export declare const ELBOW_BOTTOM_PX: number
+/** Node-row geometry (acceptance fixes REQ-003): upper arm 2×8 + dot 8×8 + lower arm 2×8 = 24. */
+export declare const NODE_DOT_PX: number
+export declare const NODE_ARM_PX: number
 
 /** Single-slot glyph (null = empty slot). */
 export interface GlyphSlot {
   char: string
   colorIndex: number
-  /** Arm bitmask driving the solid Box-segment renderer; node slots carry none. */
+  /**
+   * Arm bitmask driving the solid Box-segment renderer. Line slots carry their full arm
+   * combination; node slots carry up/down bits only (0 when both arms are missing — the renderer
+   * keeps the geometry with transparent placeholder segments).
+   */
   mask?: number
 }
 
