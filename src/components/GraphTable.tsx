@@ -150,7 +150,7 @@ export function commitToVM(commit: CommitRow): TableRowVM {
 let lastFitPress: LastPress | null = null
 
 /**
- * Seven-column commit table: header (with fit handles) + glyph line sequence + row separators + load-more.
+ * Seven-column commit table: header (column-name fit buttons) + glyph line sequence + load-more.
  */
 export function GraphTable(props: GraphTableProps) {
   const t = stringsFor(props.locale)

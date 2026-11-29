@@ -55,7 +55,7 @@ export declare const ELBOW_BOTTOM_PX: number
 export interface GlyphSlot {
   char: string
   colorIndex: number
-  /** Arm bitmask driving the solid Box-segment renderer (REQ-010); node slots carry none. */
+  /** Arm bitmask driving the solid Box-segment renderer; node slots carry none. */
   mask?: number
 }
 
