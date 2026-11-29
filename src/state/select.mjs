@@ -1,7 +1,7 @@
-// Panel selectors (REQ-005 / REQ-007 / REQ-009, plan §6.2.3 表格 / 搜索): the decisions the
-// components panel made inside JSX (effective column widths, refs-badge budget inputs, message
-// truncation, search parameter mapping, WIP row visibility) as pure functions, so the html view
-// stays a thin shell around the renderer.
+// Panel selectors (REQ-005 / REQ-007 / REQ-009, plan §6.2.3 table and search sections): the
+// decisions the components panel made inside JSX (effective column widths, refs-badge budget
+// inputs, message truncation, search parameter mapping, WIP row visibility) as pure functions, so
+// the html view stays a thin shell around the renderer.
 import {
   BASE_WIDTHS,
   badgeCharBudget,
