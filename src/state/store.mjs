@@ -1,7 +1,7 @@
 // Panel state reducer (REQ-008 / REQ-010 / REQ-011, plan §6.2.3 CMP-008): the html panel has no
 // runtime test kit (F-008), so every transition the components panel performed with atoms lives
 // here as a pure function over one state object. The view layer only dispatches actions.
-// Persistence: the five layout keys keep the exact names the components panel used, so a user's
+// Persistence: the six layout keys keep the exact names the components panel used, so a user's
 // remembered layout survives the carrier switch (plan §6.2.3 persist section).
 
 /** Persisted layout keys (storage-scope atoms in the components panel). */
@@ -9,6 +9,7 @@ export const PERSIST_KEYS = [
   'layout.widthPreset',
   'layout.colWidths',
   'layout.upperCollapsed',
+  'layout.lowerCollapsed',
   'layout.fileView',
   'layout.laneTier'
 ]
@@ -67,8 +68,6 @@ export function initialPanelState(persisted = {}) {
     diff: idleDiff(),
     diffMode: 'side-by-side',
     collapsedDirs: new Set(),
-    fileRowCap: 100,
-    diffRowCap: 200,
     prefWarning: null,
     widthPreset: persisted.widthPreset ?? 'normal',
     colWidths: persisted.colWidths ?? {},
@@ -204,7 +203,6 @@ export function reduce(state, action) {
       return {
         ...state,
         selectedFile: action.path,
-        diffRowCap: 200,
         diff: { status: 'loading', hunks: [], hasMore: false, cursor: null, truncated: false, error: null }
       }
     case 'diffLoaded':
@@ -230,10 +228,6 @@ export function reduce(state, action) {
       }
       return { ...state, collapsedDirs: next }
     }
-    case 'raiseFiles':
-      return { ...state, fileRowCap: state.fileRowCap + 100 }
-    case 'raiseDiff':
-      return { ...state, diffRowCap: state.diffRowCap + 200 }
     case 'setDiffMode':
       return { ...state, diffMode: action.mode }
     case 'prefWarning':
@@ -269,7 +263,7 @@ export function reduce(state, action) {
  * Restore the persisted layout fields from storage values: unknown or malformed entries fall back
  * to their defaults so a stale key never breaks the panel.
  * @param {Record<string, unknown>} values storage reads by PERSIST_KEYS
- * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, fileView: string, laneTier: number}}
+ * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number}}
  */
 export function restorePanelState(values) {
   const preset = values['layout.widthPreset']
@@ -286,6 +280,7 @@ export function restorePanelState(values) {
           )
         : {},
     upperCollapsed: upperCollapsed === true,
+    lowerCollapsed: values['layout.lowerCollapsed'] === true,
     fileView: typeof fileView === 'string' && FILE_VIEWS.has(fileView) ? fileView : 'tree',
     laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : 0
   }

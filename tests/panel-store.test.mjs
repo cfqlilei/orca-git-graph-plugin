@@ -139,6 +139,7 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
     'layout.widthPreset',
     'layout.colWidths',
     'layout.upperCollapsed',
+    'layout.lowerCollapsed',
     'layout.fileView',
     'layout.laneTier'
   ])
@@ -146,12 +147,14 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
     'layout.widthPreset': 'wide',
     'layout.colWidths': { refs: 200 },
     'layout.upperCollapsed': true,
+    'layout.lowerCollapsed': true,
     'layout.fileView': 'list',
     'layout.laneTier': 1
   })
   assert.equal(restored.widthPreset, 'wide')
   assert.deepEqual(restored.colWidths, { refs: 200 })
   assert.equal(restored.upperCollapsed, true)
+  assert.equal(restored.lowerCollapsed, true)
   assert.equal(restored.fileView, 'list')
   assert.equal(restored.laneTier, 1)
   // Missing and malformed values fall back to the defaults
@@ -159,6 +162,7 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
   assert.equal(defaults.widthPreset, 'normal')
   assert.deepEqual(defaults.colWidths, {})
   assert.equal(defaults.upperCollapsed, false)
+  assert.equal(defaults.lowerCollapsed, false)
   assert.equal(defaults.fileView, 'tree')
   assert.equal(defaults.laneTier, 0)
   const malformed = restorePanelState({ 'layout.widthPreset': 'huge', 'layout.fileView': 'grid', 'layout.laneTier': 'x' })

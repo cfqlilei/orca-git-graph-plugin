@@ -33,6 +33,7 @@ export interface PersistedLayout {
   widthPreset: string
   colWidths: Record<string, number>
   upperCollapsed: boolean
+  lowerCollapsed: boolean
   fileView: string
   laneTier: number
 }
@@ -83,8 +84,6 @@ export interface PanelState {
   diff: DiffViewState
   diffMode: 'side-by-side' | 'inline'
   collapsedDirs: Set<string>
-  fileRowCap: number
-  diffRowCap: number
   prefWarning: string | null
   widthPreset: string
   colWidths: Record<string, number>
