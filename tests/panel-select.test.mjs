@@ -1,0 +1,104 @@
+// TC-009/TC-003 selectors (REQ-005 / REQ-007 / REQ-009): the table and search decisions the
+// components panel made inside JSX, extracted as pure functions so the html view stays a thin shell.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  colWidthOf,
+  filterRowsBySearch,
+  graphColumnWidth,
+  layoutInputOf,
+  messageTextOf,
+  refsAuxPx,
+  searchParamOf,
+  wipVisibleOf
+} from '../src/state/select.mjs'
+import { compileSearch } from '../src/logic/search-matcher.mjs'
+
+/** Row fixture (TableRowVM-shaped). */
+function row(sha, overrides = {}) {
+  return {
+    kind: 'commit',
+    sha,
+    datetime: '',
+    refs: [],
+    message: `msg ${sha}`,
+    author: 'Alice',
+    files: 0,
+    add: 0,
+    mod: 0,
+    del: 0,
+    isHead: false,
+    ahead: null,
+    behind: null,
+    worktree: null,
+    ...overrides
+  }
+}
+
+test('TC-003-1 正常：colWidthOf 覆盖优先，否则基准宽 × 预设缩放并夹到列地板', () => {
+  assert.equal(colWidthOf({}, 'refs', 1), 150)
+  assert.equal(colWidthOf({ refs: 210 }, 'refs', 1), 210, 'autofit 覆盖优先')
+  assert.equal(colWidthOf({}, 'refs', 0.85), 128, '150 × 0.85 = 128')
+  assert.equal(colWidthOf({}, 'datetime', 0.5), 88, '夹到 datetime 地板 88')
+})
+
+test('TC-003-2 边界：graphColumnWidth 为泳道数 × 槽宽 + 两侧留白', () => {
+  assert.equal(graphColumnWidth(0, 11), 8)
+  assert.equal(graphColumnWidth(5, 11), 63)
+  assert.equal(graphColumnWidth(5, 16), 88)
+})
+
+test('TC-003-3 异常：refsAuxPx 无辅助元素时为 0，三类元素各计预留与间隔', () => {
+  assert.equal(refsAuxPx(row('a')), 0)
+  assert.equal(refsAuxPx(row('a', { ahead: 1, behind: 0 })), 48 + 4)
+  assert.equal(refsAuxPx(row('a', { worktree: '/w' })), 24 + 4)
+  assert.equal(refsAuxPx(row('a', { ahead: 1, worktree: '/w' })), 48 + 24 + 8)
+})
+
+test('TC-007-1 正常：searchParamOf 只对 message/author 产出 worker 参数，sha 与空查询不发参数', () => {
+  const compiled = compileSearch('fix', {})
+  assert.deepEqual(searchParamOf(compiled, false), { text: 'fix', caseSensitive: false, fields: ['message'] })
+  assert.equal(searchParamOf(compileSearch('sha:abc', {}), false), undefined, 'sha 无 git 过滤对应，本地过滤')
+  assert.equal(searchParamOf(compileSearch('', {}), false), undefined, '空查询不带参数')
+  assert.equal(searchParamOf({ ok: false, error: 'bad' }, false), undefined, '非法正则不带参数')
+  assert.deepEqual(searchParamOf(compileSearch('author:bob', {}), true), { text: 'bob', caseSensitive: true, fields: ['author'] })
+})
+
+test('TC-007-2 边界：filterRowsBySearch 按字段本地过滤（sha 过滤只在面板侧发生）', () => {
+  const rows = [row('abc1234'), row('def5678', { message: 'other' })]
+  const all = filterRowsBySearch(rows, compileSearch('', {}))
+  assert.equal(all.length, 2)
+  const shaOnly = filterRowsBySearch(rows, compileSearch('sha:abc', {}))
+  assert.deepEqual(shaOnly.map((item) => item.sha), ['abc1234'])
+  const messageHit = filterRowsBySearch(rows, compileSearch('msg', {}))
+  assert.deepEqual(messageHit.map((item) => item.sha), ['abc1234'], '只有首行消息命中')
+})
+
+test('TC-007-3 异常：非法正则不过滤（保持全量，红框由状态机另行标记）', () => {
+  const rows = [row('a')]
+  assert.deepEqual(filterRowsBySearch(rows, { ok: false, error: 'bad' }), rows)
+})
+
+test('TC-009 附带：layoutInputOf 在 WIP 可见时置顶虚拟提交，wipVisibleOf 要求 HEAD 与变更同时存在', () => {
+  const commits = [{ sha: 'h1', parents: ['p'], refs: ['main'] }]
+  assert.deepEqual(layoutInputOf(commits, { wipVisible: true, headSha: 'h1' }), [
+    { sha: 'WIP', parents: ['h1'], refs: [] },
+    commits[0]
+  ])
+  assert.deepEqual(layoutInputOf(commits, { wipVisible: false, headSha: 'h1' }), commits)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, 'h1'), true)
+  assert.equal(wipVisibleOf({ files: [], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, 'h1'), false)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, null), false)
+  assert.equal(wipVisibleOf(null, 'h1'), false)
+})
+
+test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，grow 模式按字符上限省略', () => {
+  const long = '中'.repeat(40)
+  // Fit width 200px → 25 units; 40 CJK chars = 80 units → 12 chars (24 units) + ellipsis (1 unit)
+  const fitted = messageTextOf(long, { fitWidth: 200 })
+  assert.equal(fitted.endsWith('…'), true)
+  assert.equal(Array.from(fitted).length, 13, '25 单位预算：24 单位内容 + 省略号')
+  assert.equal(messageTextOf('short', { fitWidth: 200 }), 'short')
+  const grow = messageTextOf('x'.repeat(100), { fitWidth: null })
+  assert.equal(Array.from(grow).length, 64, 'grow 模式上限 64 字符')
+})

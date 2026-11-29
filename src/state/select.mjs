@@ -1,0 +1,128 @@
+// Panel selectors (REQ-005 / REQ-007 / REQ-009, plan §6.2.3 表格 / 搜索): the decisions the
+// components panel made inside JSX (effective column widths, refs-badge budget inputs, message
+// truncation, search parameter mapping, WIP row visibility) as pure functions, so the html view
+// stays a thin shell around the renderer.
+import {
+  BASE_WIDTHS,
+  badgeCharBudget,
+  MESSAGE_CHAR_MAX,
+  MIN_WIDTHS,
+  REFS_AUX_PX,
+  scalePx
+} from '../logic/table-metrics.mjs'
+import { clipTextByUnits, ellipsizeLabel } from '../logic/refs-cell.mjs'
+import { workerSearchFields } from '../logic/search-matcher.mjs'
+
+/**
+ * Effective width of one fixed column: an autofit override wins, otherwise the preset scaling
+ * clamps at the column's own shrink floor.
+ * @param {Record<string, number>} colWidths autofit overrides (colId → px)
+ * @param {string} colId column id
+ * @param {number} widthScale preset scale factor
+ * @returns {number} width (px)
+ */
+export function colWidthOf(colWidths, colId, widthScale) {
+  return colWidths[colId] ?? scalePx(BASE_WIDTHS[colId], widthScale, MIN_WIDTHS[colId])
+}
+
+/**
+ * Graph column width: lane count × slot width plus 8px breathing room (the components panel's
+ * `laneCount * geo.slotPx + 8`).
+ * @param {number} laneCount lanes on the page
+ * @param {number} slotPx lane tier slot width
+ * @returns {number}
+ */
+export function graphColumnWidth(laneCount, slotPx) {
+  return laneCount * slotPx + 8
+}
+
+/**
+ * Width the refs cell's auxiliary elements reserve after the primary badge: '+N' button, worktree
+ * icon and ahead/behind text each add their own px plus one gap token.
+ * @param {{ahead: number | null, behind: number | null, worktree: string | null, extra?: number}} row table row
+ * @returns {number} reserved width (px)
+ */
+export function refsAuxPx(row) {
+  const extra = row.extra ?? 0
+  const hasCounts = row.ahead !== null || row.behind !== null
+  const count = (extra > 0 ? 1 : 0) + (row.worktree !== null ? 1 : 0) + (hasCounts ? 1 : 0)
+  return (
+    (extra > 0 ? REFS_AUX_PX.more : 0) +
+    (row.worktree !== null ? REFS_AUX_PX.worktree : 0) +
+    (hasCounts ? REFS_AUX_PX.aheadBehind : 0) +
+    count * REFS_AUX_PX.gap
+  )
+}
+
+/**
+ * Worker search parameter for graph.load: only an ok, non-empty search with a git-mappable field
+ * sends one (sha has no git filter counterpart and stays panel-local).
+ * @param {{ok: boolean, text?: string, field?: string}} compiled compileSearch result
+ * @param {boolean} caseSensitive case-sensitivity toggle
+ * @returns {{text: string, caseSensitive: boolean, fields: Array<'message' | 'author'>} | undefined}
+ */
+export function searchParamOf(compiled, caseSensitive) {
+  if (!compiled.ok || compiled.text === '') {
+    return undefined
+  }
+  const fields = workerSearchFields(compiled.field)
+  if (fields === null) {
+    return undefined
+  }
+  return { text: compiled.text, caseSensitive, fields }
+}
+
+/**
+ * Panel-local row filter (the worker prefilters message/author by git; sha and re-filtering of the
+ * loaded page happen here). An invalid compile keeps the whole page.
+ * @param {Array<object>} rows table row view models
+ * @param {{ok: boolean, text?: string, field?: string, test?: (value: string) => boolean}} compiled compileSearch result
+ * @returns {Array<object>} filtered rows
+ */
+export function filterRowsBySearch(rows, compiled) {
+  if (!compiled.ok || compiled.text === '') {
+    return rows
+  }
+  return rows.filter((row) => {
+    const value = compiled.field === 'message' ? row.message : compiled.field === 'author' ? row.author : row.sha
+    return compiled.test(value)
+  })
+}
+
+/**
+ * Layout input of the graph: the WIP virtual commit sits on top of HEAD when visible.
+ * @param {Array<{sha: string, parents: string[], refs: string[]}>} commits page rows
+ * @param {{wipVisible: boolean, headSha: string | null}} ctx
+ * @returns {Array<{sha: string, parents: string[], refs: string[]}>}
+ */
+export function layoutInputOf(commits, ctx) {
+  if (!ctx.wipVisible) {
+    return commits
+  }
+  return [{ sha: 'WIP', parents: [ctx.headSha ?? ''], refs: [] }, ...commits]
+}
+
+/**
+ * Whether the WIP virtual row shows: a HEAD exists and the working tree has changes.
+ * @param {{files: unknown[]} | null} wip wip.status answer
+ * @param {string | null} headSha HEAD sha of the selected repository
+ * @returns {boolean}
+ */
+export function wipVisibleOf(wip, headSha) {
+  return wip !== null && headSha !== null && wip.files.length > 0
+}
+
+/**
+ * Message cell text: a fit override truncates by width units (the same scale as autofit), the
+ * grow mode caps at the conservative character limit; either way the full value stays in the
+ * tooltip.
+ * @param {string} message full commit subject
+ * @param {{fitWidth: number | null}} opts fit override width (null while the column grows)
+ * @returns {string}
+ */
+export function messageTextOf(message, opts) {
+  if (opts.fitWidth !== null) {
+    return clipTextByUnits(message, badgeCharBudget(opts.fitWidth))
+  }
+  return ellipsizeLabel(message, MESSAGE_CHAR_MAX)
+}
