@@ -68,6 +68,7 @@ const V010_UI_KEYS = [
   'prefSaveWarningTitle',
   'refreshLabel',
   'refreshTooltip',
+  'refsMoreLabel',
   'regexToggle',
   'regexToggleLabel',
   'repoSelectLabel',

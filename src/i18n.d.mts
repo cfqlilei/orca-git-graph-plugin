@@ -46,6 +46,7 @@ export interface Strings {
     upperExpandLabel: string
     upperHeightLabel: string
     colFitLabel: string
+    refsMoreLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string
     filesChangedUnit: string

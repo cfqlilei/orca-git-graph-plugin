@@ -17,7 +17,7 @@ import {
 } from 'orca'
 import type { PanelContext } from 'orca'
 import type { CommitRow, RepoInfo } from './protocol'
-import { buildGlyphLines, layoutLanes } from './logic/lane-layout.mjs'
+import { buildGlyphLines, laneOfSha, layoutLanes } from './logic/lane-layout.mjs'
 import { compileSearch, workerSearchFields } from './logic/search-matcher.mjs'
 import { LANE_PALETTE_SIZE } from './components/LaneGlyph'
 import { RepoBar } from './components/RepoBar'
@@ -73,6 +73,10 @@ const pageStart = atom(0)
 const wip = atom<WipStatus | null>(null)
 const selectedSha = atom<string | null>(null)
 const highlightSha = atom<string | null>(null)
+// Refs interaction session state (revamp 2, REQ-003): expanded refs row (single open) and the
+// lane emphasized by the refs highlight (null = no dim)
+const expandedRefsSha = atom<string | null>(null)
+const emphasizeLane = atom<number | null>(null)
 const loading = atom(false)
 const loadingMore = atom(false)
 const errorText = atom<string | null>(null)
@@ -371,6 +375,8 @@ async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> 
   } else {
     set(highlightSha, null)
   }
+  set(expandedRefsSha, null)
+  set(emphasizeLane, null)
   // Default selection: WIP row first, then the HEAD row, then the first row; empty repo keeps no selection (lower region stays empty)
   const head = read(headSha)
   const first = graphResult.commits[0]?.sha ?? null
@@ -424,6 +430,8 @@ async function switchRepo(key: string): Promise<void> {
   set(branchFilter, 'all')
   set(selectedSha, null)
   set(highlightSha, null)
+  set(expandedRefsSha, null)
+  set(emphasizeLane, null)
   set(search, '')
   set(repoKey, key)
   clearLower()
@@ -468,6 +476,8 @@ async function loadPage(cursor: number): Promise<void> {
     set(pageStart, cursor)
     set(selectedSha, null)
     set(highlightSha, null)
+    set(expandedRefsSha, null)
+    set(emphasizeLane, null)
     clearLower()
   } catch (error) {
     set(errorText, errorOf(error))
@@ -534,6 +544,8 @@ async function runSearch(): Promise<void> {
     set(pageStart, 0)
     set(selectedSha, null)
     set(highlightSha, null)
+    set(expandedRefsSha, null)
+    set(emphasizeLane, null)
     clearLower()
   } catch (error) {
     set(errorText, errorOf(error))
@@ -551,6 +563,29 @@ function onColAutofit(colId: string, width: number | null): void {
     next[colId] = width
   }
   set(colWidths, next)
+}
+
+/** Toggle a row's refs expansion (single open: opening a row collapses the previous one). */
+function onToggleRefsExpand(sha: string): void {
+  set(expandedRefsSha, read(expandedRefsSha) === sha ? null : sha)
+}
+
+/**
+ * Ref badge / list-item press (REQ-003 revamp 2): highlight the row and emphasize its lane;
+ * pressing the same target again cancels both. A sha outside the layout highlights nothing.
+ */
+function onRefHighlight(sha: string): void {
+  if (read(highlightSha) === sha && read(emphasizeLane) !== null) {
+    set(highlightSha, null)
+    set(emphasizeLane, null)
+    return
+  }
+  const lane = laneOfSha(read(layout), sha)
+  if (lane === null) {
+    return
+  }
+  set(highlightSha, sha)
+  set(emphasizeLane, lane)
 }
 
 /** Runs once before the panel mounts; subscriptions are cleaned up when the panel is destroyed. */
@@ -667,8 +702,11 @@ export default function Panel() {
               highlightSha={read(highlightSha)}
               onRowSelect={(sha) => set(selectedSha, sha)}
               onShaPress={(sha) => {
-                // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children)
+                // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children);
+                // selection supersedes any standing (refs / locate) highlight
                 set(revealedSha, sha === 'WIP' ? t.ui.wipRowMessage : sha)
+                set(highlightSha, null)
+                set(emphasizeLane, null)
                 selectCommit(sha)
               }}
               widthScale={WIDTH_PRESETS[read(widthPreset)]}
@@ -681,6 +719,10 @@ export default function Panel() {
               hasMore={read(nextCursor) !== null}
               hasNewer={read(pageStart) > 0}
               loadingMore={read(loadingMore)}
+              emphasizeLane={read(emphasizeLane)}
+              expandedRefsSha={read(expandedRefsSha)}
+              onToggleRefsExpand={onToggleRefsExpand}
+              onRefHighlight={onRefHighlight}
               onLoadMore={() => {
                 const cursor = read(nextCursor)
                 if (cursor !== null) {

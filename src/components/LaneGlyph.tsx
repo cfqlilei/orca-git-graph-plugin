@@ -42,11 +42,13 @@ function toneOf(slot: GlyphSlot): LaneTone {
 /**
  * One slot's content: a mask-bearing slot renders solid Box segments (verticals full height when
  * no horizontal arm exists; otherwise upper/lower bands around a two-stub horizontal row), a slot
- * without a mask is a node glyph.
+ * without a mask is a node glyph. With dimExceptLane set, every non-target lane renders neutral
+ * (refs highlight lanes emphasis, REQ-003 revamp 2).
  */
-function LaneSlot(props: { slot: GlyphSlot }) {
+function LaneSlot(props: { slot: GlyphSlot; laneIndex: number; dimExceptLane?: number }) {
   const slot = props.slot
-  const tone = toneOf(slot)
+  const dimmed = props.dimExceptLane !== undefined && props.laneIndex !== props.dimExceptLane
+  const tone = dimmed ? 'neutral' : toneOf(slot)
   if (slot.mask === undefined) {
     // Node glyph (● commit / ○ WIP): tinted Text, kept as the row's own lane content
     return <Text size="xs" tone={tone}>{slot.char}</Text>
@@ -74,14 +76,15 @@ function LaneSlot(props: { slot: GlyphSlot }) {
 
 /**
  * Single-row lane glyph.
- * @param props slots slot array from buildGlyphLines (null = empty slot)
+ * @param props slots slot array from buildGlyphLines (null = empty slot); dimExceptLane when set
+ *   renders every lane but the target neutral (refs highlight, REQ-003 revamp 2)
  */
-export function LaneGlyph(props: { slots: Array<GlyphSlot | null> }) {
+export function LaneGlyph(props: { slots: Array<GlyphSlot | null>; dimExceptLane?: number }) {
   return (
     <Box direction="row" align="center" shrink={false}>
       {props.slots.map((slot, index) => (
         <Box key={index} width={LANE_SLOT_PX} height={ROW_H} align="center" justify="center" shrink={false}>
-          {slot ? <LaneSlot slot={slot} /> : null}
+          {slot ? <LaneSlot slot={slot} laneIndex={index} dimExceptLane={props.dimExceptLane} /> : null}
         </Box>
       ))}
     </Box>
