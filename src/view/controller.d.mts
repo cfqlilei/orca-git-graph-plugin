@@ -1,0 +1,60 @@
+// TS-side declarations for view/controller.mjs (panel data plane, P4/P5).
+
+/** Controller ports (injected for the tests; index.tsx binds the real frame). */
+export interface ControllerPorts {
+  api: {
+    request(name: string, input: Record<string, unknown>): Promise<any>
+    readContext(): Promise<{ workspaceId?: string } | null>
+    onGitChanged(handler: (payload: { workspaceId?: string; repoId?: string }) => void): { dispose(): void }
+    onTheme(handler: (payload: { colorScheme: 'light' | 'dark' }) => void): { dispose(): void }
+    storageGet(key: string): Promise<any>
+    storageSet(key: string, value: unknown): Promise<void>
+    settingsGet(): Promise<Record<string, unknown>>
+    settingsSet(key: string, value: unknown): Promise<void>
+    locale(): string
+  }
+  getState(): import('../state/store.mjs').PanelState
+  dispatch(action: import('../state/store.mjs').PanelAction): void
+  locale(): string
+  timers?: { setTimeout: (fn: () => void, ms: number) => any; clearTimeout: (handle: any) => void }
+  gitChangedDebounceMs?: number
+}
+
+/** Controller actions the view layer binds to. */
+export interface PanelController {
+  loadAll(): Promise<void>
+  switchRepo(key: string): Promise<void>
+  switchBranch(branch: string): Promise<void>
+  loadOlder(): Promise<void>
+  loadNewer(): Promise<void>
+  searchInput(value: string): void
+  caseToggle(): void
+  regexToggle(): void
+  restoreLayout(): Promise<import('../state/store.mjs').PersistedLayout>
+  selectRow(sha: string): Promise<void>
+  rowPress(sha: string): Promise<void>
+  shaPress(sha: string): Promise<void>
+  refHighlight(sha: string): void
+  toggleRefsExpand(sha: string): void
+  selectFile(path: string): Promise<void>
+  setDiffMode(mode: 'side-by-side' | 'inline'): Promise<void>
+  loadMoreHunks(): Promise<void>
+  retryDiff(): Promise<void>
+  retryFiles(): Promise<void>
+  toggleDir(path: string): void
+  setWidthPreset(preset: string): Promise<void>
+  setColWidth(colId: string, width: number | null): Promise<void>
+  toggleUpperCollapsed(): Promise<void>
+  toggleLowerCollapsed(): Promise<void>
+  setFileView(view: 'tree' | 'list'): Promise<void>
+  cycleLaneTier(tierCount: number): Promise<void>
+  onGitChanged(payload: { workspaceId?: string; repoId?: string }): void
+  setTheme(colorScheme: 'light' | 'dark'): void
+  dispose(): void
+}
+
+export declare const PAGE_ROWS: number
+export declare const SEARCH_DEBOUNCE_MS: number
+export declare const GIT_CHANGED_DEBOUNCE_MS: number
+
+export declare function createController(ports: ControllerPorts): PanelController

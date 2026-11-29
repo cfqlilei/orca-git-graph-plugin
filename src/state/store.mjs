@@ -109,6 +109,17 @@ export function reduce(state, action) {
       }
     case 'repoLoaded':
       return { ...state, repoKey: action.repoKey, branchList: action.branchList }
+    case 'repoSelected':
+      return { ...state, repoKey: action.repoKey }
+    case 'clearSelection':
+      return {
+        ...state,
+        selectedSha: null,
+        files: idleFiles(),
+        selectedFile: null,
+        diff: idleDiff(),
+        collapsedDirs: new Set()
+      }
     case 'rowsLoaded':
       return {
         ...state,

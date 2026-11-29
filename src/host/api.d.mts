@@ -12,13 +12,6 @@ export interface FramePort {
 export interface PanelApi {
   request(name: string, input: Record<string, unknown>): Promise<any>
   readContext(): Promise<{ workspaceId?: string } | null>
-  reposScan(workspaceId: string): Promise<any>
-  branchesList(workspaceId: string, repoKey: string): Promise<any>
-  loadGraph(input: Record<string, unknown>): Promise<any>
-  wipStatus(workspaceId: string, repoKey: string): Promise<any>
-  ping(workspaceId: string): Promise<{ ok: boolean }>
-  commitFiles(workspaceId: string, repoKey: string, sha: string): Promise<any>
-  commitDiff(workspaceId: string, repoKey: string, sha: string, path: string, cursor?: number): Promise<any>
   onGitChanged(handler: (payload: { workspaceId?: string; repoId?: string }) => void): { dispose(): void }
   onTheme(handler: (payload: { colorScheme: 'light' | 'dark' }) => void): { dispose(): void }
   storageGet(key: string): Promise<any>

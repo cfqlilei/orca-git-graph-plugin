@@ -1,0 +1,497 @@
+// Panel controller (P4/P5 data plane): the async flows the components panel ran from atoms — load
+// all, per-repo load, selection with linked lower-region loads, paging, debounced search, layout
+// persistence and the host git-change event. Everything goes through injected ports (api, state
+// getter, dispatch, timers), so the whole data plane is testable without a frame (F-008).
+// The worker request names and inputs stay the panel's own protocol (REQ-015).
+import { layoutLanes } from '../logic/lane-layout.mjs'
+import { compileSearch } from '../logic/search-matcher.mjs'
+import { stringsFor } from '../i18n.mjs'
+import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
+import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
+import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
+import { layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
+import { loadGraphInput } from '../host/api.mjs'
+
+/** Commits rendered per page (the components panel's paged window). */
+export const PAGE_ROWS = 50
+
+/** Search input debounce (ms). */
+export const SEARCH_DEBOUNCE_MS = 300
+
+/** Git-change reload debounce (ms): one reload per burst of .git writes. */
+export const GIT_CHANGED_DEBOUNCE_MS = 300
+
+/** Uniform error-message extraction. */
+function errorOf(error) {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Build the panel controller over the injected ports.
+ * @param {object} ports
+ * @param {object} ports.api host adapter (host/api.mjs createApi)
+ * @param {() => object} ports.getState current panel state
+ * @param {(action: object) => void} ports.dispatch reducer dispatch
+ * @param {() => string} ports.locale current UI locale
+ * @param {{setTimeout: Function, clearTimeout: Function}} [ports.timers] timer port
+ * @param {number} [ports.gitChangedDebounceMs] git-change debounce override (tests)
+ * @returns {object} controller actions
+ */
+export function createController(ports) {
+  const { api, getState, dispatch, locale } = ports
+  const timers = ports.timers ?? { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout }
+  const gitChangedDebounceMs = ports.gitChangedDebounceMs ?? GIT_CHANGED_DEBOUNCE_MS
+  /** Pending search debounce timer. */
+  let searchTimer = null
+  /** Pending git-change debounce timer. */
+  let gitTimer = null
+
+  /** Locale-aware string pack at call time (locale never changes within one panel run). */
+  function strings() {
+    return stringsFor(locale())
+  }
+
+  /** graph.load input with the current workspace, branch anchor and compiled search. */
+  function graphInput(cursor, branchOverride) {
+    const state = getState()
+    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
+    return loadGraphInput({
+      workspaceId: state.workspaceId,
+      repoKey: state.repoKey,
+      cursor,
+      limit: PAGE_ROWS,
+      branch: branchOverride ?? state.branchFilter,
+      search: searchParamOf(compiled, state.caseSensitive)
+    })
+  }
+
+  /** Files of the selected commit/WIP: WIP reuses the loaded wip.status (no duplicate request). */
+  async function loadFilesFor(sha) {
+    const state = getState()
+    if (state.repoKey === null) {
+      return
+    }
+    dispatch({ type: 'filesLoading' })
+    if (sha === 'WIP') {
+      const wip = state.wip
+      if (wip === null) {
+        return
+      }
+      dispatch({
+        type: 'filesLoaded',
+        files: wip.files.map((file) => ({
+          path: file.path,
+          status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
+          add: null,
+          del: null,
+          noStat: true
+        })),
+        summary: wip.summary
+      })
+      return
+    }
+    try {
+      const result = await api.request('commit.files', { workspaceId: state.workspaceId, repoKey: state.repoKey, sha })
+      if (getState().selectedSha !== sha) {
+        return
+      }
+      dispatch({ type: 'filesLoaded', files: result.files, summary: result.summary })
+    } catch (error) {
+      if (getState().selectedSha !== sha) {
+        return
+      }
+      dispatch({ type: 'filesError', error: errorOf(error) })
+    }
+  }
+
+  /** Single-file diff slice; append continues from the stored cursor. */
+  async function loadDiffFor(sha, path, cursor = 0, append = false) {
+    const state = getState()
+    if (state.repoKey === null) {
+      return
+    }
+    try {
+      const result = await api.request('commit.diff', { workspaceId: state.workspaceId, repoKey: state.repoKey, sha, path, cursor })
+      const now = getState()
+      if (now.selectedSha !== sha || now.selectedFile !== path) {
+        return
+      }
+      dispatch({
+        type: 'diffLoaded',
+        hunks: result.hunks,
+        hasMore: result.hasMore,
+        cursor: result.cursor,
+        truncated: result.truncated,
+        append
+      })
+    } catch (error) {
+      const now = getState()
+      if (now.selectedSha !== sha || now.selectedFile !== path) {
+        return
+      }
+      dispatch({ type: 'diffError', error: errorOf(error) })
+    }
+  }
+
+  /** One repository's data plane: branches + page + wip, then the default selection. */
+  async function loadRepo(key, branch, cursor = 0) {
+    const state = getState()
+    const [branchesResult, graphResult, wipResult] = await Promise.all([
+      api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
+      api.request('graph.load', graphInput(cursor, branch)),
+      api.request('wip.status', { workspaceId: state.workspaceId, repoKey: key })
+    ])
+    dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches })
+    let highlightSha = null
+    if (branch !== 'all' && branch !== 'current') {
+      highlightSha = branchesResult.branches.find((item) => item.name === branch)?.sha ?? null
+    }
+    dispatch({ type: 'wipLoaded', wip: wipResult })
+    dispatch({ type: 'rowsLoaded', commits: graphResult.commits, nextCursor: graphResult.nextCursor, highlightSha })
+    const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
+    const wipVisible = wipVisibleOf(wipResult, head)
+    const target = wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null)
+    if (target !== null) {
+      await selectRow(target)
+    } else {
+      dispatch({ type: 'clearSelection' })
+    }
+  }
+
+  /** Select a row: upper-region selection and the linked lower-region file load. */
+  async function selectRow(sha) {
+    if (getState().selectedSha === sha) {
+      return
+    }
+    dispatch({ type: 'selectRow', sha })
+    await loadFilesFor(sha)
+  }
+
+  /** Full load: context → capability probe → repository scan → default root repo. */
+  async function loadAll() {
+    dispatch({ type: 'loading', loading: true })
+    dispatch({ type: 'clearError' })
+    try {
+      const context = await api.readContext()
+      if (!context || typeof context.workspaceId !== 'string') {
+        dispatch({ type: 'error', kind: 'noContext', detail: '' })
+        return
+      }
+      dispatch({ type: 'workspace', workspaceId: context.workspaceId })
+      const ping = await api.request('ping', { workspaceId: context.workspaceId })
+      const probe = errorKindOfPing(ping)
+      if (probe !== null) {
+        dispatch({ type: 'error', kind: probe, detail: '' })
+        return
+      }
+      const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
+      dispatch({ type: 'reposLoaded', repos: scan.repos })
+      const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
+      if (!root) {
+        dispatch({ type: 'repoSwitch', repoKey: null })
+        dispatch({ type: 'rowsLoaded', commits: [], nextCursor: null })
+        dispatch({ type: 'wipLoaded', wip: null })
+        return
+      }
+      dispatch({ type: 'repoSelected', repoKey: root.key })
+      const state = getState()
+      await loadRepo(root.key, state.branchFilter)
+    } catch (error) {
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    } finally {
+      dispatch({ type: 'loading', loading: false })
+    }
+  }
+
+  /** Switch repository: reset filter, search and session state, then load. */
+  async function switchRepo(key) {
+    dispatch({ type: 'loading', loading: true })
+    dispatch({ type: 'clearError' })
+    dispatch({ type: 'repoSwitch', repoKey: key })
+    try {
+      await loadRepo(key, 'all')
+    } catch (error) {
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    } finally {
+      dispatch({ type: 'loading', loading: false })
+    }
+  }
+
+  /** Switch branch: reload anchored to the target tip and highlight it. */
+  async function switchBranch(branch) {
+    const state = getState()
+    if (state.repoKey === null) {
+      return
+    }
+    dispatch({ type: 'loading', loading: true })
+    dispatch({ type: 'clearError' })
+    dispatch({ type: 'branchSwitch', branch })
+    try {
+      await loadRepo(state.repoKey, branch)
+    } catch (error) {
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    } finally {
+      dispatch({ type: 'loading', loading: false })
+    }
+  }
+
+  /** Paging: the cursor page replaces the render (window browsing, both directions). */
+  async function loadPage(cursor) {
+    const state = getState()
+    if (state.repoKey === null) {
+      return
+    }
+    dispatch({ type: 'loadPage', cursor })
+    try {
+      const result = await api.request('graph.load', graphInput(cursor))
+      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
+      dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
+    } catch (error) {
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    } finally {
+      dispatch({ type: 'loadingMore', loadingMore: false })
+    }
+  }
+
+  /** Older page (the stored next cursor) / newer page (one window back). */
+  function loadOlder() {
+    const cursor = getState().nextCursor
+    return cursor === null ? Promise.resolve() : loadPage(cursor)
+  }
+
+  function loadNewer() {
+    return loadPage(Math.max(0, getState().pageStart - PAGE_ROWS))
+  }
+
+  /** Search re-fetch: graph.load only, with the current compiled search. */
+  async function runSearch() {
+    const state = getState()
+    if (state.repoKey === null) {
+      return
+    }
+    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
+    if (!compiled.ok) {
+      return
+    }
+    dispatch({ type: 'loading', loading: true })
+    try {
+      const result = await api.request('graph.load', graphInput(0))
+      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
+      dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
+      dispatch({ type: 'clearSelection' })
+    } catch (error) {
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    } finally {
+      dispatch({ type: 'loading', loading: false })
+    }
+  }
+
+  /** Search scheduling: an invalid regex flags the red border and blocks requests; clearing runs at once. */
+  function scheduleSearch(immediate) {
+    const state = getState()
+    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
+    if (searchTimer !== null) {
+      timers.clearTimeout(searchTimer)
+      searchTimer = null
+    }
+    if (!compiled.ok) {
+      dispatch({ type: 'searchInvalid', error: compiled.error })
+      return
+    }
+    if (immediate) {
+      void runSearch()
+      return
+    }
+    searchTimer = timers.setTimeout(() => {
+      searchTimer = null
+      void runSearch()
+    }, SEARCH_DEBOUNCE_MS)
+  }
+
+  /** Search input change (300 ms debounce; clearing reloads immediately). */
+  function searchInput(value) {
+    dispatch({ type: 'searchInput', value })
+    scheduleSearch(value === '')
+  }
+
+  /** Case-sensitivity toggle: re-runs at once. */
+  function caseToggle() {
+    dispatch({ type: 'searchToggleCase' })
+    scheduleSearch(true)
+  }
+
+  /** Regex toggle: re-runs at once. */
+  function regexToggle() {
+    dispatch({ type: 'searchToggleRegex' })
+    scheduleSearch(true)
+  }
+
+  /** Persist one layout key; a failure keeps the in-memory value and surfaces the notice. */
+  async function persist(key, value) {
+    try {
+      await api.storageSet(key, value)
+    } catch (error) {
+      dispatch({ type: 'prefWarning', message: errorOf(error) })
+    }
+  }
+
+  /** Restore the persisted layout fields before the first render. */
+  async function restoreLayout() {
+    const values = {}
+    for (const key of PERSIST_KEYS) {
+      values[key] = await api.storageGet(key)
+    }
+    return restorePanelState(values)
+  }
+
+  /** Layout actions: each writes its key back to storage (TC-010). */
+  return {
+    loadAll,
+    switchRepo,
+    switchBranch,
+    loadOlder,
+    loadNewer,
+    searchInput,
+    caseToggle,
+    regexToggle,
+    restoreLayout,
+    /** Row select with the linked lower-region load (repeat press on the same row is a no-op). */
+    selectRow,
+    /** Message-cell press: select the row (the reducer keeps a repeat press a no-op). */
+    async rowPress(sha) {
+      await selectRow(sha)
+    },
+    /** Short-SHA press: reveal the full SHA and select the row. */
+    async shaPress(sha) {
+      const state = getState()
+      dispatch({ type: 'shaPress', sha, wipSha: 'WIP', wipLabel: strings().ui.wipRowMessage })
+      if (state.selectedSha !== sha) {
+        await selectRow(sha)
+      }
+    },
+    /** Ref badge press: highlight the row and emphasize its lane (same target cancels). */
+    refHighlight(sha) {
+      const state = getState()
+      const flow = layoutInputOf(state.commits, {
+        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
+        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+      })
+      const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE })
+      let lane = null
+      for (const item of layout.items) {
+        if (item.sha === sha) {
+          lane = item.laneIndex
+          break
+        }
+      }
+      dispatch({ type: 'refHighlight', sha, lane })
+    },
+    /** Refs '+N' toggle (single row open). */
+    toggleRefsExpand(sha) {
+      dispatch({ type: 'toggleRefsExpand', sha })
+    },
+    /** File press: loads the first diff slice. */
+    async selectFile(path) {
+      dispatch({ type: 'selectFile', path })
+      const state = getState()
+      if (state.selectedSha !== null) {
+        await loadDiffFor(state.selectedSha, path)
+      }
+    },
+    /** Diff-mode switch: applies immediately and writes back the user setting. */
+    async setDiffMode(mode) {
+      dispatch({ type: 'setDiffMode', mode })
+      try {
+        await api.settingsSet('diffMode', mode)
+      } catch (error) {
+        dispatch({ type: 'prefWarning', message: errorOf(error) })
+      }
+    },
+    /** Continue hunks from the stored slice cursor. */
+    async loadMoreHunks() {
+      const state = getState()
+      if (state.selectedSha !== null && state.selectedFile !== null && state.diff.cursor !== null) {
+        await loadDiffFor(state.selectedSha, state.selectedFile, state.diff.cursor, true)
+      }
+    },
+    /** Retry the selected file's diff from its first slice. */
+    async retryDiff() {
+      const state = getState()
+      if (state.selectedSha !== null && state.selectedFile !== null) {
+        await loadDiffFor(state.selectedSha, state.selectedFile)
+      }
+    },
+    /** Retry the selected row's file list. */
+    async retryFiles() {
+      const state = getState()
+      if (state.selectedSha !== null) {
+        await loadFilesFor(state.selectedSha)
+      }
+    },
+    /** Directory collapse/expand. */
+    toggleDir(path) {
+      dispatch({ type: 'toggleDir', path })
+    },
+    /** Layout actions (persist on change). */
+    async setWidthPreset(preset) {
+      dispatch({ type: 'setWidthPreset', preset })
+      await persist('layout.widthPreset', preset)
+    },
+    async setColWidth(colId, width) {
+      dispatch({ type: 'setColWidth', colId, width })
+      await persist('layout.colWidths', getState().colWidths)
+    },
+    async toggleUpperCollapsed() {
+      dispatch({ type: 'toggleUpperCollapsed' })
+      await persist('layout.upperCollapsed', getState().upperCollapsed)
+    },
+    async toggleLowerCollapsed() {
+      dispatch({ type: 'toggleLowerCollapsed' })
+      await persist('layout.lowerCollapsed', getState().lowerCollapsed)
+    },
+    async setFileView(view) {
+      dispatch({ type: 'setFileView', view })
+      await persist('layout.fileView', view)
+    },
+    async cycleLaneTier(tierCount) {
+      dispatch({ type: 'cycleLaneTier', tierCount })
+      await persist('layout.laneTier', getState().laneTier)
+    },
+    /** Git-change event: reload the current page once the burst settles. */
+    onGitChanged(payload) {
+      const state = getState()
+      if (state.repoKey === null || payload.workspaceId !== state.workspaceId) {
+        return
+      }
+      if (gitTimer !== null) {
+        timers.clearTimeout(gitTimer)
+      }
+      gitTimer = timers.setTimeout(() => {
+        gitTimer = null
+        const now = getState()
+        if (now.repoKey === null) {
+          return
+        }
+        dispatch({ type: 'loading', loading: true })
+        loadRepo(now.repoKey, now.branchFilter)
+          .catch((error) => dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) }))
+          .finally(() => dispatch({ type: 'loading', loading: false }))
+      }, gitChangedDebounceMs)
+    },
+    /** Theme event: light/dark switch re-renders with the matching palette. */
+    setTheme(colorScheme) {
+      dispatch({ type: 'setTheme', theme: colorScheme === 'light' ? 'light' : 'dark' })
+    },
+    /** Dispose pending timers when the panel unmounts. */
+    dispose() {
+      if (searchTimer !== null) {
+        timers.clearTimeout(searchTimer)
+        searchTimer = null
+      }
+      if (gitTimer !== null) {
+        timers.clearTimeout(gitTimer)
+        gitTimer = null
+      }
+    }
+  }
+}

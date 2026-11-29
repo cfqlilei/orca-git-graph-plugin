@@ -36,7 +36,7 @@ function frameStub(answers = {}) {
   }
 }
 
-test('TC-012-1 正常：api 方法逐个映射到 plugin.request，request 名与入参原样透传', async () => {
+test('TC-012-1 正常：request 逐个映射到 plugin.request，request 名与入参原样透传', async () => {
   const echo = (input) => ({ echoed: input })
   const frame = frameStub({
     'repos.scan': echo,
@@ -53,7 +53,7 @@ test('TC-012-1 正常：api 方法逐个映射到 plugin.request，request 名�
     method: 'plugin.request',
     params: { name: 'repos.scan', input: { workspaceId: 'ws-1' }, timeoutMs: REQUEST_TIMEOUT_MS }
   })
-  const graph = await api.loadGraph({ workspaceId: 'ws-1', repoKey: '', cursor: 0 })
+  const graph = await api.request('graph.load', { workspaceId: 'ws-1', repoKey: '', cursor: 0 })
   assert.equal(frame.calls[2].params.name, 'graph.load')
   assert.deepEqual(graph, { echoed: { workspaceId: 'ws-1', repoKey: '', cursor: 0 } })
 })

@@ -27,27 +27,6 @@ export function createApi(frame) {
     readContext() {
       return frame.call('workspace.readContext')
     },
-    reposScan(workspaceId) {
-      return request('repos.scan', { workspaceId })
-    },
-    branchesList(workspaceId, repoKey) {
-      return request('branches.list', { workspaceId, repoKey })
-    },
-    loadGraph(input) {
-      return request('graph.load', input)
-    },
-    wipStatus(workspaceId, repoKey) {
-      return request('wip.status', { workspaceId, repoKey })
-    },
-    ping(workspaceId) {
-      return request('ping', { workspaceId })
-    },
-    commitFiles(workspaceId, repoKey, sha) {
-      return request('commit.files', { workspaceId, repoKey, sha })
-    },
-    commitDiff(workspaceId, repoKey, sha, path, cursor = 0) {
-      return request('commit.diff', { workspaceId, repoKey, sha, path, cursor })
-    },
     /**
      * Subscribe to the host's git-change event (workspace.gitChanged since host API 1.11). The
      * event may predate this plugin's typed event set, so it is subscribed by name; a host
