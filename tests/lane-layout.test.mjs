@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, laneOfSha, layoutLanes } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, VERT_W_PX } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -258,4 +258,23 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   const layout = layoutLanes([c('c1')])
   assert.equal(laneOfSha(layout, 'missing'), null)
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
+})
+
+// ---- UI layout revamp 2 (P4): lane glyph geometry — 3px lines over the 24px row (REQ-008) ----
+
+test('TC-010-1 正常：竖线/横线厚度均为 3px', () => {
+  assert.equal(VERT_W_PX, 3)
+  assert.equal(HORZ_H_PX, 3)
+})
+
+test('TC-010-2 边界：elbow 上带+横线+下带高度和等于行高 24（10+3+11）', () => {
+  assert.equal(ELBOW_TOP_PX + HORZ_H_PX + ELBOW_BOTTOM_PX, LANE_ROW_PX)
+  assert.equal(LANE_ROW_PX, 24)
+  assert.deepEqual([ELBOW_TOP_PX, HORZ_H_PX, ELBOW_BOTTOM_PX], [10, 3, 11])
+})
+
+test('TC-010-3 异常：lane 槽宽 12 仍容纳 3px 线（常量关系不回退）', () => {
+  assert.equal(LANE_SLOT_PX, 12)
+  assert.ok(LANE_SLOT_PX >= VERT_W_PX, '槽宽应不小于线宽')
+  assert.ok(LANE_SLOT_PX >= HORZ_H_PX, '槽宽应不小于横线厚度')
 })

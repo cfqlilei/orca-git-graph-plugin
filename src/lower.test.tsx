@@ -431,6 +431,73 @@ test('TC-011-3 diff 取失败错误态与重试', async () => {
   }
 })
 
+test('TC-009 下区单滚动区：无内嵌固定高滚动框，rowCap 提升按钮保留', async () => {
+  await ensureFixture()
+  const multiSha = await shaOf('多段修改')
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const shaButton = view.findAll({ type: 'Button' }).find((button) => button.text === multiSha.slice(0, 7))
+    await view.press(shaButton)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    // No nested fixed-height scroll boxes (the old FileTree 180 / DiffViewer 320 frames)
+    const scrollBoxes = collectBoxes(view.drawnTree()).filter((box) => box.props?.scroll === 'y')
+    assert(
+      scrollBoxes.every((box) => box.props?.height !== 180 && box.props?.height !== 320),
+      '不应再有 180/320 固定高内嵌滚动框'
+    )
+    // Exactly one vertical scroll container below the 25% region root
+    const lowerRoot = view.drawnTree()
+    const scrollInLower = scrollBoxes.filter((box) => subtreeTextOf(box).includes('Changes'))
+    assert.equal(scrollInLower.length, 1, '下区应只有一个垂直滚动容器')
+    // The row-cap raise button still renders (window mechanism intact, big diff)
+    const bigSha = await shaOf('超大文件')
+    await view.press(view.findAll({ type: 'Button' }).find((button) => button.text === bigSha.slice(0, 7))!)
+    await view.settled()
+    await view.press(view.findAll({ type: 'Button', text: 'big.txt' })[0])
+    await view.settled()
+    assert(allTexts(view).some((value) => value.includes('Showing first')), 'rowCap 窗口提示应保留')
+    const moreRows = view.findAll({ type: 'Button', text: 'Show more rows' })[0]
+    assert(moreRows !== undefined, 'rowCap 提升按钮应保留')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await git(root, 'checkout', '--', 'b.txt').catch(() => undefined)
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+/** Tree node (minimal type face of the drawnTree structure). */
+interface TreeNode {
+  type?: string
+  props?: Record<string, unknown>
+  children?: Array<TreeNode | string>
+}
+
+/** All Box nodes in the tree (depth-first). */
+function collectBoxes(node: TreeNode | string | null | undefined): TreeNode[] {
+  if (!node || typeof node === 'string') {
+    return []
+  }
+  const own = node.type === 'Box' ? [node] : []
+  return [...own, ...(node.children ?? []).flatMap((child) => (typeof child === 'string' ? [] : collectBoxes(child)))]
+}
+
+/** Concatenate all text inside a subtree. */
+function subtreeTextOf(node: TreeNode | null | undefined): string {
+  if (!node) {
+    return ''
+  }
+  if (typeof node === 'string') {
+    return node
+  }
+  return (node.children ?? []).map((child) => (typeof child === 'string' ? child : subtreeTextOf(child))).join('')
+}
+
 test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开恢复', async () => {
   await ensureFixture()
   try {

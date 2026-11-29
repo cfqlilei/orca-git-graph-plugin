@@ -80,19 +80,23 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     assert(texts.some((value) => value.includes('分支提交')), '分支提交信息应渲染')
     assert(texts.some((value) => value.includes('初始提交')), '初始提交信息应渲染')
     assert(texts.some((value) => value === '●'), '节点圆点应渲染')
-    // REQ-010: lane lines render as continuous solid Box segments (2px verticals through rows,
-    // elbow half-height verticals + 6px half-slot horizontal stubs), no box-drawing Text glyphs
+    // REQ-008 (revamp 2): lane lines render as 3px solid Box segments (verticals 3×24 through
+    // rows, elbow 3×10/3×11 bands + 6×3 half-slot horizontal stubs), no box-drawing Text glyphs
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 24),
-      'lane 竖线应渲染为 2×24 实线 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 24),
+      'lane 竖线应渲染为 3×24 实线 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 2),
-      'elbow 横段应渲染为 6×2 半槽 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 3),
+      'elbow 横段应渲染为 6×3 半槽 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 11),
-      'elbow 半高竖段应渲染为 2×11 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 10),
+      'elbow 上半高竖段应渲染为 3×10 Box'
+    )
+    assert(
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 11),
+      'elbow 下半高竖段应渲染为 3×11 Box'
     )
     assert(
       !texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),
@@ -546,38 +550,111 @@ test('TC-006-1 正常：标题行「提交历史 · 仓库名」渲染且点击�
   }
 })
 
-test('TC-006-2 边界：高度档 sm→md→lg→sm 循环且容器 maxHeight 变化', async () => {
+test('TC-008-1 正常：上下区 3:1 固定比例 + 1px 分隔条 + 根为 grow Box', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    const heightButton = view.findAll({ type: 'Button' }).find((button) => String(button.text).startsWith('Height'))
-    assert(heightButton !== undefined, '高度档按钮应存在')
-    // sm (default): content container maxHeight 320
-    assert(
-      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 320) === 1,
-      'sm 档容器 maxHeight 应为 320'
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    // Panel root is a grow Box, not a Stack
+    assert.equal(view.findAll({ type: 'Stack' }).length, 0, '面板根不应为 Stack')
+    // Upper region: height 75% containing the commit-history title
+    const upper = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === '75%' && subtreeText(n).includes('Commit history')
     )
-    await view.press(heightButton)
+    assert(upper !== null, '上区容器应为 75% 高度')
+    // Lower region: height 25% containing the changes title
+    const lower = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === '25%' && subtreeText(n).includes('Changes')
+    )
+    assert(lower !== null, '下区容器应为 25% 高度')
+    // Divider: a standalone 1px muted shrink-locked Box between the regions
+    const divider = countNodes(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === 1 && n.props?.background === 'muted' && n.props?.shrink === false
+    )
+    assert.equal(divider, 1, '上下区之间应有 1 条 1px muted 分隔条')
+    // Single scroll container each: the upper and lower content scroll vertically
+    assert(
+      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.scroll === 'y') >= 2,
+      '上下区内容应各有一个垂直滚动容器'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-008-2 边界：折叠一区时另一区容器仍渲染', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
     await view.settled()
-    assert(
-      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 480) === 1,
-      'md 档容器 maxHeight 应为 480'
-    )
-    assert.equal(view.persisted.storage['layout.upperHeight'], 'md', '高度档应写入 storage')
-    await view.press(heightButton)
+    // Collapse the upper region → the lower 25% container still renders
+    const collapseButton = view.findAll({ type: 'IconButton', label: 'Collapse commit history' })[0]
+    await view.press(collapseButton)
     await view.settled()
+    assert.deepEqual(view.errors, [], '折叠上区后树校验零错误')
     assert(
-      countNodes(view.drawnTree(), (n) => n.type === 'Box' && (n.props?.maxHeight === 320 || n.props?.maxHeight === 480)) === 0,
-      'lg 档容器无 maxHeight（不限高）'
+      findNode(view.drawnTree(), (n) => n.type === 'Box' && n.props?.height === '25%') !== null,
+      '折叠上区后下区容器仍渲染'
     )
-    assert.equal(view.persisted.storage['layout.upperHeight'], 'lg', 'lg 档应写入 storage')
-    await view.press(heightButton)
+    assert(
+      findNode(view.drawnTree(), (n) => n.type === 'Box' && n.props?.height === '75%') === null,
+      '折叠上区后不再渲染 75% 容器'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-008-3 异常：高度档循环与 upperHeight 残留全部清除', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
     await view.settled()
+    // The height-tier cycle button is gone
     assert(
-      countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.maxHeight === 320) === 1,
-      '循环回到 sm 档 maxHeight 320'
+      view.findAll({ type: 'Button' }).every((button) => !String(button.text).startsWith('Height')),
+      '不应再渲染高度档按钮'
     )
+    // Interacting with the panel writes no upperHeight key
+    const collapseButton = view.findAll({ type: 'IconButton', label: 'Collapse commit history' })[0]
+    await view.press(collapseButton)
+    await view.settled()
+    assert.equal(view.persisted.storage['layout.upperHeight'], undefined, '不应写入 layout.upperHeight')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-007-1 正常：上/下区标题为 xs 档', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const upperTitle = view.findAll({ type: 'Text' }).find((element) => String(element.text).startsWith('Commit history · '))
+    assert(upperTitle !== undefined, '上区标题应渲染')
+    assert.equal(upperTitle.props.size, 'xs', '上区标题应为 xs 档')
+    const lowerTitle = view.findAll({ type: 'Text' }).find((element) => element.text === 'Changes')
+    assert(lowerTitle !== undefined, '下区标题应渲染')
+    assert.equal(lowerTitle.props.size, 'xs', '下区标题应为 xs 档')
     await view.unmount()
     stop()
   } finally {
