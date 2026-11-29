@@ -41,6 +41,20 @@ const RING_CHARS = new Set(['◎', '○'])
  *   paths: Array<{d: string, color: string, strokeWidth: number, opacity: number}>,
  *   circles: Array<{cx: number, cy: number, r: number, fill: string | null, stroke: string | null, opacity: number}>}>}}
  */
+/**
+ * One row's SVG viewBox: the row's own 24px band of the scene's y space.
+ *
+ * Why per-row offset: the scene emits coordinates in whole-scene space (`row * rowPx`), while the
+ * table paints each row in its own <svg height="24">. A fixed `0 0 w 24` viewBox clips every row
+ * after the first, leaving the lane column blank from the second commit down.
+ * @param {{y: number}} row scene row
+ * @param {number} width column width (lane count × slot width + padding)
+ * @returns {string} the viewBox attribute value
+ */
+export function rowViewBox(row, width) {
+  return `0 ${row.y} ${width} ${SCENE_GEOMETRY.rowPx}`
+}
+
 export function sceneOf(lines, geo, palette, opts = {}) {
   const laneCount = lines.reduce((max, line) => Math.max(max, line.slots.length), 0)
   const rowPx = SCENE_GEOMETRY.rowPx

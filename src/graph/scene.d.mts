@@ -57,6 +57,9 @@ export interface ScenePalette {
   wip: string
 }
 
+/** One row's SVG viewBox: the row's own rowPx band of the scene's y space. */
+export declare function rowViewBox(row: Pick<SceneRow, 'y'>, width: number): string
+
 export declare function sceneOf(
   lines: SceneLine[],
   geo: { slotPx: number },

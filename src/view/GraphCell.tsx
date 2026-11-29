@@ -1,5 +1,6 @@
 // CMP-010 GraphCell: one row's lane glyph as inline SVG. The scene (paths + circles) comes from the
 // pure builder (graph/scene.mjs), so this component only paints what the tests already assert.
+import { rowViewBox } from '../graph/scene.mjs'
 import type { SceneRow } from '../graph/scene.mjs'
 
 /** GraphCell props: one scene row plus its geometry. */
@@ -13,10 +14,18 @@ export interface GraphCellProps {
 /**
  * Single-row SVG scene: solid 1px paths and r=3.5 node circles, colors from the built-in palette
  * (the dim opacity is already baked into each element by the scene builder).
+ *
+ * The viewBox starts at this row's own y: scene coordinates are in whole-scene space, so a fixed
+ * origin would clip every row below the first (rowViewBox explains the failure it prevents).
  */
 export function GraphCell(props: GraphCellProps) {
   return (
-    <svg width={props.width} height={24} viewBox={`0 0 ${props.width} 24`} aria-hidden="true">
+    <svg
+      width={props.width}
+      height={24}
+      viewBox={rowViewBox(props.row, props.width)}
+      aria-hidden="true"
+    >
       {props.row.paths.map((path, index) => (
         <path
           key={`p-${index}`}
