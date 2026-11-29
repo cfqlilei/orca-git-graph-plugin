@@ -1630,3 +1630,62 @@ test('TEST-04 正常+边界+异常：refs badge 预算扣除辅助元素预留�
     }
   }
 })
+
+// ---- Line tone parity (DP-20261129-10): every visible lane segment carries the same tone on its
+// border as on its fill, because the host Box fill alone is a 10–14% wash while node dots are
+// solid Text tones (F-202). Hidden segments stay border-free. ----
+
+test('TEST-05 正常+边界+异常：可见线段 border 与 background 同色，透明段无 border', async () => {
+  const dir = await ensureOctopusFixture()
+  try {
+    const { view, stop } = await mountPanelAt(dir)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const tree = view.drawnTree()
+    const boxes = allBoxes(tree)
+    /** Lane-segment geometry under either tier: vertical bands/stubs of linePx thickness. */
+    const isSegment = (box: TreeNode): boolean => {
+      const w = box.props?.width
+      const h = box.props?.height
+      if (typeof w !== 'number' || typeof h !== 'number') {
+        return false
+      }
+      const vertical = (w === 3 || w === 4) && (h === 8 || h === 24 || h === 10 || h === 12)
+      const horizontal = (w === 6 || w === 8) && (h === 3 || h === 4)
+      return vertical || horizontal
+    }
+    const segments = boxes.filter(isSegment)
+    assert(segments.length > 0, 'fixture 应渲染泳道线段')
+    for (const segment of segments) {
+      const background = segment.props?.background
+      if (background === 'none') {
+        assert.equal(segment.props?.border, undefined, '透明段不得带 border（否则绘制空心轮廓）')
+        continue
+      }
+      assert.equal(segment.props?.border, background, '可见线段的 border 应与 background 同色')
+    }
+    // Every palette tone in use reaches the segments (the fill-only regression would still pass the
+    // equality above, so pin the presence of the border channel itself)
+    assert(
+      ['success', 'warning', 'danger', 'accent'].some((tone) =>
+        segments.some((segment) => segment.props?.border === tone)
+      ),
+      '线段应携带实色 border 通道'
+    )
+    // Wide tier keeps the parity (4px verticals, 8px half-slot stubs)
+    const graphName = view.findAll({ type: 'Button', text: 'Graph' })[0]
+    await view.press(graphName)
+    await view.settled()
+    await view.press(graphName)
+    await view.settled()
+    const wideSegments = allBoxes(view.drawnTree()).filter(isSegment)
+    assert(
+      wideSegments.some((segment) => segment.props?.width === 4 && segment.props?.border === segment.props?.background),
+      '宽档 4px 线段同样 border 与 background 同色'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    await cleanup()
+  }
+})

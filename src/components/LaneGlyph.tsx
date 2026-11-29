@@ -37,6 +37,30 @@ function toneOf(slot: GlyphSlot): LaneTone {
 const NODE_CHARS = new Set(['●', '◎', '○'])
 
 /**
+ * Line segment carrying the lane tone. The host Box background tone is a 10–14% surface wash
+ * (F-202) while node dots use a solid Text tone, so a fill-only segment read as a dim gray line
+ * beside a saturated dot. Every visible segment therefore adds the border tone as well: accent,
+ * warning, danger and neutral borders map to solid theme colours, success maps to a 25% mix (the
+ * remaining host ceiling until the solid-stroke Box issue lands). The host Box is border-box, so
+ * the segment keeps its exact width×height and the rows keep tiling. A hidden segment keeps a
+ * transparent fill and takes no border — a border there would paint a hollow outline.
+ */
+function LineBox(props: { width: number; height: number; visible: boolean; tone: DimmedTone }) {
+  if (!props.visible) {
+    return <Box width={props.width} height={props.height} background="none" shrink={false} />
+  }
+  return (
+    <Box
+      width={props.width}
+      height={props.height}
+      background={props.tone}
+      border={props.tone}
+      shrink={false}
+    />
+  )
+}
+
+/**
  * Node glyph row (REQ-003, DP-07; D-203 option A): upper arm linePx×8 Box + dot Text glyph +
  * lower arm linePx×8 Box stacked in a zero-gap column — the verticals tile straight through the
  * glyph slot. Plain commits render '●' (lane tone), merge/fork junctions '◎' (lane tone), the WIP
@@ -51,9 +75,9 @@ function NodeGlyph(props: { slot: GlyphSlot; tone: DimmedTone; dimmed: boolean; 
   const glyphTone: DimmedTone = slot.char === '○' ? (dimmed ? 'neutral' : 'warning') : tone
   return (
     <Box direction="column" align="center" shrink={false}>
-      <Box width={geo.linePx} height={NODE_ARM_PX} background={up ? tone : 'none'} shrink={false} />
+      <LineBox width={geo.linePx} height={NODE_ARM_PX} visible={up} tone={tone} />
       <Text size="xs" tone={glyphTone}>{slot.char}</Text>
-      <Box width={geo.linePx} height={NODE_ARM_PX} background={down ? tone : 'none'} shrink={false} />
+      <LineBox width={geo.linePx} height={NODE_ARM_PX} visible={down} tone={tone} />
     </Box>
   )
 }
@@ -77,18 +101,18 @@ function LaneSlot(props: { slot: GlyphSlot; laneIndex: number; geo: LaneTierGeom
   const left = (mask & ARM_LEFT) !== 0
   const right = (mask & ARM_RIGHT) !== 0
   if (!left && !right) {
-    // Pure vertical: one full-height solid Box — adjacent rows' verticals tile without gaps
-    return <Box width={geo.linePx} height={LANE_ROW_PX} background={tone} shrink={false} />
+    // Pure vertical: one full-height solid segment — adjacent rows' verticals tile without gaps
+    return <LineBox width={geo.linePx} height={LANE_ROW_PX} visible tone={tone} />
   }
   // Corner / tee / cross: [upper band][horizontal stub row][lower band], tier bands sum to 24px
   return (
     <Box direction="column" align="center" shrink={false}>
-      <Box width={geo.linePx} height={geo.elbowTopPx} background={up ? tone : 'none'} shrink={false} />
+      <LineBox width={geo.linePx} height={geo.elbowTopPx} visible={up} tone={tone} />
       <Box direction="row" height={geo.linePx} shrink={false}>
-        <Box width={geo.halfSlotPx} height={geo.linePx} background={left ? tone : 'none'} shrink={false} />
-        <Box width={geo.halfSlotPx} height={geo.linePx} background={right ? tone : 'none'} shrink={false} />
+        <LineBox width={geo.halfSlotPx} height={geo.linePx} visible={left} tone={tone} />
+        <LineBox width={geo.halfSlotPx} height={geo.linePx} visible={right} tone={tone} />
       </Box>
-      <Box width={geo.linePx} height={geo.elbowBottomPx} background={down ? tone : 'none'} shrink={false} />
+      <LineBox width={geo.linePx} height={geo.elbowBottomPx} visible={down} tone={tone} />
     </Box>
   )
 }
