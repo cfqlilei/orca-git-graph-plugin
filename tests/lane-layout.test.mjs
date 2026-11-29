@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, laneOfSha, layoutLanes } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -235,4 +235,27 @@ test('TC-008(r)-3 空 lane/单节点无竖臂：mask 不出现', () => {
   const { lines } = buildGlyphLines(commits, layout)
   assert.equal(lines.length, 1)
   assert.equal(lines[0].slots[0].mask, undefined)
+})
+
+// ---- UI layout revamp 2 (P1): laneOfSha for the refs highlight → lane emphasis (REQ-003) ----
+
+test('TC-005-1 正常：laneOfSha 返回目标 sha 的 lane 索引', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  assert.equal(laneOfSha(layout, 'm'), 0)
+  assert.equal(laneOfSha(layout, 'a2'), 0)
+  assert.equal(laneOfSha(layout, 'b1'), 1)
+  assert.equal(laneOfSha(layout, 'a1'), 0)
+})
+
+test('TC-005-2 边界：lane 0 是合法返回值（不与 null 混淆）', () => {
+  const layout = layoutLanes([c('c1')])
+  assert.equal(laneOfSha(layout, 'c1'), 0)
+  assert.notEqual(laneOfSha(layout, 'c1'), null)
+})
+
+test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null', () => {
+  const layout = layoutLanes([c('c1')])
+  assert.equal(laneOfSha(layout, 'missing'), null)
+  assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })

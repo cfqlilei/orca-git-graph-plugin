@@ -37,13 +37,40 @@ test('TC-004-1 正常：各列基准宽 × 三档预置输出符合独立最小�
   assert.equal(scalePx(BASE_WIDTHS.refs, 1, MIN_WIDTHS.refs), 150)
 })
 
-test('TC-004-2 边界：compact 档触底时取列独立最小宽而非全局 48', () => {
-  // datetime 118 × 0.85 = 100 → floored at its dedicated 110 (not the global 48)
-  assert.equal(scalePx(BASE_WIDTHS.datetime, WIDTH_PRESETS.compact, MIN_WIDTHS.datetime), 110)
-  // sha 72 × 0.85 = 61 → floored at 64
-  assert.equal(scalePx(BASE_WIDTHS.sha, WIDTH_PRESETS.compact, MIN_WIDTHS.sha), 64)
-  // refs 150 × 0.85 = 128 stays above its floor 64
+test('TC-004-2 边界：收缩触底时取列独立收缩地板而非全局 48', () => {
+  // refs 150 × 0.3 = 45 → floored at its shrink floor 48
+  assert.equal(scalePx(BASE_WIDTHS.refs, 0.3, MIN_WIDTHS.refs), 48)
+  // datetime 118 × 0.7 = 83 → floored at 88
+  assert.equal(scalePx(BASE_WIDTHS.datetime, 0.7, MIN_WIDTHS.datetime), 88)
+  // compact preset stays above every floor: 118×0.85=100, 72×0.85=61, 150×0.85=128
+  assert.equal(scalePx(BASE_WIDTHS.datetime, WIDTH_PRESETS.compact, MIN_WIDTHS.datetime), 100)
+  assert.equal(scalePx(BASE_WIDTHS.sha, WIDTH_PRESETS.compact, MIN_WIDTHS.sha), 61)
   assert.equal(scalePx(BASE_WIDTHS.refs, WIDTH_PRESETS.compact, MIN_WIDTHS.refs), 128)
+})
+
+// ---- UI layout revamp 2 (P1): shrink floors replace the content lower bounds (REQ-001) ----
+
+test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes40', () => {
+  assert.deepEqual(MIN_WIDTHS, { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 })
+})
+
+test('TC-001-1 正常：scalePx 四舍五入且收缩后不低于新地板', () => {
+  for (const scale of [0.85, 1, 1.25]) {
+    assert.equal(
+      scalePx(BASE_WIDTHS.changes, scale, MIN_WIDTHS.changes),
+      Math.max(MIN_WIDTHS.changes, Math.round(BASE_WIDTHS.changes * scale))
+    )
+    assert.equal(
+      scalePx(BASE_WIDTHS.author, scale, MIN_WIDTHS.author),
+      Math.max(MIN_WIDTHS.author, Math.round(BASE_WIDTHS.author * scale))
+    )
+  }
+})
+
+test('TC-001-3 异常：预置档之外的极端 scale 也被地板 clamp', () => {
+  assert.equal(scalePx(BASE_WIDTHS.changes, 0.1, MIN_WIDTHS.changes), 40)
+  assert.equal(scalePx(BASE_WIDTHS.author, 0.2, MIN_WIDTHS.author), 40)
+  assert.equal(scalePx(BASE_WIDTHS.sha, 0.5, MIN_WIDTHS.sha), 48)
 })
 
 test('TC-004-3 异常：未提供列最小宽时回退全局最小', () => {
