@@ -8,6 +8,7 @@
 // This file is transpiled by orca plugin test and excluded from tsc -p . (tsconfig excludes *.test.tsx).
 import { assert, mount, mockHost, test } from 'orca/testing'
 import * as panel from './panel'
+import { badgeCharBudget, MESSAGE_CHAR_MAX } from './logic/table-metrics.mjs'
 import { cleanup, git, initRepo, tmpRoot } from '../tests/helpers.mjs'
 import { createWorkerRouter } from '../tests/panel-support.mjs'
 import { appendFile } from 'node:fs/promises'
@@ -1216,13 +1217,61 @@ test('TC-006 正常+边界+异常：徽章/message tooltip 携带完整值（超
     const msgButton = view.findAll({ type: 'Button' }).find((b) => b.text === '合并分支')
     assert(msgButton !== undefined, '消息 Button 应存在')
     assert.equal(msgButton.props.tooltip, '合并分支', '消息 tooltip 应为完整 message')
-    // Over-cap message: tooltip pre-ellipsized to the host 1024-char label limit
+    // Over-cap message: tooltip pre-ellipsized to the host 1024-char label limit; the button text
+    // itself is budgeted to the grow-mode cap (R-104 fix) — find it via the clipped tooltip
     const longMsg = '长'.repeat(1030)
-    const longButton = view.findAll({ type: 'Button' }).find((b) => b.text === longMsg)
+    const longButton = view.findAll({ type: 'Button' }).find((b) => String(b.props.tooltip ?? '').endsWith('…') && Array.from(String(b.props.tooltip)).length === 1024)
     assert(longButton !== undefined, '超长消息行应渲染')
     const tooltip = String(longButton.props.tooltip)
     assert.equal(Array.from(tooltip).length, 1024, '超长 tooltip 应按 1024 预省略')
     assert.ok(tooltip.endsWith('…'), '超长 tooltip 应以省略号结尾')
+    // Button text is the 80-char budgeted form, not the raw 1030-char message (R-104)
+    assert.equal(Array.from(String(longButton.text)).length, MESSAGE_CHAR_MAX, '超长消息按钮文本应按 grow 模式上限预省略')
+    assert.ok(String(longButton.text).endsWith('…'), '预算截断文本应以省略号结尾')
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'reset', '--hard', 'HEAD~1').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+test('R-104 正常+边界+异常：长消息按钮文本按列宽预算预省略，不横向溢出', async () => {
+  await ensureFixture()
+  // 105-char message: over the 80 grow cap, under the 1024 tooltip cap
+  const longMsg = `fix: ${'x'.repeat(100)}`
+  await git(root, 'commit', '--allow-empty', '-m', longMsg)
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // Grow mode (no fit override): text clipped to the conservative MESSAGE_CHAR_MAX = 80
+    const longButton = view.findAll({ type: 'Button' }).find((b) => String(b.text).startsWith('fix: '))
+    assert(longButton !== undefined, '长消息按钮应渲染')
+    assert.equal(Array.from(String(longButton.text)).length, MESSAGE_CHAR_MAX, 'grow 模式应按 80 上限预省略')
+    assert.ok(String(longButton.text).endsWith('…'), '截断文本应以省略号结尾')
+    // The full value stays reachable via the tooltip (no information loss)
+    assert.equal(longButton.props.tooltip, longMsg, 'tooltip 仍为完整 message')
+    // Short messages pass through untouched
+    assert(view.findAll({ type: 'Button' }).some((b) => b.text === '合并分支'), '短消息不应被截断')
+    // Fit-override mode: double-press the Message column name → autofit caps at 420px → the
+    // budget re-derives from the pinned width (floor(420/7) = 60)
+    const msgName = view.findAll({ type: 'Button', text: 'Message' })[0]
+    assert(msgName !== undefined, 'Message 列名按钮应存在')
+    await view.press(msgName)
+    await view.settled()
+    await view.press(msgName)
+    await view.settled()
+    const override = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
+    assert(typeof override?.message === 'number', 'message 覆盖宽度应写入 storage')
+    const fitted = view.findAll({ type: 'Button' }).find((b) => String(b.text).startsWith('fix: '))
+    assert(fitted !== undefined, 'fit 模式长消息按钮应仍渲染')
+    assert.equal(
+      Array.from(String(fitted.text)).length,
+      badgeCharBudget(override!.message),
+      'fit 模式应按覆盖宽度换算预算截断'
+    )
+    assert.ok(String(fitted.text).endsWith('…'), 'fit 模式截断文本应以省略号结尾')
     await view.unmount()
     stop()
   } finally {

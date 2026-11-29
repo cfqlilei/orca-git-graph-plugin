@@ -9,6 +9,7 @@ import {
   COL_IDS,
   formatDatetime,
   HANDLE_SLOT_PX,
+  MESSAGE_CHAR_MAX,
   MIN_COL_PX,
   MIN_WIDTHS,
   scalePx,
@@ -114,4 +115,10 @@ test('TC-001-3 异常：极窄列（收缩地板 48px）预算 6 字符，不短
   const clipped = ellipsizeRef('feature/very-long-branch-name', badgeCharBudget(MIN_WIDTHS.refs))
   assert.equal(Array.from(clipped).length, 6)
   assert.ok(clipped.endsWith('…'))
+})
+
+// ---- R-104 fix (DP-07 verifier follow-up): message button text budget (no-overflow floor) ----
+
+test('R-104 单元：grow 模式消息按钮保守字符上限常量为 80', () => {
+  assert.equal(MESSAGE_CHAR_MAX, 80)
 })
