@@ -25,7 +25,7 @@ import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
 import { stringsFor } from '../i18n.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
-import { LANE_SLOT_PX } from '../logic/lane-layout.mjs'
+import { laneTierGeometry } from '../logic/lane-layout.mjs'
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
 import { aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
@@ -74,6 +74,10 @@ export interface GraphTableProps {
   rowsBySha: Map<string, TableRowVM>
   /** Graph-column lane count (drives the column width). */
   laneCount: number
+  /** Lane density tier index (persisted layout.laneTier, DP-20261129-09). */
+  laneTier: number
+  /** Cycle the lane density tier (paired double press on the graph column header). */
+  onLaneTierCycle: () => void
   /** Currently selected row sha. */
   selectedSha: string | null
   /** Branch locate-highlight row sha. */
@@ -169,7 +173,9 @@ export function GraphTable(props: GraphTableProps) {
    * content horizontally (REQ-003); refs/message/author keep the default left alignment.
    */
   const centerColProps = (col: FixedCol) => ({ ...colProps(col), direction: 'row' as const, justify: 'center' as const })
-  const graphWidth = props.laneCount * LANE_SLOT_PX + 8
+  /** Tier geometry every LaneGlyph and the graph column width derive from (single source). */
+  const geo = laneTierGeometry(props.laneTier)
+  const graphWidth = props.laneCount * geo.slotPx + 8
   /** Fit-handle press: pairs two presses on the same handle into a fit/restore toggle (REQ-006). */
   const onFitPress = (colId: MetricColId): void => {
     const now = Date.now()
@@ -198,6 +204,19 @@ export function GraphTable(props: GraphTableProps) {
   /** Empty handle slot for data/elbow rows: a first-class 20px grid cell (REQ-001, CMP-002 slot). */
   const slot = () => <Box width={HANDLE_SLOT_PX} shrink={false} />
   /**
+   * Graph-column press: pairs two presses on the graph column name into a lane-density tier
+   * cycle (DP-20261129-09 REQ-001). It shares the single module-level pairing record with the
+   * metric fit handles — the column id 'graph' keeps the two gesture families from pairing.
+   */
+  const onGraphPress = (): void => {
+    const now = Date.now()
+    if (isDoubleClick(lastFitPress, now, 'graph')) {
+      lastFitPress = null
+      props.onLaneTierCycle()
+      return
+    }
+    lastFitPress = { colId: 'graph', time: now }
+  }  /**
    * Header handle slot: a 2×16 muted gray line centered inside the 20px slot (REQ-002, D-001 —
    * the declarative Button cannot gray its text, so the separator is a pure-visual Box; the fit
    * gesture moved onto the column-name button).
@@ -263,7 +282,11 @@ export function GraphTable(props: GraphTableProps) {
         </Box>
         {fitSlot()}
         <Box width={graphWidth} shrink={false} justify="center">
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.graph}</Text>
+          {/* Graph column name: a ghost xs Button like the metric names, carrying the paired
+              double-press tier cycle (DP-20261129-09 REQ-001); ghost keeps it visually quiet */}
+          <Button variant="ghost" size="xs" disabled={false} tooltip={t.ui.laneTierLabel} onPress={onGraphPress}>
+            {t.columns.graph}
+          </Button>
         </Box>
         {messageBox(nameButton('message', t.columns.message))}
         {fitSlot()}
@@ -300,7 +323,7 @@ export function GraphTable(props: GraphTableProps) {
                 <Box {...colProps('refs')} />
                 {slot()}
                 <Box width={graphWidth} shrink={false} justify="center">
-                  <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
+                  <LaneGlyph slots={line.slots} geo={geo} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(null)}
                 {slot()}
@@ -390,7 +413,7 @@ export function GraphTable(props: GraphTableProps) {
                 </Box>
                 {slot()}
                 <Box width={graphWidth} shrink={false} justify="center">
-                  <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
+                  <LaneGlyph slots={line.slots} geo={geo} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(
                   <Button

@@ -17,7 +17,7 @@ import {
 } from 'orca'
 import type { PanelContext } from 'orca'
 import type { CommitRow, RepoInfo } from './protocol'
-import { buildGlyphLines, laneOfSha, layoutLanes } from './logic/lane-layout.mjs'
+import { buildGlyphLines, LANE_TIERS, laneOfSha, layoutLanes } from './logic/lane-layout.mjs'
 import { compileSearch, workerSearchFields } from './logic/search-matcher.mjs'
 import { LANE_PALETTE_SIZE } from './components/LaneGlyph'
 import { RepoBar } from './components/RepoBar'
@@ -100,6 +100,9 @@ const lowerCollapsed = atom<boolean>('layout.lowerCollapsed', false, { persist: 
 // revamp 2 D-001 replaced the height-tier cycle with the fixed 3:1 split)
 const upperCollapsed = atom<boolean>('layout.upperCollapsed', false, { persist: 'storage' })
 const colWidths = atom<Record<string, number>>('layout.colWidths', {}, { persist: 'storage' })
+// Lane density tier (DP-20261129-09): the paired double press on the graph column header cycles
+// the tier; index into LANE_TIERS (0 = 12px slot / 3px line, 1 = 16px slot / 4px line)
+const laneTier = atom<number>('layout.laneTier', 0, { persist: 'storage' })
 // File-area view mode of the lower region (REQ-013)
 const fileView = atom<FileView>('layout.fileView', 'tree', { persist: 'storage' })
 // Preference read/write failure notice (TC-010-3: in-memory value kept + explicit notice, never silent)
@@ -703,6 +706,8 @@ export default function Panel() {
               lines={read(glyph).lines}
               rowsBySha={read(displayRows)}
               laneCount={read(glyph).laneCount}
+              laneTier={read(laneTier)}
+              onLaneTierCycle={() => set(laneTier, (read(laneTier) + 1) % LANE_TIERS.length)}
               selectedSha={read(selectedSha)}
               highlightSha={read(highlightSha)}
               // Message-cell row select (REQ-005, DP-07): selection supersedes nothing standing

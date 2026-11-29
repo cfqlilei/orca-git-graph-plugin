@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, NODE_ARM_PX, VERT_W_PX } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes, NODE_ARM_PX } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -265,24 +265,40 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })
 
-// ---- UI layout revamp 2 (P4): lane glyph geometry — thin 2px lines over the 24px row (REQ-006,
-// DP-06 D-002 reverts revamp 2's 3px back to the VS Code Git Graph-like thin style) ----
+// ---- Lane-density tiers (DP-20261129-09, REQ-001/REQ-002): the static 2px line constants are
+// replaced by a single-source tier table — tier 0 slot 12 / line 3, tier 1 slot 16 / line 4 ----
 
-test('TC-010-1 正常：竖线/横线厚度均为 2px', () => {
-  assert.equal(VERT_W_PX, 2)
-  assert.equal(HORZ_H_PX, 2)
+test('TC-010-1 正常：两档泳道几何 槽宽 12/16、线宽 3/4，槽宽不小于线宽', () => {
+  assert.deepEqual(LANE_TIERS, [
+    { slotPx: 12, linePx: 3 },
+    { slotPx: 16, linePx: 4 }
+  ])
+  for (let tier = 0; tier < LANE_TIERS.length; tier++) {
+    const geo = laneTierGeometry(tier)
+    assert.equal(geo.slotPx, LANE_TIERS[tier].slotPx)
+    assert.equal(geo.linePx, LANE_TIERS[tier].linePx)
+    assert.ok(geo.slotPx >= geo.linePx, '槽宽应不小于线宽')
+  }
 })
 
-test('TC-010-2 边界：elbow 上带+横线+下带高度和等于行高 24（10+2+12）', () => {
-  assert.equal(ELBOW_TOP_PX + HORZ_H_PX + ELBOW_BOTTOM_PX, LANE_ROW_PX)
+test('TC-010-2 边界：两档 elbow 上带+线宽+下带高度和恒等于行高 24', () => {
   assert.equal(LANE_ROW_PX, 24)
-  assert.deepEqual([ELBOW_TOP_PX, HORZ_H_PX, ELBOW_BOTTOM_PX], [10, 2, 12])
+  for (const tier of [0, 1]) {
+    const geo = laneTierGeometry(tier)
+    assert.equal(geo.elbowTopPx, 10)
+    assert.equal(geo.elbowTopPx + geo.linePx + geo.elbowBottomPx, LANE_ROW_PX)
+    assert.equal(geo.halfSlotPx, geo.slotPx / 2)
+  }
+  // Tier 1: 10 + 4 + 10 = 24 (the 3px tier keeps 10 + 3 + 11)
+  assert.equal(laneTierGeometry(1).elbowBottomPx, 10)
+  assert.equal(laneTierGeometry(0).elbowBottomPx, 11)
 })
 
-test('TC-010-3 异常：lane 槽宽 12 仍容纳 2px 线（常量关系不回退）', () => {
-  assert.equal(LANE_SLOT_PX, 12)
-  assert.ok(LANE_SLOT_PX >= VERT_W_PX, '槽宽应不小于线宽')
-  assert.ok(LANE_SLOT_PX >= HORZ_H_PX, '槽宽应不小于横线厚度')
+test('TC-010-3 异常：档位索引取模归一化（越界/负值回到合法档位）', () => {
+  assert.deepEqual(laneTierGeometry(2), laneTierGeometry(0))
+  assert.deepEqual(laneTierGeometry(3), laneTierGeometry(1))
+  assert.deepEqual(laneTierGeometry(-1), laneTierGeometry(1))
+  assert.deepEqual(laneTierGeometry(-2), laneTierGeometry(0))
 })
 
 // ---- Table redesign (DP-20261129-06 P1): node classes — merge/fork '◎', plain '●', WIP '○' ----

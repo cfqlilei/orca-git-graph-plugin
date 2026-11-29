@@ -44,6 +44,7 @@ const V010_UI_KEYS = [
   'filesChangedUnit',
   'filesLoadFailed',
   'headBadge',
+  'laneTierLabel',
   'loadFailed',
   'loadMoreHunks',
   'loadNewer',

@@ -15,26 +15,41 @@ export const ARM_DOWN = 2
 export const ARM_LEFT = 4
 export const ARM_RIGHT = 8
 
-// ---- Lane glyph geometry (table redesign REQ-006 / D-02): thin 2px lines tiling the 24px row,
-// in the VS Code Git Graph-like style (revamp 2's 3px reverted) ----
+// ---- Lane glyph geometry, single source (table redesign REQ-006 / DP-20261129-09): the lane
+// density tiers replace the old static 2px constants. Tier 0 keeps the default slot 12 / line 3
+// (VS Code Git Graph-like density); tier 1 widens the slot to 16 and the line to 4. The panel
+// stores the tier (layout.laneTier) and every consumer derives its geometry from this table. ----
 
-/** Single lane column width (px). */
-export const LANE_SLOT_PX = 12
+/**
+ * Lane density tiers: slot width (px) and solid line thickness (px). Index = the persisted
+ * laneTier; the double press on the graph column header cycles through them.
+ */
+export const LANE_TIERS = [
+  { slotPx: 12, linePx: 3 },
+  { slotPx: 16, linePx: 4 }
+]
 
 /** Row height (px; mirrors the table's fixed row height). */
 export const LANE_ROW_PX = 24
 
-/** Solid vertical segment width (px). */
-export const VERT_W_PX = 2
-
-/** Solid horizontal segment thickness (px). */
-export const HORZ_H_PX = 2
-
-/** Elbow upper vertical band (10 + 2 + 12 = 24 row px). */
-export const ELBOW_TOP_PX = 10
-
-/** Elbow lower vertical band (10 + 2 + 12 = 24 row px). */
-export const ELBOW_BOTTOM_PX = 12
+/**
+ * Geometry of one lane density tier; the tier index wraps modulo the table length so a stale or
+ * negative persisted value still lands on a legal tier.
+ * @param {number} tier persisted tier index
+ * @returns {{slotPx: number, linePx: number, halfSlotPx: number, elbowTopPx: number, elbowBottomPx: number}}
+ *   slot width, line thickness, half-slot stub width, and the elbow upper/lower vertical bands
+ *   (elbowTopPx 10 + linePx + elbowBottomPx always sums to LANE_ROW_PX)
+ */
+export function laneTierGeometry(tier) {
+  const entry = LANE_TIERS[((tier % LANE_TIERS.length) + LANE_TIERS.length) % LANE_TIERS.length]
+  return {
+    slotPx: entry.slotPx,
+    linePx: entry.linePx,
+    halfSlotPx: entry.slotPx / 2,
+    elbowTopPx: 10,
+    elbowBottomPx: LANE_ROW_PX - 10 - entry.linePx
+  }
+}
 
 // ---- Node-row geometry (REQ-003, DP-07; DP-08 D-203): the node slot is arm Box + Text glyph +
 // arm Box — the middle dot is a Text glyph with a solid tone (option A), the arms stay Box
