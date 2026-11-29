@@ -1214,7 +1214,7 @@ test('TC-006 正常+边界+异常：徽章/message tooltip 携带完整值（超
     const tooltip = String(longButton.props.tooltip)
     assert.equal(Array.from(tooltip).length, 1024, '超长 tooltip 应按 1024 预省略')
     assert.ok(tooltip.endsWith('…'), '超长 tooltip 应以省略号结尾')
-    // Button text is the 80-char budgeted form, not the raw 1030-char message (R-104)
+    // Button text is the MESSAGE_CHAR_MAX budgeted form, not the raw 1030-char message (R-104)
     assert.equal(Array.from(String(longButton.text)).length, MESSAGE_CHAR_MAX, '超长消息按钮文本应按 grow 模式上限预省略')
     assert.ok(String(longButton.text).endsWith('…'), '预算截断文本应以省略号结尾')
     await view.unmount()
