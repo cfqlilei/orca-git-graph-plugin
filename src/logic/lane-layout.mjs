@@ -230,3 +230,18 @@ export function buildGlyphLines(commits, layout, opts = {}) {
 function hasShift(edges, r) {
   return edges.some((e) => e.from === r && e.a !== e.b)
 }
+
+/**
+ * Lane index of a sha inside a layout (refs highlight → lane emphasis, revamp 2 REQ-003).
+ * @param {ReturnType<typeof layoutLanes>} layout layoutLanes result
+ * @param {string} sha target commit sha (the WIP virtual sha included)
+ * @returns {number | null} lane index; null when the sha is not in the layout (no highlight, no dim)
+ */
+export function laneOfSha(layout, sha) {
+  for (const item of layout.items) {
+    if (item.sha === sha) {
+      return item.laneIndex
+    }
+  }
+  return null
+}

@@ -8,8 +8,12 @@ export const MIN_COL_PX = 48
 /** Column ids carrying a dedicated minimum width. */
 export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes']
 
-/** Dedicated per-column minimum widths (px; the compact preset floors per column, not globally). */
-export const MIN_WIDTHS = { refs: 64, message: 120, author: 56, datetime: 110, sha: 64, changes: 64 }
+/**
+ * Per-column shrink floors (px): how far a column may compress before its content clips further
+ * (REQ-001, revamp 2). Columns shrink to these floors instead of holding content lower bounds, so
+ * the table never overflows the panel horizontally.
+ */
+export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 }
 
 /**
  * Base fixed widths (px) sized to the real content each column shows:

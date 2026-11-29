@@ -26,7 +26,7 @@ test('TC-004-1 正常：primaryRefOf 优先级 HEAD->分支 > 本地分支 > tag
 })
 
 test('TC-004-2 边界：ellipsizeRef 16 字符截断（15+…），恰好 16 不截', () => {
-  assert.equal(ellipsizeRef('feature/very-long-name', 16), 'feature/very-l…')
+  assert.equal(ellipsizeRef('feature/very-long-name', 16), 'feature/very-lo…')
   assert.equal(ellipsizeRef('0123456789abcdef', 16), '0123456789abcdef')
   assert.equal(ellipsizeRef('short', 16), 'short')
   assert.equal(ellipsizeRef('0123456789abcdefg', 8), '0123456…')

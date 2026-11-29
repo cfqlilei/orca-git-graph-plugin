@@ -74,3 +74,6 @@ export declare function buildGlyphLines(
   layout: LaneLayout,
   opts?: { wipSha?: string }
 ): GlyphResult
+
+/** Lane index of a sha (null when absent → no highlight, no dim). */
+export declare function laneOfSha(layout: LaneLayout, sha: string): number | null
