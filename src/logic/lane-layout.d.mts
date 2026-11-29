@@ -43,6 +43,14 @@ export declare const ARM_DOWN: number
 export declare const ARM_LEFT: number
 export declare const ARM_RIGHT: number
 
+/** Lane glyph geometry (revamp 2 REQ-008): 3px lines over the 24px row. */
+export declare const LANE_SLOT_PX: number
+export declare const LANE_ROW_PX: number
+export declare const VERT_W_PX: number
+export declare const HORZ_H_PX: number
+export declare const ELBOW_TOP_PX: number
+export declare const ELBOW_BOTTOM_PX: number
+
 /** Single-slot glyph (null = empty slot). */
 export interface GlyphSlot {
   char: string

@@ -30,6 +30,8 @@ export interface LowerRegionProps {
   /** Lower-region collapsed state (remembered via atom persist, TC-010). */
   collapsed: boolean
   onToggleCollapsed: () => void
+  /** Fill the main area when the upper region is collapsed (the sibling's share frees up). */
+  grow?: boolean
   /** Selected commit sha ('WIP' for the working-tree row, REQ-012). */
   selectedSha: string | null
   /** File-area view mode (remembered via atom persist, REQ-013). */
@@ -72,7 +74,7 @@ export function LowerRegion(props: LowerRegionProps) {
   // Selected-commit row content: the WIP row shows its message text, commits their short sha
   const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? t.ui.wipRowMessage : props.selectedSha.slice(0, 7)
   return (
-    <Box direction="column" gap="sm" border={true} padding="sm">
+    <Box direction="column" gap="sm" border={true} padding="sm" grow={props.grow} height={props.collapsed ? undefined : '25%'}>
       <Row gap="xs" align="center">
         <IconButton
           icon={props.collapsed ? 'expand' : 'collapse'}
@@ -82,7 +84,7 @@ export function LowerRegion(props: LowerRegionProps) {
           disabled={false}
           onPress={props.onToggleCollapsed}
         />
-        <Text size="sm" weight="semibold">{t.ui.lowerRegionTitle}</Text>
+        <Text size="xs" weight="semibold">{t.ui.lowerRegionTitle}</Text>
         {stats !== null ? (
           <Text size="xs" muted>
             {stats}
@@ -90,7 +92,7 @@ export function LowerRegion(props: LowerRegionProps) {
         ) : null}
       </Row>
       {props.collapsed ? null : (
-        <Box direction="column" gap="sm">
+        <Box direction="column" gap="sm" grow scroll="y">
           {selectedCode !== null ? (
             <Row gap="xs" align="center">
               <Text size="xs" muted>{t.ui.selectedCommitLabel}</Text>
@@ -117,34 +119,30 @@ export function LowerRegion(props: LowerRegionProps) {
               onChange={(value) => props.onViewChange(value === 'list' ? 'list' : 'tree')}
             >
               <Tab value="tree" label={t.ui.fileViewTree} icon="folder">
-                <Box direction="column" gap="none" height={180} scroll="y" shrink={false}>
-                  <FileTree
-                    locale={props.locale}
-                    nodes={props.treeNodes}
-                    viewMode="tree"
-                    collapsed={props.collapsedDirs}
-                    onToggleDir={props.onToggleDir}
-                    selectedFile={props.selectedFile}
-                    onSelectFile={props.onSelectFile}
-                    rowCap={props.fileRowCap}
-                    onRaiseCap={props.onRaiseFiles}
-                  />
-                </Box>
+                <FileTree
+                  locale={props.locale}
+                  nodes={props.treeNodes}
+                  viewMode="tree"
+                  collapsed={props.collapsedDirs}
+                  onToggleDir={props.onToggleDir}
+                  selectedFile={props.selectedFile}
+                  onSelectFile={props.onSelectFile}
+                  rowCap={props.fileRowCap}
+                  onRaiseCap={props.onRaiseFiles}
+                />
               </Tab>
               <Tab value="list" label={t.ui.fileViewList} icon="file-text">
-                <Box direction="column" gap="none" height={180} scroll="y" shrink={false}>
-                  <FileTree
-                    locale={props.locale}
-                    nodes={props.treeNodes}
-                    viewMode="list"
-                    collapsed={props.collapsedDirs}
-                    onToggleDir={props.onToggleDir}
-                    selectedFile={props.selectedFile}
-                    onSelectFile={props.onSelectFile}
-                    rowCap={props.fileRowCap}
-                    onRaiseCap={props.onRaiseFiles}
-                  />
-                </Box>
+                <FileTree
+                  locale={props.locale}
+                  nodes={props.treeNodes}
+                  viewMode="list"
+                  collapsed={props.collapsedDirs}
+                  onToggleDir={props.onToggleDir}
+                  selectedFile={props.selectedFile}
+                  onSelectFile={props.onSelectFile}
+                  rowCap={props.fileRowCap}
+                  onRaiseCap={props.onRaiseFiles}
+                />
               </Tab>
             </Tabs>
           )}

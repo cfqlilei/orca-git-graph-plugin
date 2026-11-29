@@ -44,7 +44,6 @@ export interface Strings {
     upperRegionTitle: string
     upperCollapseLabel: string
     upperExpandLabel: string
-    upperHeightLabel: string
     colFitLabel: string
     refsMoreLabel: string
     lowerCollapseLabel: string

@@ -86,7 +86,6 @@ const V010_UI_KEYS = [
   'truncatedTitle',
   'upperCollapseLabel',
   'upperExpandLabel',
-  'upperHeightLabel',
   'upperRegionTitle',
   'widthCompact',
   'widthNormal',

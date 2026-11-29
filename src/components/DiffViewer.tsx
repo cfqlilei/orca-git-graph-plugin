@@ -163,7 +163,7 @@ export function DiffViewer(props: DiffViewerProps) {
           <Text size="xs">{t.ui.truncatedDesc}</Text>
         </Callout>
       ) : null}
-      <Box direction="column" gap="none" height={320} scroll="y" shrink={false}>
+      <Box direction="column" gap="none">
         {rendered.map((part, index) => (
           <Box key={`hunk-${index}`} direction="column" gap="none" shrink={false}>
             <Text size="xs" muted weight="semibold">{part.hunk.header}</Text>

@@ -9,7 +9,7 @@ import {
   plugin,
   read,
   set,
-  Stack,
+  Box,
   Text,
   Callout,
   Button,
@@ -23,8 +23,7 @@ import { LANE_PALETTE_SIZE } from './components/LaneGlyph'
 import { RepoBar } from './components/RepoBar'
 import { commitToVM, GraphTable } from './components/GraphTable'
 import type { TableRowVM } from './components/GraphTable'
-import { nextTier, UpperRegion } from './components/UpperRegion'
-import type { UpperHeightTier } from './components/UpperRegion'
+import { UpperRegion } from './components/UpperRegion'
 import { WIDTH_PRESETS } from './logic/table-metrics.mjs'
 import type { WidthPreset } from './logic/table-metrics.mjs'
 import { buildFileTree } from './components/FileTree'
@@ -97,9 +96,9 @@ const diffRowCap = atom(DIFF_ROW_WINDOW)
 // Layout memory (P6, persisted to storage, TC-010)
 const widthPreset = atom<WidthPreset>('layout.widthPreset', 'normal', { persist: 'storage' })
 const lowerCollapsed = atom<boolean>('layout.lowerCollapsed', false, { persist: 'storage' })
-// Revamp layout memory: upper-region shell state and per-column fit overrides (REQ-006/007/008)
+// Revamp layout memory: upper-region shell state and per-column fit overrides (REQ-006/007;
+// revamp 2 D-001 replaced the height-tier cycle with the fixed 3:1 split)
 const upperCollapsed = atom<boolean>('layout.upperCollapsed', false, { persist: 'storage' })
-const upperHeight = atom<UpperHeightTier>('layout.upperHeight', 'sm', { persist: 'storage' })
 const colWidths = atom<Record<string, number>>('layout.colWidths', {}, { persist: 'storage' })
 // File-area view mode of the lower region (REQ-013)
 const fileView = atom<FileView>('layout.fileView', 'tree', { persist: 'storage' })
@@ -632,7 +631,7 @@ export default function Panel() {
   const compiled = read(compiledSearch)
   const rowsEmpty = repoList.length > 0 && read(displayRows).size === 0
   return (
-    <Stack gap="md">
+    <Box direction="column" gap="md" grow>
       <RepoBar
         locale={env.locale}
         repos={repoList}
@@ -674,6 +673,9 @@ export default function Panel() {
           <Text size="xs">{read(prefWarning)}</Text>
         </Callout>
       ) : null}
+      {/* Main area (revamp 2 REQ-006): upper 75% + 1px divider + lower 25% inside one grow column;
+          a collapsed region frees its share and the sibling grows into it */}
+      <Box direction="column" gap="none" grow>
       {err !== null ? (
         <Callout tone="danger" title={t.ui.loadFailed}>
           <Text size="xs">{err}</Text>
@@ -687,8 +689,7 @@ export default function Panel() {
           repoName={read(currentRepo)?.name ?? null}
           collapsed={read(upperCollapsed)}
           onToggleCollapsed={() => set(upperCollapsed, !read(upperCollapsed))}
-          heightTier={read(upperHeight)}
-          onCycleHeight={() => set(upperHeight, nextTier(read(upperHeight)))}
+          grow={read(lowerCollapsed)}
         >
           {repoList.length === 0 && !read(loading) ? (
             <EmptyState icon="branch" title={t.ui.noReposTitle} description={t.ui.noReposDesc} />
@@ -734,11 +735,13 @@ export default function Panel() {
           )}
         </UpperRegion>
       )}
+      <Box height={1} background="muted" shrink={false} />
       {read(repoKey) !== null ? (
         <LowerRegion
           locale={env.locale}
           collapsed={read(lowerCollapsed)}
           onToggleCollapsed={() => set(lowerCollapsed, !read(lowerCollapsed))}
+          grow={read(upperCollapsed)}
           selectedSha={read(selectedSha)}
           fileView={read(fileView)}
           onViewChange={(view) => set(fileView, view)}
@@ -786,9 +789,10 @@ export default function Panel() {
           }}
         />
       ) : null}
+      </Box>
       <Text muted size="xs">
         {read(rootPath) !== null ? `${t.ui.workspaceRootPrefix}${read(rootPath)}` : t.ui.loading}
       </Text>
-    </Stack>
+    </Box>
   )
 }

@@ -14,6 +14,26 @@ export const ARM_DOWN = 2
 export const ARM_LEFT = 4
 export const ARM_RIGHT = 8
 
+// ---- Lane glyph geometry (revamp 2 REQ-008): 3px lines tiling the 24px row ----
+
+/** Single lane column width (px). */
+export const LANE_SLOT_PX = 12
+
+/** Row height (px; mirrors the table's fixed row height). */
+export const LANE_ROW_PX = 24
+
+/** Solid vertical segment width (px). */
+export const VERT_W_PX = 3
+
+/** Solid horizontal segment thickness (px). */
+export const HORZ_H_PX = 3
+
+/** Elbow upper vertical band (10 + 3 + 11 = 24 row px). */
+export const ELBOW_TOP_PX = 10
+
+/** Elbow lower vertical band (10 + 3 + 11 = 24 row px). */
+export const ELBOW_BOTTOM_PX = 11
+
 /** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
   [ARM_UP | ARM_DOWN]: '│',
