@@ -35,11 +35,12 @@ export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }
 export const HANDLE_SLOT_PX = 20
 
 /**
- * Approximate per-character width (px) of the refs badge text (text-xs 12px average; acceptance
- * fixes REQ-001, DP-20261129-07). Calibrated against real renders — a drift only moves the cut
- * point, the Button cell still clips via its own layout.
+ * Approximate per-character width (px) of text-xs content (12px Geist digit/letter upper bound;
+ * DP-08 D-202, REQ-003). Single source for the badge budget and the autofit estimate — 7 undershot
+ * the real fixed-column text width, so an autofit datetime/sha column clipped its text. A drift
+ * only moves the cut point, the Button cell still clips via its own layout.
  */
-export const CHAR_PX = 7
+export const CHAR_PX = 8
 
 /**
  * Character budget for the refs badge at a given effective column width (REQ-001, DP-07): the
@@ -53,12 +54,14 @@ export function badgeCharBudget(widthPx) {
 
 /**
  * Conservative character cap for the message button text while the column grows (R-104 fix,
- * DP-07 verifier follow-up): the host Button is whitespace-nowrap shrink-0 (no truncation), and
- * the panel width is unknown at render time in grow mode, so a fixed budget keeps any message
- * inside the narrowest realistic panel (80 × 7px ≈ 560px); wider panels show up to the cap and
- * reach the full value via the tooltip.
+ * DP-07; DP-08 D-204 lowers it 80 → 64). Capability ceiling, disclosed: the host Button is
+ * whitespace-nowrap shrink-0 (no truncation) and the panel width is unknown at render time in
+ * grow mode, so a message longer than the panel's leftover width can still push the columns
+ * right of their header positions (F-210). 64×8=512px covers conventional ≤72-char subjects'
+ * visible body and lowers the overflow odds; the full value stays reachable via the tooltip.
+ * The solid fix needs host-side panel-width awareness (tracked in the Orca host issue).
  */
-export const MESSAGE_CHAR_MAX = 80
+export const MESSAGE_CHAR_MAX = 64
 
 /**
  * Base width × preset scale, rounded and clamped to the column minimum.

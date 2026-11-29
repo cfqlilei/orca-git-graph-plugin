@@ -1,8 +1,16 @@
 // TC-005 (revamp, REQ-006): double-press column autofit state machine — pure functions in
 // src/logic/col-autofit.mjs (pairing window, same-column matching, content width with cap).
+// TC-003 (DP-08 REQ-003): the estimate is single-sourced on CHAR_PX (D-202) and fixed-length
+// columns never undershoot their real text width after autofit.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick } from '../src/logic/col-autofit.mjs'
+import { badgeCharBudget, CHAR_PX } from '../src/logic/table-metrics.mjs'
+
+const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
 test('TC-005-1 正常：同列两次按压间隔 300ms 判定双击', () => {
   assert.equal(isDoubleClick({ colId: 'author', time: 1000 }, 1300, 'author'), true)
@@ -26,10 +34,10 @@ test('TC-005-1 正常：内容驱动宽度 = 最长内容 + padding，封顶 420
   ]
   // Longest content (61 chars) exceeds the cap → capped
   assert.equal(autofitWidth(rows, 'message'), AUTOFIT_MAX_PX)
-  // Short content measures exactly: 'feat: add b' = 11 units → 11 × 7 + 16
-  assert.equal(autofitWidth([{ message: 'feat: add b' }], 'message'), 11 * 7 + 16)
+  // Short content measures exactly: 'feat: add b' = 11 units → 11 × CHAR_PX + 16
+  assert.equal(autofitWidth([{ message: 'feat: add b' }], 'message'), 11 * CHAR_PX + 16)
   // CJK characters count double units
-  assert.equal(autofitWidth([{ author: '主干部署' }], 'author'), 8 * 7 + 16)
+  assert.equal(autofitWidth([{ author: '主干部署' }], 'author'), 8 * CHAR_PX + 16)
   // Very long content hits the cap
   assert.equal(autofitWidth([{ message: 'x'.repeat(200) }], 'message'), AUTOFIT_MAX_PX)
 })
@@ -37,4 +45,32 @@ test('TC-005-1 正常：内容驱动宽度 = 最长内容 + padding，封顶 420
 test('TC-005-3 异常：空数据页自适应宽度回退默认（返回 0）', () => {
   assert.equal(autofitWidth([], 'message'), 0)
   assert.equal(autofitWidth([{ author: '' }, { author: '' }], 'author'), 0)
+})
+
+// ---- DP-08 (REQ-003): estimate single-sourcing and fixed-length column safety ----
+
+test('TC-003-1 正常：估宽引用 CHAR_PX 单源（col-autofit 无硬编码字宽常量）', async () => {
+  const source = await readFile(join(srcRoot, 'logic', 'col-autofit.mjs'), 'utf8')
+  assert.ok(
+    source.includes('CHAR_PX'),
+    'col-autofit.mjs 应引用 table-metrics 的 CHAR_PX（单源）'
+  )
+  assert.ok(
+    !/\*\s*7\b/.test(source),
+    'col-autofit.mjs 不应再硬编码 7px/字符字宽（D-202 双常量缺陷）'
+  )
+})
+
+test('TC-003-2 边界：datetime 16 字符 autofit 宽度 ≥ 真实文本宽（不触发截断）', () => {
+  const width = autofitWidth([{ datetime: '2026/11/29 16:37' }], 'datetime')
+  assert.equal(width, 16 * CHAR_PX + 16)
+  // 12px Geist digit/slash real width upper bound ≈ 7.5px/char → 16×7.5 = 120
+  assert.ok(width >= 16 * 7.5 + 16, 'autofit 宽度应不低于 16 字符真实文本宽（REQ-003 不裁剪）')
+})
+
+test('TC-003-3 异常：sha 与徽章预算随 CHAR_PX 常量联动（常量改值预算随动）', () => {
+  // sha 7 chars derives from the same constant chain
+  assert.equal(autofitWidth([{ sha: '784361f' }], 'sha'), 7 * CHAR_PX + 16)
+  // badge budget re-derives from CHAR_PX (a constant bump moves the truncation point)
+  assert.equal(badgeCharBudget(150), Math.floor(150 / CHAR_PX))
 })

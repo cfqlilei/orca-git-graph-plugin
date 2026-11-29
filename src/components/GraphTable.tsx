@@ -223,12 +223,15 @@ export function GraphTable(props: GraphTableProps) {
       {label}
     </Button>
   )
-  /** Message cell: fixed width while a fit override exists, growing otherwise (REQ-003/006). */
+  /** Message cell: fixed width while a fit override exists, growing otherwise (REQ-003/006).
+   *  D-205 (DP-08 REQ-001): explicit row anchoring — an unset direction defaults to column, which
+   *  stretches the child Button and centers its label mid-column (F-209); the header name then
+   *  loses the shared left start with the row message texts. */
   const messageBox = (content: OrcaNode) =>
     props.colWidths.message !== undefined ? (
-      <Box width={props.colWidths.message} shrink={false}>{content}</Box>
+      <Box direction="row" align="center" width={props.colWidths.message} shrink={false}>{content}</Box>
     ) : (
-      <Box grow shrink minWidth={MIN_WIDTHS.message}>{content}</Box>
+      <Box direction="row" align="center" grow shrink minWidth={MIN_WIDTHS.message}>{content}</Box>
     )
   if (props.loading) {
     return (
@@ -255,7 +258,7 @@ export function GraphTable(props: GraphTableProps) {
       {/* Left column group grows so the message cell absorbs the remaining panel width (REQ-003);
           slots after refs and message mirror the data/elbow skeletons (REQ-001) */}
       <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
-        <Box {...colProps('refs')}>
+        <Box {...colProps('refs')} direction="row" align="center">
           {nameButton('refs', t.columns.refs)}
         </Box>
         {fitSlot()}
@@ -264,7 +267,7 @@ export function GraphTable(props: GraphTableProps) {
         </Box>
         {messageBox(nameButton('message', t.columns.message))}
         {fitSlot()}
-        <Box {...colProps('author')}>
+        <Box {...colProps('author')} direction="row" align="center">
           {nameButton('author', t.columns.author)}
         </Box>
       </Box>

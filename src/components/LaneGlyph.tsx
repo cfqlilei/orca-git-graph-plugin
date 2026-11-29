@@ -1,13 +1,13 @@
-// CMP-003 LaneGlyph: single-row lane glyph rendered as solid Box segments (table redesign REQ-006).
+// CMP-003 LaneGlyph: single-row lane glyph — solid Box line segments + Text node glyphs.
 // Full-height 2px verticals pass through rows seamlessly (the old box-drawing Text glyphs left
 // font-metric gaps between rows); elbow rows compose 10/12px vertical bands + half-slot
 // horizontal stubs from the arm mask (10 + 2 + 12 = 24 row px).
-// Acceptance fixes (DP-20261129-07): nodes are geometric too — three stacked segments (upper arm
-// 2×8 + dot 8×8 + lower arm 2×8 = 24px zero gap, REQ-003), solid dots for plain commits, rings
-// for merge/fork junctions and the WIP hollow node (border warning), and the palette order is
-// accent → warning → danger → success → neutral (REQ-004). Geometry constants live in
-// ./logic/lane-layout.mjs (node --test covers the relations directly).
-import { Box } from 'orca'
+// DP-07 acceptance kept the geometry; DP-08 D-203 (REQ-002, option A) switches the node dot back
+// to a Text glyph — the host Box background is a 10–14% washed surface tint (F-202), dim in dark
+// themes, while Text tone maps to solid theme-adaptive colors (F-203). Plain commits render '●',
+// merge/fork junctions '◎', the WIP hollow node '○' (warning); arms stay Box segments so the
+// verticals still tile across rows. Geometry constants live in ./logic/lane-layout.mjs.
+import { Box, Text } from 'orca'
 import type { GlyphSlot } from '../logic/lane-layout.mjs'
 import {
   ARM_DOWN,
@@ -20,7 +20,6 @@ import {
   LANE_ROW_PX,
   LANE_SLOT_PX,
   NODE_ARM_PX,
-  NODE_DOT_PX,
   VERT_W_PX
 } from '../logic/lane-layout.mjs'
 
@@ -50,26 +49,22 @@ function toneOf(slot: GlyphSlot): LaneTone {
 const NODE_CHARS = new Set(['●', '◎', '○'])
 
 /**
- * Geometric node row (REQ-003, DP-07): upper arm 2×8 + dot 8×8 + lower arm 2×8 stacked in a
- * zero-gap column — the verticals tile straight through the dot. Plain commits render a solid
- * dot (radius full + background tone); merge/fork junctions and the WIP hollow node a ring
- * (radius full + border tone, transparent fill; WIP keeps its warning hue). A missing arm
- * renders its segment transparent so the 24px row geometry never collapses.
+ * Node glyph row (REQ-003, DP-07; D-203 option A): upper arm 2×8 Box + dot Text glyph + lower
+ * arm 2×8 Box stacked in a zero-gap column — the verticals tile straight through the glyph slot.
+ * Plain commits render '●' (lane tone), merge/fork junctions '◎' (lane tone), the WIP hollow
+ * node '○' (warning hue; neutral when dimmed). Text tone is solid and theme-adaptive (F-203);
+ * the glyph is independent, no cross-row continuity requirement. A missing arm renders its
+ * segment transparent so the 24px row geometry never collapses.
  */
 function NodeGlyph(props: { slot: GlyphSlot; tone: DimmedTone; dimmed: boolean }) {
   const { slot, tone, dimmed } = props
   const up = ((slot.mask ?? 0) & ARM_UP) !== 0
   const down = ((slot.mask ?? 0) & ARM_DOWN) !== 0
-  const solid = slot.char === '●'
-  const ringTone: DimmedTone = slot.char === '○' ? (dimmed ? 'neutral' : 'warning') : tone
+  const glyphTone: DimmedTone = slot.char === '○' ? (dimmed ? 'neutral' : 'warning') : tone
   return (
     <Box direction="column" align="center" shrink={false}>
       <Box width={VERT_W_PX} height={NODE_ARM_PX} background={up ? tone : 'none'} shrink={false} />
-      {solid ? (
-        <Box width={NODE_DOT_PX} height={NODE_DOT_PX} radius="full" background={tone} shrink={false} />
-      ) : (
-        <Box width={NODE_DOT_PX} height={NODE_DOT_PX} radius="full" border={ringTone} shrink={false} />
-      )}
+      <Text size="xs" tone={glyphTone}>{slot.char}</Text>
       <Box width={VERT_W_PX} height={NODE_ARM_PX} background={down ? tone : 'none'} shrink={false} />
     </Box>
   )

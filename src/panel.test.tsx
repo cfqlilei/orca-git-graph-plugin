@@ -83,10 +83,10 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     assert(texts.some((value) => value.includes('合并分支')), '合并提交信息应渲染')
     assert(texts.some((value) => value.includes('分支提交')), '分支提交信息应渲染')
     assert(texts.some((value) => value.includes('初始提交')), '初始提交信息应渲染')
-    // Node dots are geometric since DP-07 REQ-003: solid 8×8 radius-full Box with a tone background
+    // Node dots are Text glyphs since DP-08 D-203 (option A): solid theme-adaptive tone
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 8 && element.props.height === 8 && element.props.radius === 'full'),
-      '节点圆点应渲染为 8×8 几何圆点'
+      view.findAll({ type: 'Text' }).some((element) => ['●', '◎'].includes(element.text)),
+      '节点圆点应渲染为 ●/◎ 字形 Text（实色 tone）'
     )
     // REQ-008 (table redesign D-002): lane lines render as 2px solid Box segments (verticals 2×24
     // through rows, elbow 2×10/2×12 bands + 6×2 half-slot horizontal stubs), no box-drawing Text glyphs
@@ -112,10 +112,10 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     )
     // -- WIP virtual row --
     assert(texts.some((value) => value.includes('Working changes')), 'WIP virtual row should render on top')
-    // WIP hollow node: geometric warning ring since DP-07 REQ-003
+    // WIP hollow node: ○ Text glyph with warning tone since DP-08 D-203 (option A)
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 8 && element.props.height === 8 && element.props.radius === 'full' && element.props.border === 'warning'),
-      'WIP 虚线节点应渲染为 warning 空心环'
+      view.findAll({ type: 'Text' }).some((element) => element.text === '○' && element.props.tone === 'warning'),
+      'WIP 虚线节点应渲染为 ○ warning 字形'
     )
     // -- branch switch locate-and-highlight --
     const selects = view.findAll({ type: 'Select' })

@@ -36,12 +36,9 @@ export const ELBOW_TOP_PX = 10
 /** Elbow lower vertical band (10 + 2 + 12 = 24 row px). */
 export const ELBOW_BOTTOM_PX = 12
 
-// ---- Node-row geometry (acceptance fixes REQ-003, DP-20261129-07): the node is three stacked
-// solid Box segments — upper arm 2×8 + dot 8×8 + lower arm 2×8 = 24px with zero gap, so the
-// verticals tile straight through the dot (the old Text glyphs left font-metric gaps). ----
-
-/** Node dot diameter (px): solid (plain commits) or ring (merge/fork/WIP) middle segment. */
-export const NODE_DOT_PX = 8
+// ---- Node-row geometry (REQ-003, DP-07; DP-08 D-203): the node slot is arm Box + Text glyph +
+// arm Box — the middle dot is a Text glyph with a solid tone (option A), the arms stay Box
+// segments so the verticals still tile across rows. ----
 
 /** Node upper/lower vertical arm height (px); a missing arm renders its segment transparent. */
 export const NODE_ARM_PX = 8

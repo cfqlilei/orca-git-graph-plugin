@@ -2,6 +2,10 @@
 // The host exposes no pointer/drag events (F-01), so column fitting is a double-press on a small
 // header handle: two presses on the same handle within the pairing window toggle the column
 // between its content-driven width and the preset default.
+// DP-08 D-202 (REQ-003): the per-character estimate is single-sourced on table-metrics CHAR_PX —
+// the old local 7px constant drifted from the badge budget and undershot real text widths.
+
+import { CHAR_PX } from './table-metrics.mjs'
 
 /** Double-press pairing window (ms; two presses on the same handle within it count as one double). */
 export const DOUBLE_PRESS_MS = 400
@@ -42,7 +46,7 @@ export function autofitWidth(rows, colId) {
   if (maxUnits === 0) {
     return 0
   }
-  return Math.min(AUTOFIT_MAX_PX, maxUnits * 7 + AUTOFIT_PADDING_PX)
+  return Math.min(AUTOFIT_MAX_PX, maxUnits * CHAR_PX + AUTOFIT_PADDING_PX)
 }
 
 /**

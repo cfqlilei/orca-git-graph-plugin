@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, NODE_ARM_PX, NODE_DOT_PX, VERT_W_PX } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, NODE_ARM_PX, VERT_W_PX } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -318,12 +318,14 @@ test('TC-006-3 异常：WIP 虚拟节点优先分级为 ○（有父也不改环
 })
 
 // ---- Acceptance fixes (DP-20261129-07 P1): geometric node rows (REQ-003) and the unified
-// lane color source (REQ-004) ----
+// lane color source (REQ-004); DP-08 D-203: the middle dot is a Text glyph (option A), only the
+// arms keep Box geometry ----
 
-test('TC-003-1 正常：节点几何常量 上臂8+点径8+下臂8=24 零间隙', () => {
-  assert.equal(NODE_DOT_PX, 8)
+test('TC-003-1 正常：节点臂几何常量 上臂8+下臂8，圆点为 Text 字形（D-203）', () => {
   assert.equal(NODE_ARM_PX, 8)
-  assert.equal(NODE_ARM_PX + NODE_DOT_PX + NODE_ARM_PX, LANE_ROW_PX)
+  assert.equal(NODE_ARM_PX * 2, 16)
+  // The Text glyph line fills the remaining row height (LANE_ROW_PX 24 - arms 16)
+  assert.ok(NODE_ARM_PX * 2 < LANE_ROW_PX)
 })
 
 test('TC-003-2 边界：节点槽 mask 只含上下臂位（无 LEFT/RIGHT）', () => {
