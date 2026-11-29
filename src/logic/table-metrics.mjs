@@ -52,6 +52,15 @@ export function badgeCharBudget(widthPx) {
 }
 
 /**
+ * Conservative character cap for the message button text while the column grows (R-104 fix,
+ * DP-07 verifier follow-up): the host Button is whitespace-nowrap shrink-0 (no truncation), and
+ * the panel width is unknown at render time in grow mode, so a fixed budget keeps any message
+ * inside the narrowest realistic panel (80 × 7px ≈ 560px); wider panels show up to the cap and
+ * reach the full value via the tooltip.
+ */
+export const MESSAGE_CHAR_MAX = 80
+
+/**
  * Base width × preset scale, rounded and clamped to the column minimum.
  * @param {number} base base width (px)
  * @param {number} scale preset scale factor

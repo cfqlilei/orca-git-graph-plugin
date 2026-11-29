@@ -17,5 +17,7 @@ export declare const HANDLE_SLOT_PX: number
 export declare const CHAR_PX: number
 /** Character budget for the refs badge at a given effective column width (REQ-001, DP-07). */
 export declare function badgeCharBudget(widthPx: number): number
+/** Conservative message button text cap while the message column grows (R-104 fix, DP-07). */
+export declare const MESSAGE_CHAR_MAX: number
 export declare function scalePx(base: number, scale: number, min?: number): number
 export declare function formatDatetime(iso: string): string

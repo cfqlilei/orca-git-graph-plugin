@@ -17,7 +17,9 @@
 // Acceptance fixes (DP-20261129-07): the primary badge truncates against the effective refs
 // column width (REQ-001), the +N expansion is a vertical list of exactly the extra refs (REQ-002),
 // the message cell is a pressable row-select vehicle whose tooltip carries the full value, like
-// the badge's (REQ-005/006).
+// the badge's (REQ-005/006). R-104 fix (verifier follow-up): the host Button never truncates its
+// text, so the message button text is budgeted — the pinned autofit width drives the cap, and the
+// grow mode falls back to a conservative constant — while the tooltip keeps the full value.
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
@@ -28,7 +30,7 @@ import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
 import { aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MESSAGE_CHAR_MAX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LaneGlyph } from './LaneGlyph'
 
@@ -395,7 +397,12 @@ export function GraphTable(props: GraphTableProps) {
                     tooltip={ellipsizeLabel(row.message)}
                     onPress={() => props.onRowSelect(row.sha)}
                   >
-                    {row.message}
+                    {ellipsizeLabel(
+                      row.message,
+                      props.colWidths.message !== undefined
+                        ? badgeCharBudget(props.colWidths.message)
+                        : MESSAGE_CHAR_MAX
+                    )}
                   </Button>
                 )}
                 {slot()}
