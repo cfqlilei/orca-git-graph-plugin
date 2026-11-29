@@ -3,6 +3,10 @@
 // share of the main area with a single vertical scroll; the height-tier cycle is gone (no drag
 // events in declarative panels, user ruling 1C). Mirrors LowerRegion's collapse pattern; both
 // persist through the panel's layout atoms.
+// minHeight={0} (A-001/D-004): a flex column item's automatic minimum is its content height, so a
+// table taller than the share pushed the region past 75% and squeezed the lower region off screen.
+// The panel root and main-area boxes zero their minimum too — one survivor on the chain regrows
+// the panel — and the inner scroll box then scrolls inside the share instead.
 import { Box, IconButton, Row, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import { stringsFor } from '../i18n.mjs'
@@ -29,7 +33,13 @@ export function UpperRegion(props: UpperRegionProps) {
   const t = stringsFor(props.locale)
   const title = t.ui.upperRegionTitle.replace('{repo}', props.repoName ?? '–')
   return (
-    <Box direction="column" gap="sm" grow={props.grow} height={props.collapsed ? undefined : '75%'}>
+    <Box
+      direction="column"
+      gap="sm"
+      grow={props.grow}
+      height={props.collapsed ? undefined : '75%'}
+      minHeight={0}
+    >
       <Row gap="xs" align="center">
         <IconButton
           icon={props.collapsed ? 'expand' : 'collapse'}

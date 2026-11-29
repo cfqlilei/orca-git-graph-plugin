@@ -631,7 +631,10 @@ export default function Panel() {
   const compiled = read(compiledSearch)
   const rowsEmpty = repoList.length > 0 && read(displayRows).size === 0
   return (
-    <Box direction="column" gap="md" grow>
+    // minHeight={0} on the root, the main area and both regions (A-001/D-004): every flex column
+    // on the height chain would otherwise impose its content minimum, so a tall table grew the
+    // panel past the viewport and pushed the divider, lower region and footer out of sight.
+    <Box direction="column" gap="md" grow minHeight={0}>
       <RepoBar
         locale={env.locale}
         repos={repoList}
@@ -674,8 +677,9 @@ export default function Panel() {
         </Callout>
       ) : null}
       {/* Main area (revamp 2 REQ-006): upper 75% + 1px divider + lower 25% inside one grow column;
-          a collapsed region frees its share and the sibling grows into it */}
-      <Box direction="column" gap="none" grow>
+          a collapsed region frees its share and the sibling grows into it. Each region zeroes its
+          flex content minimum (A-001) so tall content scrolls inside the share, never past it */}
+      <Box direction="column" gap="none" grow minHeight={0}>
       {err !== null ? (
         <Callout tone="danger" title={t.ui.loadFailed}>
           <Text size="xs">{err}</Text>

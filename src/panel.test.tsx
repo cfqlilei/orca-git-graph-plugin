@@ -558,18 +558,31 @@ test('TC-008-1 正常：上下区 3:1 固定比例 + 1px 分隔条 + 根为 grow
     assert.deepEqual(view.errors, [], '树校验零错误')
     // Panel root is a grow Box, not a Stack
     assert.equal(view.findAll({ type: 'Stack' }).length, 0, '面板根不应为 Stack')
-    // Upper region: height 75% containing the commit-history title
+    // A-001: every flex column on the height chain zeroes its content minimum (root, main area,
+    // both regions) — any survivor would grow the panel past the viewport under tall content
+    const minHeightZeroBoxes = countNodes(view.drawnTree(), (n) => n.type === 'Box' && n.props?.minHeight === 0)
+    assert.equal(minHeightZeroBoxes, 4, '高度链上应有 4 个 minHeight 0 的 Box（根/主区/上区/下区）')
+    // Upper region: height 75% + minHeight 0 (A-001: the flex content minimum would otherwise
+    // push the share past 75% when the table is taller) containing the commit-history title
     const upper = findNode(
       view.drawnTree(),
-      (n) => n.type === 'Box' && n.props?.height === '75%' && subtreeText(n).includes('Commit history')
+      (n) =>
+        n.type === 'Box' &&
+        n.props?.height === '75%' &&
+        n.props?.minHeight === 0 &&
+        subtreeText(n).includes('Commit history')
     )
-    assert(upper !== null, '上区容器应为 75% 高度')
-    // Lower region: height 25% containing the changes title
+    assert(upper !== null, '上区容器应为 75% 高度且 minHeight 0（内容超出份额时不撑破比例）')
+    // Lower region: height 25% + minHeight 0 containing the changes title
     const lower = findNode(
       view.drawnTree(),
-      (n) => n.type === 'Box' && n.props?.height === '25%' && subtreeText(n).includes('Changes')
+      (n) =>
+        n.type === 'Box' &&
+        n.props?.height === '25%' &&
+        n.props?.minHeight === 0 &&
+        subtreeText(n).includes('Changes')
     )
-    assert(lower !== null, '下区容器应为 25% 高度')
+    assert(lower !== null, '下区容器应为 25% 高度且 minHeight 0（内容超出份额时不撑破比例）')
     // Divider: a standalone 1px muted shrink-locked Box between the regions
     const divider = countNodes(
       view.drawnTree(),

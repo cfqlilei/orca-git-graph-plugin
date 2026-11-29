@@ -74,7 +74,17 @@ export function LowerRegion(props: LowerRegionProps) {
   // Selected-commit row content: the WIP row shows its message text, commits their short sha
   const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? t.ui.wipRowMessage : props.selectedSha.slice(0, 7)
   return (
-    <Box direction="column" gap="sm" border={true} padding="sm" grow={props.grow} height={props.collapsed ? undefined : '25%'}>
+    // minHeight={0} (A-001/D-004): same content-minimum override as UpperRegion — the 25% share
+    // stays an upper bound under tall file trees/diffs and the inner scroll box scrolls instead.
+    <Box
+      direction="column"
+      gap="sm"
+      border={true}
+      padding="sm"
+      grow={props.grow}
+      height={props.collapsed ? undefined : '25%'}
+      minHeight={0}
+    >
       <Row gap="xs" align="center">
         <IconButton
           icon={props.collapsed ? 'expand' : 'collapse'}
