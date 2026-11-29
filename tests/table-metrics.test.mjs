@@ -6,6 +6,7 @@ import {
   BASE_WIDTHS,
   COL_IDS,
   formatDatetime,
+  HANDLE_SLOT_PX,
   MIN_COL_PX,
   MIN_WIDTHS,
   scalePx,
@@ -85,4 +86,10 @@ test('TC-004 附带：最小宽映射与基准宽覆盖全部列 id（message �
     assert.equal(typeof MIN_WIDTHS[id], 'number', `MIN_WIDTHS.${id} 应存在`)
   }
   assert.equal(BASE_WIDTHS.message, undefined, 'message 列无基准宽（弹性占满剩余宽）')
+})
+
+// ---- Table redesign (DP-20261129-06 P1): the 20px handle slot becomes a first-class grid cell ----
+
+test('TC-001-1 正常：柄槽常量 HANDLE_SLOT_PX 为 20（Button xs h-6 px-2 自然宽取整）', () => {
+  assert.equal(HANDLE_SLOT_PX, 20)
 })

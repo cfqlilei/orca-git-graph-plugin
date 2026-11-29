@@ -50,15 +50,17 @@ test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane
     { fromSha: 'b1', fromLane: 1, dangling: false }
   ])
   const { lines } = buildGlyphLines(commits, { items, laneCount })
+  // Node classes (DP-06 REQ-006): m merges two parents → '◎'; a1 forks two children → '◎';
+  // plain commits stay '●'
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['●', null],
+      ['◎', null],
       ['├', '╮'],
       ['●', '│'],
       ['│', '●'],
       ['├', '╯'],
-      ['●', null]
+      ['◎', null]
     ]
   )
 })
@@ -77,17 +79,18 @@ test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () =
     { toSha: 'p3', toLane: 2, dangling: false }
   ])
   const { lines } = buildGlyphLines(commits, { items, laneCount })
+  // o merges three parents → '◎'; base forks three children → '◎'
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['●', null, null],
+      ['◎', null, null],
       ['├', '┬', '╮'],
       ['●', '│', '│'],
       ['│', '●', '│'],
       ['├', '╯', '│'],
       ['│', null, '●'],
       ['├', '─', '╯'],
-      ['●', null, null]
+      ['◎', null, null]
     ]
   )
 })
@@ -101,17 +104,18 @@ test('TC-008-1 交叉：并行支在汇聚点上方交叉穿行', () => {
     [0, 1, 0, 1, 0, 1]
   )
   const { lines } = buildGlyphLines(commits, { items, laneCount })
+  // h merges two parents → '◎'; c1 converges two children → '◎'; the crossing middles stay '●'
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['●', null],
+      ['◎', null],
       ['├', '╮'],
       ['│', '●'],
       ['●', '│'],
       ['│', '●'],
       ['●', '│'],
       ['╰', '┤'],
-      [null, '●']
+      [null, '◎']
     ]
   )
 })
@@ -260,21 +264,54 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })
 
-// ---- UI layout revamp 2 (P4): lane glyph geometry — 3px lines over the 24px row (REQ-008) ----
+// ---- UI layout revamp 2 (P4): lane glyph geometry — thin 2px lines over the 24px row (REQ-006,
+// DP-06 D-002 reverts revamp 2's 3px back to the VS Code Git Graph-like thin style) ----
 
-test('TC-010-1 正常：竖线/横线厚度均为 3px', () => {
-  assert.equal(VERT_W_PX, 3)
-  assert.equal(HORZ_H_PX, 3)
+test('TC-010-1 正常：竖线/横线厚度均为 2px', () => {
+  assert.equal(VERT_W_PX, 2)
+  assert.equal(HORZ_H_PX, 2)
 })
 
-test('TC-010-2 边界：elbow 上带+横线+下带高度和等于行高 24（10+3+11）', () => {
+test('TC-010-2 边界：elbow 上带+横线+下带高度和等于行高 24（10+2+12）', () => {
   assert.equal(ELBOW_TOP_PX + HORZ_H_PX + ELBOW_BOTTOM_PX, LANE_ROW_PX)
   assert.equal(LANE_ROW_PX, 24)
-  assert.deepEqual([ELBOW_TOP_PX, HORZ_H_PX, ELBOW_BOTTOM_PX], [10, 3, 11])
+  assert.deepEqual([ELBOW_TOP_PX, HORZ_H_PX, ELBOW_BOTTOM_PX], [10, 2, 12])
 })
 
-test('TC-010-3 异常：lane 槽宽 12 仍容纳 3px 线（常量关系不回退）', () => {
+test('TC-010-3 异常：lane 槽宽 12 仍容纳 2px 线（常量关系不回退）', () => {
   assert.equal(LANE_SLOT_PX, 12)
   assert.ok(LANE_SLOT_PX >= VERT_W_PX, '槽宽应不小于线宽')
   assert.ok(LANE_SLOT_PX >= HORZ_H_PX, '槽宽应不小于横线厚度')
+})
+
+// ---- Table redesign (DP-20261129-06 P1): node classes — merge/fork '◎', plain '●', WIP '○' ----
+
+test('TC-006-2 正常：merge（≥2 父）与分叉点（≥2 子）分级为 ◎，普通为 ●', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  const commitLines = lines.filter((l) => l.kind === 'commit')
+  // m merges two parents → '◎'
+  assert.equal(commitLines[0].slots[0].char, '◎')
+  // a2 / b1 plain → '●'
+  assert.equal(commitLines[1].slots[0].char, '●')
+  assert.equal(commitLines[2].slots[1].char, '●')
+  // a1 forks two children → '◎'
+  assert.equal(commitLines[3].slots[0].char, '◎')
+})
+
+test('TC-006-2 边界：页首提交的跨页子提交不可见时保持 ●（页内信息上限）', () => {
+  // First page holds only c2; its child lives on the next page so no in-page children count
+  const page = [c('c2', 'c1')]
+  const layout = layoutLanes(page)
+  const { lines } = buildGlyphLines(page, layout)
+  assert.equal(lines[0].slots[0].char, '●')
+})
+
+test('TC-006-3 异常：WIP 虚拟节点优先分级为 ○（有父也不改环形）', () => {
+  const commits = [c('WIP', 'h1'), c('h1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout, { wipSha: 'WIP' })
+  assert.equal(lines[0].slots[0].char, '○')
+  assert.equal(lines[1].slots[0].char, '●')
 })

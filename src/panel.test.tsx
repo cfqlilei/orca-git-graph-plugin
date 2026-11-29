@@ -80,23 +80,23 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     assert(texts.some((value) => value.includes('分支提交')), '分支提交信息应渲染')
     assert(texts.some((value) => value.includes('初始提交')), '初始提交信息应渲染')
     assert(texts.some((value) => value === '●'), '节点圆点应渲染')
-    // REQ-008 (revamp 2): lane lines render as 3px solid Box segments (verticals 3×24 through
-    // rows, elbow 3×10/3×11 bands + 6×3 half-slot horizontal stubs), no box-drawing Text glyphs
+    // REQ-008 (table redesign D-002): lane lines render as 2px solid Box segments (verticals 2×24
+    // through rows, elbow 2×10/2×12 bands + 6×2 half-slot horizontal stubs), no box-drawing Text glyphs
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 24),
-      'lane 竖线应渲染为 3×24 实线 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 24),
+      'lane 竖线应渲染为 2×24 实线 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 3),
-      'elbow 横段应渲染为 6×3 半槽 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 2),
+      'elbow 横段应渲染为 6×2 半槽 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 10),
-      'elbow 上半高竖段应渲染为 3×10 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 10),
+      'elbow 上半高竖段应渲染为 2×10 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 11),
-      'elbow 下半高竖段应渲染为 3×11 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 12),
+      'elbow 下半高竖段应渲染为 2×12 Box'
     )
     assert(
       !texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),
@@ -397,8 +397,8 @@ test('TC-001-1 正常：表头列序为 分支/标记→图形→消息→作者
     const labels = subtreeTexts(header).filter((value) => value.trim() !== '')
     assert.deepEqual(
       labels,
-      ['Refs', '│', 'Graph', 'Message', '│', 'Author', '│', 'Date', '│', 'SHA', '│', 'Changes'],
-      '表头列序应为 refs→graph→message→author→datetime→sha→changes（竖线分隔条穿插）'
+      ['Refs', 'Graph', 'Message', 'Author', 'Date', 'SHA', 'Changes'],
+      '表头列序应为 refs→graph→message→author→datetime→sha→changes（列间为柄槽灰线，无竖线按钮）'
     )
     // REQ-002 integration echo: commit rows render yyyy/mm/dd hh:mm datetimes
     const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
@@ -491,13 +491,13 @@ test('TC-003-3 边界：WIP 行同样带分隔线且末行不重复；REQ-009 fo
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // 5 rows (WIP + merge + branch + second + initial) → 4 separators, none trailing.
-    // The separator renders as a height-1 row container (muted segments inside, graph-column gap).
+    // 5 rows (WIP + merge + branch + second + initial); row separators are removed entirely
+    // (table redesign ruling 1A / REQ-005) — only the upper/lower region divider stays
     const separators = countNodes(
       view.drawnTree(),
       (n) => n.type === 'Box' && n.props?.height === 1 && n.props?.direction === 'row'
     )
-    assert.equal(separators, 4, '4 条行分隔线（5 行之间，末行不重复）')
+    assert.equal(separators, 0, '行间分隔线应删除（0 条骨架）')
     // Worktree icon: the checked-out branch row carries a folder IconButton (REQ-009 / 3A)
     const folderIcons = view.findAll({ type: 'IconButton' }).filter((element) => element.props.icon === 'folder')
     assert(folderIcons.length > 0, '检出分支行应渲染 folder 工作树图标')
@@ -704,21 +704,21 @@ test('TC-005 集成：双击竖线分隔条左列自适应并持久化，再双�
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    const fitHandles = view.findAll({ type: 'Button', text: '│' })
-    assert(fitHandles.length === 5, '列头竖线分隔条应有 5 个')
-    // Author handle: first press records, second press pairs into a double → override written
-    const authorHandle = fitHandles[2]
-    await view.press(authorHandle)
+    // The fit target moved onto the header column-name button (table redesign D-001)
+    const authorName = view.findAll({ type: 'Button', text: 'Author' })[0]
+    assert(authorName !== undefined, 'author 表头列名按钮应存在')
+    // Author column name: first press records, second press pairs into a double → override written
+    await view.press(authorName)
     await view.settled()
-    await view.press(authorHandle)
+    await view.press(authorName)
     await view.settled()
     const override = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
     assert(override !== undefined, 'colWidths 覆盖应写入 storage')
     assert(typeof override?.author === 'number', 'author 列覆盖宽度应为数字')
     // Double again → restored to the preset default (override entry removed)
-    await view.press(authorHandle)
+    await view.press(authorName)
     await view.settled()
-    await view.press(authorHandle)
+    await view.press(authorName)
     await view.settled()
     const restored = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
     assert(restored?.author === undefined, '再双击应还原默认（覆盖移除）')
