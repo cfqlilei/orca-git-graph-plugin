@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes, NODE_ARM_PX, NODE_DOT_BOX_PX } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -265,40 +265,35 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })
 
-// ---- Lane-density tiers (DP-20261129-09, REQ-001/REQ-002): the static 2px line constants are
-// replaced by a single-source tier table — tier 0 slot 12 / line 3, tier 1 slot 16 / line 4 ----
+// ---- Lane-density tiers (REQ-014, plan §6.2.3 D-002): the tier only changes the slot width
+// (11 ↔ 16); the stroke is always the host-spec 1px, so the table carries no line-width field ----
 
-test('TC-010-1 正常：两档泳道几何 槽宽 12/16、线宽 3/4，槽宽不小于线宽', () => {
-  assert.deepEqual(LANE_TIERS, [
-    { slotPx: 12, linePx: 3 },
-    { slotPx: 16, linePx: 4 }
-  ])
+test('TC-010-1 正常：两档泳道几何 槽宽 11/16，线宽恒为 1', () => {
+  assert.deepEqual(LANE_TIERS, [{ slotPx: 11 }, { slotPx: 16 }])
   for (let tier = 0; tier < LANE_TIERS.length; tier++) {
     const geo = laneTierGeometry(tier)
     assert.equal(geo.slotPx, LANE_TIERS[tier].slotPx)
-    assert.equal(geo.linePx, LANE_TIERS[tier].linePx)
-    assert.ok(geo.slotPx >= geo.linePx, '槽宽应不小于线宽')
+    assert.equal(geo.linePx, undefined, '档位不再携带线宽字段')
   }
 })
 
-test('TC-010-2 边界：两档 elbow 上带+线宽+下带高度和恒等于行高 24', () => {
+test('TC-010-2 边界：几何只含槽宽与半槽宽，行高恒 24', () => {
   assert.equal(LANE_ROW_PX, 24)
   for (const tier of [0, 1]) {
     const geo = laneTierGeometry(tier)
-    assert.equal(geo.elbowTopPx, 10)
-    assert.equal(geo.elbowTopPx + geo.linePx + geo.elbowBottomPx, LANE_ROW_PX)
+    assert.deepEqual(Object.keys(geo).sort(), ['halfSlotPx', 'slotPx'])
     assert.equal(geo.halfSlotPx, geo.slotPx / 2)
   }
-  // Tier 1: 10 + 4 + 10 = 24 (the 3px tier keeps 10 + 3 + 11)
-  assert.equal(laneTierGeometry(1).elbowBottomPx, 10)
-  assert.equal(laneTierGeometry(0).elbowBottomPx, 11)
+  assert.equal(laneTierGeometry(0).slotPx, 11)
+  assert.equal(laneTierGeometry(1).slotPx, 16)
 })
 
-test('TC-010-3 异常：档位索引取模归一化（越界/负值回到合法档位）', () => {
+test('TC-010-3 异常：档位索引取模归一化，NaN 落回档位 0', () => {
   assert.deepEqual(laneTierGeometry(2), laneTierGeometry(0))
   assert.deepEqual(laneTierGeometry(3), laneTierGeometry(1))
   assert.deepEqual(laneTierGeometry(-1), laneTierGeometry(1))
   assert.deepEqual(laneTierGeometry(-2), laneTierGeometry(0))
+  assert.deepEqual(laneTierGeometry(NaN), laneTierGeometry(0))
 })
 
 // ---- Table redesign (DP-20261129-06 P1): node classes — merge/fork '◎', plain '●', WIP '○' ----
@@ -333,15 +328,19 @@ test('TC-006-3 异常：WIP 虚拟节点优先分级为 ○（有父也不改环
   assert.equal(lines[1].slots[0].char, '●')
 })
 
-// ---- Acceptance fixes (DP-20261129-07 P1): geometric node rows (REQ-003) and the unified
-// lane color source (REQ-004); DP-08 D-203: the middle dot is a Text glyph (option A), only the
-// arms keep Box geometry ----
+// ---- Acceptance fixes (DP-20261129-07 P1): node classes and the unified lane color source
+// (REQ-004); the SVG carrier draws nodes as circles, so only the class char and the arm mask
+// remain in the line data ----
 
-test('TC-003-1 正常：节点臂 9+圆点带 6+臂 9 = 24 行高，圆点为 Text 字形（DP-20261129-11）', () => {
-  assert.equal(NODE_ARM_PX, 9)
-  assert.equal(NODE_DOT_BOX_PX, 6)
-  // Arms + glyph band fill the row exactly: the arms reach into the glyph ink, no 4px node gap
-  assert.equal(NODE_ARM_PX * 2 + NODE_DOT_BOX_PX, LANE_ROW_PX)
+test('TC-003-1 正常：节点字形保留分类字符，节点几何由 SVG 场景按行高 24 派生', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const { lines } = buildGlyphLines(commits, layoutLanes(commits))
+  const NODE = new Set(['●', '◎', '○'])
+  const nodeChars = lines
+    .filter((line) => line.kind === 'commit')
+    .map((line) => line.slots.find((slot) => slot !== null && NODE.has(slot.char)).char)
+  assert.deepEqual(nodeChars, ['◎', '●', '●', '◎'])
+  assert.equal(LANE_ROW_PX, 24)
 })
 
 test('TC-003-2 边界：节点槽 mask 只含上下臂位（无 LEFT/RIGHT）', () => {

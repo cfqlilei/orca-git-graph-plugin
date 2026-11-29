@@ -15,39 +15,32 @@ export const ARM_DOWN = 2
 export const ARM_LEFT = 4
 export const ARM_RIGHT = 8
 
-// ---- Lane glyph geometry, single source (table redesign REQ-006 / DP-20261129-09): the lane
-// density tiers replace the old static 2px constants. Tier 0 keeps the default slot 12 / line 3
-// (VS Code Git Graph-like density); tier 1 widens the slot to 16 and the line to 4. The panel
-// stores the tier (layout.laneTier) and every consumer derives its geometry from this table. ----
+// ---- Lane glyph geometry, single source (REQ-014 / D-002): the lane density tiers change the
+// slot width only (11 ↔ 16); the stroke stays the host-spec 1px, so the table carries no
+// line-width field. The panel stores the tier (layout.laneTier) and the SVG scene derives every
+// segment from slotPx. ----
 
 /**
- * Lane density tiers: slot width (px) and solid line thickness (px). Index = the persisted
- * laneTier; the double press on the graph column header cycles through them.
+ * Lane density tiers: slot width (px). Index = the persisted laneTier; the double press on the
+ * graph column header cycles through them.
  */
-export const LANE_TIERS = [
-  { slotPx: 12, linePx: 3 },
-  { slotPx: 16, linePx: 4 }
-]
+export const LANE_TIERS = [{ slotPx: 11 }, { slotPx: 16 }]
 
 /** Row height (px; mirrors the table's fixed row height). */
 export const LANE_ROW_PX = 24
 
 /**
- * Geometry of one lane density tier; the tier index wraps modulo the table length so a stale or
- * negative persisted value still lands on a legal tier.
+ * Geometry of one lane density tier; the tier index wraps modulo the table length so a stale,
+ * negative or NaN persisted value still lands on a legal tier (NaN → tier 0).
  * @param {number} tier persisted tier index
- * @returns {{slotPx: number, linePx: number, halfSlotPx: number, elbowTopPx: number, elbowBottomPx: number}}
- *   slot width, line thickness, half-slot stub width, and the elbow upper/lower vertical bands
- *   (elbowTopPx 10 + linePx + elbowBottomPx always sums to LANE_ROW_PX)
+ * @returns {{slotPx: number, halfSlotPx: number}} slot width and half-slot width
  */
 export function laneTierGeometry(tier) {
-  const entry = LANE_TIERS[((tier % LANE_TIERS.length) + LANE_TIERS.length) % LANE_TIERS.length]
+  const safe = Number.isFinite(tier) ? tier : 0
+  const entry = LANE_TIERS[((safe % LANE_TIERS.length) + LANE_TIERS.length) % LANE_TIERS.length]
   return {
     slotPx: entry.slotPx,
-    linePx: entry.linePx,
-    halfSlotPx: entry.slotPx / 2,
-    elbowTopPx: 10,
-    elbowBottomPx: LANE_ROW_PX - 10 - entry.linePx
+    halfSlotPx: entry.slotPx / 2
   }
 }
 
