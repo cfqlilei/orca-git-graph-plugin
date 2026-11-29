@@ -1,0 +1,137 @@
+// TC-012 host call adapter (REQ-015): every worker request goes through one injected port, so the
+// view layer never touches `window.orca` directly and the adapter is testable without a frame.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createApi, loadGraphInput, REQUEST_TIMEOUT_MS } from '../src/host/api.mjs'
+
+/** Recording frame stub: answers per method name and records every call. */
+function frameStub(answers = {}) {
+  const calls = []
+  return {
+    calls,
+    api: {
+      async call(method, params) {
+        calls.push({ method, params })
+        if (method === 'plugin.request') {
+          // The stub keys worker answers by handler name, so the table is read with params.name
+          const answer = answers[params.name]
+          if (typeof answer === 'function') {
+            return { output: answer(params.input) }
+          }
+          if (answer instanceof Error) {
+            throw answer
+          }
+          return { output: answer ?? {} }
+        }
+        const host = answers[method]
+        if (host instanceof Error) {
+          throw host
+        }
+        return host ?? null
+      },
+      has(name) {
+        return name in answers
+      }
+    }
+  }
+}
+
+test('TC-012-1 正常：api 方法逐个映射到 plugin.request，request 名与入参原样透传', async () => {
+  const echo = (input) => ({ echoed: input })
+  const frame = frameStub({
+    'repos.scan': echo,
+    'graph.load': echo,
+    'workspace.readContext': { workspaceId: 'ws-1' }
+  })
+  const api = createApi(frame.api)
+  assert.equal(REQUEST_TIMEOUT_MS, 120000, '请求超时取宿主上限（大仓历史读取可能较慢）')
+  const context = await api.readContext()
+  assert.deepEqual(context, { workspaceId: 'ws-1' })
+  const repos = await api.request('repos.scan', { workspaceId: 'ws-1' })
+  assert.deepEqual(repos, { echoed: { workspaceId: 'ws-1' } })
+  assert.deepEqual(frame.calls[1], {
+    method: 'plugin.request',
+    params: { name: 'repos.scan', input: { workspaceId: 'ws-1' }, timeoutMs: REQUEST_TIMEOUT_MS }
+  })
+  const graph = await api.loadGraph({ workspaceId: 'ws-1', repoKey: '', cursor: 0 })
+  assert.equal(frame.calls[2].params.name, 'graph.load')
+  assert.deepEqual(graph, { echoed: { workspaceId: 'ws-1', repoKey: '', cursor: 0 } })
+})
+
+test('TC-012-2 边界：worker 错误原样抛出（携带 code），订阅按事件名转发', async () => {
+  const failure = Object.assign(new Error('boom'), { code: 'unavailable' })
+  const frame = frameStub({ 'repos.scan': failure })
+  const api = createApi(frame.api)
+  await assert.rejects(() => api.request('repos.scan', { workspaceId: 'ws' }), (error) => {
+    assert.equal(error.code, 'unavailable')
+    return true
+  })
+  const seen = []
+  const frameWithEvents = {
+    ...frame.api,
+    on(event, handler) {
+      seen.push({ event })
+      handler({ workspaceId: 'ws-1' })
+      return { dispose() {} }
+    }
+  }
+  const subscribed = createApi(frameWithEvents)
+  const off = subscribed.onGitChanged((payload) => seen.push(payload))
+  assert.deepEqual(seen[0], { event: 'workspace.gitChanged' })
+  assert.deepEqual(seen[1], { workspaceId: 'ws-1' })
+  off.dispose()})
+
+test('TC-012-3 异常：宿主缺少 git 能力时 ping 判定作废，由调用方进入 hostTooOld', async () => {
+  const frame = frameStub({ ping: { ok: false } })
+  const api = createApi(frame.api)
+  const ping = await api.request('ping', { workspaceId: 'ws' })
+  assert.deepEqual(ping, { ok: false })
+})
+
+test('TC-012 附带：loadGraphInput 只在非 all 分支与有效搜索时附带字段', () => {
+  assert.deepEqual(loadGraphInput({ workspaceId: 'ws', repoKey: '', cursor: 0, limit: 50, branch: 'all' }), {
+    workspaceId: 'ws',
+    repoKey: '',
+    cursor: 0,
+    limit: 50
+  })
+  assert.deepEqual(
+    loadGraphInput({
+      workspaceId: 'ws',
+      repoKey: 'sub',
+      cursor: 100,
+      limit: 50,
+      branch: 'feat',
+      search: { text: 'x', caseSensitive: true, fields: ['message'] }
+    }),
+    {
+      workspaceId: 'ws',
+      repoKey: 'sub',
+      cursor: 100,
+      limit: 50,
+      refs: 'feat',
+      search: { text: 'x', caseSensitive: true, fields: ['message'] }
+    }
+  )
+})
+
+test('TC-012 附带：storage 适配（get 缺省 null，set 写回）', async () => {
+  const writes = []
+  const frame = frameStub({})
+  const api = createApi({
+    ...frame.api,
+    async call(method, params) {
+      if (method === 'storage.get') {
+        return { value: undefined }
+      }
+      if (method === 'storage.set') {
+        writes.push(params)
+        return { ok: true }
+      }
+      return frame.api.call(method, params)
+    }
+  })
+  assert.equal(await api.storageGet('layout.widthPreset'), null)
+  await api.storageSet('layout.widthPreset', 'wide')
+  assert.deepEqual(writes, [{ key: 'layout.widthPreset', value: 'wide' }])
+})
