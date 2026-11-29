@@ -52,8 +52,8 @@ test('TC-103-2 technical fields are unaffected by the translation', () => {
   const panel = manifest.contributes.panels[0]
   assert.equal(panel.id, 'graph', 'panel id')
   assert.equal(panel.icon, 'branch', 'panel icon')
-  assert.equal(panel.entry, 'src/panel.tsx', 'panel entry')
-  assert.equal(panel.ui, 'components', 'panel ui kind')
+  assert.equal(panel.entry, 'panel.html', 'panel entry')
+  assert.equal(panel.ui, 'html', 'panel ui kind')
 })
 
 test('TC-103-3 the gate detects Chinese in any checked static field', () => {

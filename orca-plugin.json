@@ -16,8 +16,8 @@
         "id": "graph",
         "title": "Git Graph",
         "icon": "branch",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel.html",
+        "ui": "html"
       }
     ],
     "events": [

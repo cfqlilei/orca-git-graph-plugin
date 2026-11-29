@@ -1,0 +1,23 @@
+/* Panel styles for the html carrier. Only the --orca-* frame variables are guaranteed inside a
+   panel frame, so every color goes through them (the lane palette is applied inline by SVG). */
+body {
+  margin: 0;
+  padding: 12px;
+  font-family: var(--orca-font-sans, system-ui, sans-serif);
+  font-size: 13px;
+  color: var(--orca-foreground, #ddd);
+  background: var(--orca-background, transparent);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meta {
+  display: flex;
+  gap: 12px;
+  color: var(--orca-muted-foreground, #999);
+  font-size: 12px;
+}

@@ -1,5 +1,22 @@
 {
-  "extends": "./.orca/types/tsconfig.json",
-  "include": ["src"],
-  "exclude": ["src/**/*.test.tsx"]
+  // The panel is an html panel: its view layer ships its own React runtime, so JSX compiles for
+  // React here — the `.orca/types` tsconfig targets components panels (jsxImportSource "orca")
+  // and no longer describes this plugin.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "allowJs": true,
+    "types": ["node"]
+  },
+  "include": ["src/logic", "src/view", "worker", "tests", "build.mjs"],
+  // Dead components-panel UI, removed in plan phase P6; not type-checked meanwhile.
+  "exclude": ["src/panel.tsx", "src/components", "src/graph-table.test.tsx", "src/lower.test.tsx", "src/panel.test.tsx"]
 }
