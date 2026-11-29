@@ -99,14 +99,16 @@ test('TC-001-1 正常：柄槽常量 HANDLE_SLOT_PX 为 20（Button xs h-6 px-2 
 })
 
 // ---- Acceptance fixes (DP-20261129-07 P1): width-aware badge char budget (REQ-001) ----
+// DP-08 D-202: CHAR_PX corrected 7 → 8 (conservative upper bound of the 12px Geist digit/letter
+// width) so autofit widths never undershoot the real fixed-column text width (REQ-003).
 
-test('TC-001-1 正常：CHAR_PX=7 且 refs 基准宽 150 换算字符预算 21（大于固定 16）', () => {
-  assert.equal(CHAR_PX, 7)
-  assert.equal(badgeCharBudget(BASE_WIDTHS.refs), 21)
+test('TC-001-1 正常：CHAR_PX=8 且 refs 基准宽 150 换算字符预算 18（大于固定 16）', () => {
+  assert.equal(CHAR_PX, 8)
+  assert.equal(badgeCharBudget(BASE_WIDTHS.refs), 18)
 })
 
-test('TC-001-2 边界：autofit 加宽 refs 列后预算随之增大（219px → 31 字符）', () => {
-  assert.equal(badgeCharBudget(219), 31)
+test('TC-001-2 边界：autofit 加宽 refs 列后预算随之增大（219px → 27 字符）', () => {
+  assert.equal(badgeCharBudget(219), 27)
 })
 
 test('TC-001-3 异常：极窄列（收缩地板 48px）预算 6 字符，不短于省略号最小可读长度', () => {
@@ -118,7 +120,9 @@ test('TC-001-3 异常：极窄列（收缩地板 48px）预算 6 字符，不短
 })
 
 // ---- R-104 fix (DP-07 verifier follow-up): message button text budget (no-overflow floor) ----
+// DP-08 D-204 (REQ-004): cap lowered 80 → 64 — 64×8=512px keeps the grow-mode button inside the
+// narrowest realistic panel far more often than 80×8=640px; full value still reachable via tooltip.
 
-test('R-104 单元：grow 模式消息按钮保守字符上限常量为 80', () => {
-  assert.equal(MESSAGE_CHAR_MAX, 80)
+test('TC-004-1 正常：grow 模式消息按钮保守字符上限常量为 64', () => {
+  assert.equal(MESSAGE_CHAR_MAX, 64)
 })
