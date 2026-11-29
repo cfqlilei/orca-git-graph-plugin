@@ -50,6 +50,7 @@ export interface Strings {
     upperCollapseLabel: string
     upperExpandLabel: string
     colFitLabel: string
+    laneTierLabel: string
     refsMoreLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string

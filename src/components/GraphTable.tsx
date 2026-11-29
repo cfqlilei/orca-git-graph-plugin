@@ -20,17 +20,20 @@
 // the badge's (REQ-005/006). R-104 fix (verifier follow-up): the host Button never truncates its
 // text, so the message button text is budgeted — the pinned autofit width drives the cap, and the
 // grow mode falls back to a conservative constant — while the tooltip keeps the full value.
+// DP-20261129-09: the graph column name joins the double-press system as the lane-density tier
+// cycle (REQ-001/002); fit-mode message truncation shares the autofit unit scale (CJK = 2 units,
+// REQ-003) and the refs badge budget subtracts the row's auxiliary element reservation (REQ-004).
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
 import { stringsFor } from '../i18n.mjs'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
-import { LANE_SLOT_PX } from '../logic/lane-layout.mjs'
+import { laneTierGeometry } from '../logic/lane-layout.mjs'
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
-import { aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
+import { clipTextByUnits, aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MESSAGE_CHAR_MAX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MESSAGE_CHAR_MAX, MIN_WIDTHS, REFS_AUX_PX, refsBadgeBudget, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LaneGlyph } from './LaneGlyph'
 
@@ -75,6 +78,10 @@ export interface GraphTableProps {
   rowsBySha: Map<string, TableRowVM>
   /** Graph-column lane count (drives the column width). */
   laneCount: number
+  /** Lane density tier index (persisted layout.laneTier, DP-20261129-09). */
+  laneTier: number
+  /** Cycle the lane density tier (paired double press on the graph column header). */
+  onLaneTierCycle: () => void
   /** Currently selected row sha. */
   selectedSha: string | null
   /** Branch locate-highlight row sha. */
@@ -170,7 +177,9 @@ export function GraphTable(props: GraphTableProps) {
    * content horizontally (REQ-003); refs/message/author keep the default left alignment.
    */
   const centerColProps = (col: FixedCol) => ({ ...colProps(col), direction: 'row' as const, justify: 'center' as const })
-  const graphWidth = props.laneCount * LANE_SLOT_PX + 8
+  /** Tier geometry every LaneGlyph and the graph column width derive from (single source). */
+  const geo = laneTierGeometry(props.laneTier)
+  const graphWidth = props.laneCount * geo.slotPx + 8
   /** Fit-handle press: pairs two presses on the same handle into a fit/restore toggle (REQ-006). */
   const onFitPress = (colId: MetricColId): void => {
     const now = Date.now()
@@ -198,6 +207,21 @@ export function GraphTable(props: GraphTableProps) {
   }
   /** Empty handle slot for data/elbow rows: a first-class 20px grid cell (REQ-001, CMP-002 slot). */
   const slot = () => <Box width={HANDLE_SLOT_PX} shrink={false} />
+  /**
+   * Graph-column press: pairs two presses on the graph column name into a lane-density tier
+   * cycle (DP-20261129-09 REQ-001). It shares the single module-level pairing record with the
+   * metric fit handles — the column id 'graph' keeps the two gesture families from pairing.
+   */
+  const onGraphPress = (): void => {
+    const now = Date.now()
+    if (isDoubleClick(lastFitPress, now, 'graph')) {
+      lastFitPress = null
+      props.onLaneTierCycle()
+      return
+    }
+    lastFitPress = { colId: 'graph', time: now }
+  }
+
   /**
    * Header handle slot: a 2×16 muted gray line centered inside the 20px slot (REQ-002, D-001 —
    * the declarative Button cannot gray its text, so the separator is a pure-visual Box; the fit
@@ -264,7 +288,11 @@ export function GraphTable(props: GraphTableProps) {
         </Box>
         {fitSlot()}
         <Box width={graphWidth} shrink={false} justify="center">
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.graph}</Text>
+          {/* Graph column name: a ghost xs Button like the metric names, carrying the paired
+              double-press tier cycle (DP-20261129-09 REQ-001); ghost keeps it visually quiet */}
+          <Button variant="ghost" size="xs" disabled={false} tooltip={t.ui.laneTierLabel} onPress={onGraphPress}>
+            {t.columns.graph}
+          </Button>
         </Box>
         {messageBox(nameButton('message', t.columns.message))}
         {fitSlot()}
@@ -301,7 +329,7 @@ export function GraphTable(props: GraphTableProps) {
                 <Box {...colProps('refs')} />
                 {slot()}
                 <Box width={graphWidth} shrink={false} justify="center">
-                  <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
+                  <LaneGlyph slots={line.slots} geo={geo} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(null)}
                 {slot()}
@@ -325,6 +353,15 @@ export function GraphTable(props: GraphTableProps) {
         const highlighted = props.highlightSha === row.sha
         const primary = row.kind === 'wip' ? null : primaryRefOf(row.refs)
         const extra = row.kind === 'wip' ? 0 : extraRefCount(row.refs)
+        // Auxiliary elements rendered after the primary badge (DP-20261129-09 REQ-004): the '+N'
+        // Button, the worktree icon and the ahead/behind text each reserve width, and every
+        // present one adds a cell gap — the badge budget is what remains of the refs column
+        const auxCount = (extra > 0 ? 1 : 0) + (row.worktree !== null ? 1 : 0) + (row.ahead !== null || row.behind !== null ? 1 : 0)
+        const auxPx =
+          (extra > 0 ? REFS_AUX_PX.more : 0) +
+          (row.worktree !== null ? REFS_AUX_PX.worktree : 0) +
+          (row.ahead !== null || row.behind !== null ? REFS_AUX_PX.aheadBehind : 0) +
+          auxCount * REFS_AUX_PX.gap
         const expanded = props.expandedRefsSha === row.sha
         return (
           <Box key={`row-${row.sha}`} direction="column" shrink={false}>
@@ -344,9 +381,10 @@ export function GraphTable(props: GraphTableProps) {
                   {row.kind === 'wip' ? <Badge tone="warning">{t.ui.wipBadge}</Badge> : null}
                   {/* Primary ref: one pressable badge (ghost Button — the host Badge takes no
                       onPress); press highlights the row and emphasizes its lane (REQ-003). The
-                      truncation budget derives from the effective column width so a wide enough
-                      column shows the full name (REQ-001, DP-07), and the tooltip carries the
-                      untruncated value (REQ-006) */}
+                      truncation budget derives from the effective column width minus the row's
+                      auxiliary element reservation (DP-20261129-09 REQ-004) so a wide enough column
+                      shows the full name (REQ-001, DP-07), and the tooltip carries the untruncated
+                      value (REQ-006) */}
                   {primary !== null ? (
                     <Button
                       variant="ghost"
@@ -356,7 +394,7 @@ export function GraphTable(props: GraphTableProps) {
                       tooltip={primary.label}
                       onPress={() => props.onRefHighlight(row.sha)}
                     >
-                      {ellipsizeRef(primary.label, badgeCharBudget(colW('refs')))}
+                      {ellipsizeRef(primary.label, refsBadgeBudget(colW('refs'), auxPx))}
                     </Button>
                   ) : null}
                   {/* '+N' counter beyond the primary: expands the row's full ref list (single open) */}
@@ -391,7 +429,7 @@ export function GraphTable(props: GraphTableProps) {
                 </Box>
                 {slot()}
                 <Box width={graphWidth} shrink={false} justify="center">
-                  <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
+                  <LaneGlyph slots={line.slots} geo={geo} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(
                   <Button
@@ -401,12 +439,9 @@ export function GraphTable(props: GraphTableProps) {
                     tooltip={ellipsizeLabel(row.message)}
                     onPress={() => props.onRowSelect(row.sha)}
                   >
-                    {ellipsizeLabel(
-                      row.message,
-                      props.colWidths.message !== undefined
-                        ? badgeCharBudget(props.colWidths.message)
-                        : MESSAGE_CHAR_MAX
-                    )}
+                    {props.colWidths.message !== undefined
+                      ? clipTextByUnits(row.message, badgeCharBudget(props.colWidths.message))
+                      : ellipsizeLabel(row.message, MESSAGE_CHAR_MAX)}
                   </Button>
                 )}
                 {slot()}

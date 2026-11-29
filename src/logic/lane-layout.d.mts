@@ -43,14 +43,23 @@ export declare const ARM_DOWN: number
 export declare const ARM_LEFT: number
 export declare const ARM_RIGHT: number
 
-/** Lane glyph geometry (table redesign REQ-006 / D-02): thin 2px lines over the 24px row. */
-export declare const LANE_SLOT_PX: number
+/** Lane glyph geometry, single source (table redesign REQ-006 / DP-20261129-09). */
+export interface LaneTier {
+  slotPx: number
+  linePx: number
+}
+
+export interface LaneTierGeometry extends LaneTier {
+  halfSlotPx: number
+  elbowTopPx: number
+  elbowBottomPx: number
+}
+
+export declare const LANE_TIERS: LaneTier[]
 export declare const LANE_ROW_PX: number
-export declare const VERT_W_PX: number
-export declare const HORZ_H_PX: number
-export declare const ELBOW_TOP_PX: number
-export declare const ELBOW_BOTTOM_PX: number
 export declare const NODE_ARM_PX: number
+export declare const NODE_DOT_BOX_PX: number
+export declare function laneTierGeometry(tier: number): LaneTierGeometry
 
 /** Single-slot glyph (null = empty slot). */
 export interface GlyphSlot {

@@ -96,23 +96,24 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
       view.findAll({ type: 'Text' }).some((element) => ['●', '◎'].includes(element.text)),
       '节点圆点应渲染为 ●/◎ 字形 Text（实色 tone）'
     )
-    // REQ-008 (table redesign D-002): lane lines render as 2px solid Box segments (verticals 2×24
-    // through rows, elbow 2×10/2×12 bands + 6×2 half-slot horizontal stubs), no box-drawing Text glyphs
+    // REQ-008 (table redesign D-002) + DP-20261129-09 tiers: lane lines render as solid Box
+    // segments at the default tier (verticals 3×24 through rows, elbow 3×10/3×11 bands + 6×3
+    // half-slot horizontal stubs), no box-drawing Text glyphs
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 24),
-      'lane 竖线应渲染为 2×24 实线 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 24),
+      'lane 竖线应渲染为 3×24 实线 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 2),
-      'elbow 横段应渲染为 6×2 半槽 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 6 && element.props.height === 3),
+      'elbow 横段应渲染为 6×3 半槽 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 10),
-      'elbow 上半高竖段应渲染为 2×10 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 10),
+      'elbow 上半高竖段应渲染为 3×10 Box'
     )
     assert(
-      view.findAll({ type: 'Box' }).some((element) => element.props.width === 2 && element.props.height === 12),
-      'elbow 下半高竖段应渲染为 2×12 Box'
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 3 && element.props.height === 11),
+      'elbow 下半高竖段应渲染为 3×11 Box（10 + 3 + 11 = 24）'
     )
     assert(
       !texts.some((value) => ['╮', '╯', '├', '┤', '┬', '┴', '┼', '─', '│'].includes(value)),

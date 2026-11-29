@@ -9,9 +9,11 @@
 import { assert, mount, mockHost, test } from 'orca/testing'
 import * as panel from './panel'
 import { badgeCharBudget, MESSAGE_CHAR_MAX } from './logic/table-metrics.mjs'
-import { cleanup, git, initRepo, tmpRoot } from '../tests/helpers.mjs'
+import { cleanup, GIT_ENV, git, initRepo, tmpRoot } from '../tests/helpers.mjs'
 import { createWorkerRouter } from '../tests/panel-support.mjs'
 import { appendFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { join } from 'node:path'
 
 /** Fixture root (built lazily once; cleaned up in finally). */
@@ -35,9 +37,11 @@ async function ensureFixture(): Promise<void> {
   ready = true
 }
 
-/** Mount the panel against the fixture (same routing shape as the panel suite). */
-async function mountPanel() {
+/** Mount the panel against a fixture root (same routing shape as the panel suite). */
+async function mountPanelAt(workspaceRoot: string, options: { storage?: Record<string, unknown> } = {}) {
   const host = mockHost({
+    // Seed the plugin storage as an earlier run left it (persist: 'storage' atoms read it)
+    storage: options.storage,
     results: {
       'workspace.readContext': {
         workspaceId: 'ws-test',
@@ -51,10 +55,15 @@ async function mountPanel() {
   const bridge = host as unknown as {
     routeRequests: (h: (name: string, input: unknown) => Promise<unknown>) => () => void
   }
-  const router = createWorkerRouter(root)
+  const router = createWorkerRouter(workspaceRoot)
   const stop = bridge.routeRequests(async (name, input) => router.handler(name, input))
   const view = await mount(panel, { host })
   return { view, stop, router }
+}
+
+/** Mount the panel against the shared fixture (persisted layout values overridable). */
+async function mountPanel(options: { storage?: Record<string, unknown> } = {}) {
+  return mountPanelAt(root, options)
 }
 
 /** Tree node (minimal type face of the drawnTree structure). */
@@ -278,13 +287,13 @@ test('TC-003-3 异常：两次按压不同列名不触发自适应', async () =>
   }
 })
 
-test('TC-006-1 正常：六个列名 Button + 图形列 Text，时间单元格带 truncate', async () => {
+test('TC-006-1 正常：七个列名 Button（图形列纳入双击体系），时间单元格带 truncate', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // Header row: six metric column names render as pressable Buttons (fit target, D-001), the
-    // graph column header stays a truncating Text (no fit on the graph column)
+    // Header row: all seven column names render as pressable Buttons — the graph column header
+    // joined the double-press system with the lane-density tier cycle (DP-20261129-09, REQ-001)
     const header = findNode(
       view.drawnTree(),
       (n) => n.type === 'Box' && n.props?.height === 24 && n.props?.background === 'muted'
@@ -297,9 +306,11 @@ test('TC-006-1 正常：六个列名 Button + 图形列 Text，时间单元格�
       '七个表头标签应齐（列名为 Button 文本）'
     )
     const headerTextNodes = collectTextNodes(header)
-    assert.equal(headerTextNodes.length, 1, '图形列表头保持 Text（其余列名为 Button）')
-    assert.equal(headerTextNodes[0].text, 'Graph', '唯一表头 Text 应为图形列')
-    assert.equal(headerTextNodes[0].props?.truncate, true, '图形列表头 Text 应带 truncate')
+    assert.equal(headerTextNodes.length, 0, '表头列名全部为 Button（无纯 Text 列名）')
+    const graphName = view.findAll({ type: 'Button', text: 'Graph' })[0]
+    assert(graphName !== undefined, '图形列名应为 Button')
+    assert.equal(graphName.props.variant, 'ghost', '图形列名应为 ghost Button')
+    assert.equal(graphName.props.tooltip, 'Cycle lane density', '图形列名 tooltip 应为切换泳道密度文案')
     // Datetime cell truncates
     const datetimeText = view.findAll({ type: 'Text' }).find((element) => element.text === '2026/11/01 10:00')
     assert(datetimeText !== undefined, '时间单元格应渲染')
@@ -875,7 +886,7 @@ test('TC-005 正常+边界+异常：行间分隔线删除，分页区完好', as
   }
 })
 
-test('TC-006 正常+边界+异常：2px 细线与几何节点分级（◎ merge/分叉环、● 实心、○ WIP warning 环）', async () => {
+test('TC-006 正常+边界+异常：3px 档位线与几何节点分级（◎ merge/分叉环、● 实心、○ WIP warning 环）', async () => {
   await ensureFixture()
   // Dirty file → WIP row (○ node class present)
   await appendFile(join(root, 'a.txt'), 'dirty\n')
@@ -884,9 +895,8 @@ test('TC-006 正常+边界+异常：2px 细线与几何节点分级（◎ merge/
     await view.settled()
     assert.deepEqual(view.errors, [], '树校验零错误')
     const boxes = allBoxes(view.drawnTree())
-    // TC-006-1: lane verticals render as 2px solid Box segments (3px is gone)
-    assert(boxes.some((box) => box.props?.width === 2 && box.props?.height === 24), 'lane 竖线应渲染为 2×24 实线 Box')
-    assert(!boxes.some((box) => box.props?.width === 3 && box.props?.height === 24), '不应再有 3px 竖线')
+    // TC-006-1: lane verticals render as solid Box segments at the default tier's 3px line width
+    assert(boxes.some((box) => box.props?.width === 3 && box.props?.height === 24), 'lane 竖线应渲染为 3×24 实线 Box')
     // TC-006-2: node classes since D-203 (DP-08 REQ-002, option A) — the dot is a Text glyph again
     // with a solid theme-adaptive tone: plain commits '●', merge (≥2 parents) and fork (≥2 children)
     // rows '◎', the WIP row '○' (warning). Fixture topology: the second mainline commit is the fork
@@ -1015,7 +1025,7 @@ test('TC-002 正常+边界+异常：+N 展开列表垂直每行一个、仅额�
   }
 })
 
-test('TC-003 正常+边界+异常：节点槽三段几何（上臂 2×8 Box + 圆点 Text 字形 + 下臂 2×8 Box）', async () => {
+test('TC-003 正常+边界+异常：节点槽三段几何（上臂 3×9 Box + 圆点 Text 字形带 + 下臂 3×9 Box）', async () => {
   await ensureFixture()
   // Dirty file → WIP row heads the page (hollow ○ glyph with a missing up arm)
   await appendFile(join(root, 'a.txt'), 'dirty\n')
@@ -1025,33 +1035,36 @@ test('TC-003 正常+边界+异常：节点槽三段几何（上臂 2×8 Box + �
     assert.deepEqual(view.errors, [], '树校验零错误')
     const tree = view.drawnTree()
     const boxes = allBoxes(tree)
-    // Node slot columns since D-203: [2×8 arm Box][dot Text glyph][2×8 arm Box] stacked in a
-    // column — arms stay Box geometry, the dot is the Text glyph (solid tone)
+    // Node slot columns since D-203: [linePx×9 arm Box][dot Text glyph in a 6px band][linePx×9 arm
+    // Box] stacked in a column — arms stay Box geometry at the tier line width (3px on the default
+    // tier) and the glyph band overflows so the arms meet the ink (DP-20261129-11)
     const nodeColumns = boxes.filter(
       (box) =>
         box.props?.direction === 'column' &&
         (box.children ?? []).length === 3 &&
-        (box.children ?? []).filter((child) => typeof child !== 'string' && child.type === 'Box').length === 2
+        (box.children ?? []).every((child) => typeof child !== 'string' && child.type === 'Box')
     )
     const isArm = (box: TreeNode, background: unknown): boolean =>
-      box.type === 'Box' && box.props?.width === 2 && box.props?.height === 8 && (background === undefined || box.props?.background === background)
+      box.type === 'Box' && box.props?.width === 3 && box.props?.height === 9 && (background === undefined || box.props?.background === background)
+    /** Glyph band: the fixed 6px box that carries the Text glyph and overflows it symmetrically. */
+    const isGlyphBand = (box: TreeNode): boolean =>
+      box.type === 'Box' &&
+      box.props?.height === 6 &&
+      box.props?.justify === 'center' &&
+      NODE_GLYPHS.includes(subtreeText(box))
     assert(
       nodeColumns.some((column) => {
         const children = (column.children ?? []).filter((child): child is TreeNode => typeof child !== 'string')
-        const [upper, dot, lower] = children
-        return (
-          isArm(upper, undefined) &&
-          dot.type === 'Text' &&
-          NODE_GLYPHS.includes(subtreeText(dot)) &&
-          typeof dot.props?.tone === 'string' &&
-          isArm(lower, undefined)
-        )
+        const [upper, band, lower] = children
+        return isArm(upper, undefined) && isGlyphBand(band) && isArm(lower, undefined)
       }),
-      '节点槽应渲染 上臂2×8 Box + 圆点 Text 字形 + 下臂2×8 Box（D-203 口径 A）'
+      '节点槽应渲染 上臂3×9 Box + 圆点 Text 字形带 + 下臂3×9 Box（DP-20261129-11）'
     )
+    // The arms and the band tile the 24px row exactly (no 4px node gap)
+    assert.equal(9 + 6 + 9, 24, '节点三段几何应铺满 24px 行高')
     // Transparent placeholder keeps the geometry when an arm is missing (WIP top row: no up arm)
     assert(
-      boxes.some((box) => box.props?.width === 2 && box.props?.height === 8 && box.props?.background === 'none'),
+      boxes.some((box) => box.props?.width === 3 && box.props?.height === 9 && box.props?.background === 'none'),
       '缺臂段应以透明占位保持几何'
     )
     // The node glyph Text path exists with a solid tone (never the washed Box background)
@@ -1068,7 +1081,7 @@ test('TC-003 正常+边界+异常：节点槽三段几何（上臂 2×8 Box + �
   }
 })
 
-test('TC-004 正常+边界+异常：色板顺序 accent→warning→…，同 lane 点线同色，灰化不回归', async () => {
+test('TC-004 正常+边界+异常：色板顺序 success→warning→…，同 lane 点线同色，灰化不回归', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
@@ -1076,27 +1089,29 @@ test('TC-004 正常+边界+异常：色板顺序 accent→warning→…，同 la
     const tree = view.drawnTree()
     const boxes = allBoxes(tree)
     const texts = allTexts(tree)
-    // lane0 (main): node dot Text renders accent (solid tone, D-203)
+    // lane0 (main): node dot Text renders success (solid tone, DP-20261129-09 palette order)
     assert(
-      texts.some((n) => NODE_GLYPHS.includes(subtreeText(n)) && n.props?.tone === 'accent'),
-      'lane0 节点圆点应为 accent（实色 Text tone）'
+      texts.some((n) => NODE_GLYPHS.includes(subtreeText(n)) && n.props?.tone === 'success'),
+      'lane0 节点圆点应为 success（实色 Text tone）'
     )
-    // lane1 (feat branch): warning under the palette order (was success) — dot tone or line
-    // background, whichever lane1 carries in this topology
+    // lane1 (feat branch): warning under the palette order — dot tone or line background,
+    // whichever lane1 carries in this topology (3px lane lines on the default tier)
     assert(
-      boxes.some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'warning') ||
+      boxes.some((box) => box.props?.width === 3 && box.props?.height === 24 && box.props?.background === 'warning') ||
         texts.some((n) => NODE_GLYPHS.includes(subtreeText(n)) && n.props?.tone === 'warning'),
-      'lane1 应为 warning（新色板第二位）'
+      'lane1 应为 warning（色板第二位）'
     )
+    // accent maps to the theme primary (near-white in dark themes) and sits 4th in the wheel:
+    // no accent node dot may appear while the page holds two lanes
     assert(
-      !boxes.some((box) => box.props?.background === 'success') && !texts.some((n) => n.props?.tone === 'success'),
-      '两泳道内不应出现 success（旧色板第二位）'
+      !texts.some((n) => NODE_GLYPHS.includes(subtreeText(n)) && n.props?.tone === 'accent'),
+      '两泳道内不应出现 accent 圆点（主题主色不适合泳道色）'
     )
-    // Same-lane dot/line tone equality: the lane0 vertical below the merge row is accent like the
+    // Same-lane dot/line tone equality: the lane0 vertical below the merge row is success like the
     // lane0 node dot above it
     assert(
-      boxes.some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'accent'),
-      'lane0 竖线应与节点同为 accent'
+      boxes.some((box) => box.props?.width === 3 && box.props?.height === 24 && box.props?.background === 'success'),
+      'lane0 竖线应与节点同为 success'
     )
     // Dim: press the feature badge → lane emphasis dims the non-target lane's nodes to neutral
     const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long…')[0]
@@ -1208,7 +1223,7 @@ test('TC-006 正常+边界+异常：徽章/message tooltip 携带完整值（超
     const tooltip = String(longButton.props.tooltip)
     assert.equal(Array.from(tooltip).length, 1024, '超长 tooltip 应按 1024 预省略')
     assert.ok(tooltip.endsWith('…'), '超长 tooltip 应以省略号结尾')
-    // Button text is the 80-char budgeted form, not the raw 1030-char message (R-104)
+    // Button text is the MESSAGE_CHAR_MAX budgeted form, not the raw 1030-char message (R-104)
     assert.equal(Array.from(String(longButton.text)).length, MESSAGE_CHAR_MAX, '超长消息按钮文本应按 grow 模式上限预省略')
     assert.ok(String(longButton.text).endsWith('…'), '预算截断文本应以省略号结尾')
     await view.unmount()
@@ -1392,5 +1407,282 @@ test('TC-001（DP-08）异常：refs autofit 加宽后 message 列头与行文�
       await cleanup()
       ready = false
     }
+  }
+})
+
+// ---- Lane-density tiers (DP-20261129-09): a double press on the graph column name cycles the
+// tier (slot 12/line 3 ↔ slot 16/line 4), persists layout.laneTier, and keeps the three
+// skeletons on the same grid (REQ-001 / REG-01) ----
+
+/** Graph column cell of a row skeleton (3rd child of the growing left group). */
+function graphCellOf(row: TreeNode | null): TreeNode | null {
+  return boxChildrenOf(leftGroupOf(row as TreeNode))[2] ?? null
+}
+
+/** Lane count rendered by the page: the glyph row holds one LANE_ROW_PX slot Box per lane. */
+function laneCountOf(tree: TreeNode): number {
+  const row = rowOf(tree, '合并分支')
+  const glyphRoot = boxChildrenOf(graphCellOf(row))[0]
+  return boxChildrenOf(glyphRoot).length
+}
+
+/** Current graph column width (px) from the header skeleton. */
+function graphWidthOf(tree: TreeNode): number | undefined {
+  return widthsOf(leftGroupOf(headerRowOf(tree)))[2]
+}
+
+test('TEST-01 正常+边界+异常：双击图形列头循环泳道密度档位并持久化', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const graphName = view.findAll({ type: 'Button', text: 'Graph' })[0]
+    assert(graphName !== undefined, '图形列头应为可双击 Button')
+    assert.equal(graphName.props.variant, 'ghost', '图形列头应为 ghost Button')
+    assert.equal(graphName.props.tooltip, 'Cycle lane density', '图形列头 tooltip 应为切换泳道密度')
+    // Default tier 0: laneCount × 12 + 8, lane lines 3px
+    const laneCount = laneCountOf(view.drawnTree())
+    assert.ok(laneCount >= 2, 'fixture 拓扑应至少双泳道（merge 提交带分叉父）')
+    assert.equal(graphWidthOf(view.drawnTree()), laneCount * 12 + 8, '默认档图形列宽应按 12px 槽推导')
+    assert(
+      allBoxes(view.drawnTree()).some(
+        (box) => box.props?.width === 3 && box.props?.height === 24 && typeof box.props?.background === 'string'
+      ),
+      '默认档泳道竖线应为 3px'
+    )
+    // Double press → tier 1 persisted; slot 16, line 4
+    await view.press(graphName)
+    await view.settled()
+    await view.press(graphName)
+    await view.settled()
+    assert.equal(view.persisted.storage['layout.laneTier'], 1, '双击应持久化 layout.laneTier=1')
+    assert.equal(graphWidthOf(view.drawnTree()), laneCount * 16 + 8, '宽档图形列宽应按 16px 槽推导')
+    assert(
+      allBoxes(view.drawnTree()).some(
+        (box) => box.props?.width === 4 && box.props?.height === 24 && typeof box.props?.background === 'string'
+      ),
+      '宽档泳道竖线应为 4px'
+    )
+    // REG-01: the three skeletons stay on the same left-group grid in the wide tier
+    const tree = view.drawnTree()
+    const seqs = [headerRowOf(tree), rowOf(tree, '合并分支'), elbowRowOf(tree)].map((row) =>
+      widthsOf(leftGroupOf(row as TreeNode))
+    )
+    assert.deepEqual(seqs[0], seqs[1], '宽档下表头与数据行左组宽度序列应全等')
+    assert.deepEqual(seqs[0], seqs[2], '宽档下表头与 elbow 行左组宽度序列应全等')
+    // Double again → back to tier 0 (12 / 3) and persisted 0
+    await view.press(graphName)
+    await view.settled()
+    await view.press(graphName)
+    await view.settled()
+    assert.equal(view.persisted.storage['layout.laneTier'], 0, '再双击应还原档位 0')
+    assert.equal(graphWidthOf(view.drawnTree()), laneCount * 12 + 8, '还原后图形列宽应按 12px 槽推导')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+/** 5-lane octopus fixture: one merge commit with five parents (main + four branches).
+ *  Committer dates are staggered so `git log` shows the merge first and each branch tip takes its
+ *  own lane (equal dates let --all list branch tips before the merge, collapsing the lanes). */
+async function ensureOctopusFixture(): Promise<string> {
+  const dir = await tmpRoot()
+  const execGit = promisify(execFile)
+  /** Run git at dir with one fixed committer date (same env shape as tests/helpers). */
+  const gitAt = async (date: string, ...args: string[]): Promise<void> => {
+    await execGit('git', args, { cwd: dir, env: { ...process.env, ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } })
+  }
+  const initialDate = '2026-11-01T10:00:00+08:00'
+  await initRepo(dir)
+  for (const branch of ['b1', 'b2', 'b3', 'b4']) {
+    await gitAt(initialDate, 'checkout', '-b', branch, 'main')
+    await gitAt('2026-11-02T10:00:00+08:00', 'commit', '--allow-empty', '-m', `branch ${branch}`)
+    await gitAt('2026-11-02T10:00:00+08:00', 'checkout', 'main')
+  }
+  await gitAt('2026-11-03T10:00:00+08:00', 'merge', '--no-ff', 'b1', 'b2', 'b3', 'b4', '-m', 'octopus merge')
+  return dir
+}
+
+test('TEST-02 正常+边界+异常：泳道色板 success/warning/danger/accent，两档线宽，灰化不回归', async () => {
+  const dir = await ensureOctopusFixture()
+  try {
+    const { view, stop } = await mountPanelAt(dir)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const nodeTones = new Set(
+      allTexts(view.drawnTree())
+        .filter((n) => NODE_GLYPHS.includes(subtreeText(n)) && typeof n.props?.tone === 'string')
+        .map((n) => n.props?.tone)
+    )
+    // Five lanes (lane4 wraps to neutral): lanes 0..3 render success/warning/danger/accent
+    for (const tone of ['success', 'warning', 'danger', 'accent']) {
+      assert(nodeTones.has(tone), `色板前四位应出现 ${tone} 圆点`)
+    }
+    // Default tier line width 3; the wide tier switches the lane lines to 4
+    const graphName = view.findAll({ type: 'Button', text: 'Graph' })[0]
+    assert(graphName !== undefined, '图形列头应存在')
+    assert(
+      allBoxes(view.drawnTree()).some(
+        (box) => box.props?.width === 3 && box.props?.height === 24 && box.props?.background === 'success'
+      ),
+      '默认档 lane0 竖线应为 3px success'
+    )
+    await view.press(graphName)
+    await view.settled()
+    await view.press(graphName)
+    await view.settled()
+    assert(
+      allBoxes(view.drawnTree()).some(
+        (box) => box.props?.width === 4 && box.props?.height === 24 && box.props?.background === 'success'
+      ),
+      '宽档 lane0 竖线应为 4px success'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    await cleanup()
+  }
+})
+
+// ---- Budget scale unification (DP-20261129-09): fit-mode message truncation counts CJK as two
+// units (same scale as autofit unitsOf), ASCII keeps the legacy cut point (REQ-003 / REG-03) ----
+
+test('TEST-03 正常+边界+异常：fit 列宽下消息按单位口径截断，tooltip 保留全文', async () => {
+  await ensureFixture()
+  // 20 CJK chars = 40 units; 30 ASCII chars = 30 units
+  const zhMessage = '中文提交信息'.repeat(3) + '中文'
+  const asciiMessage = 'x'.repeat(30)
+  await git(root, 'commit', '--allow-empty', '-m', zhMessage)
+  await git(root, 'commit', '--allow-empty', '-m', asciiMessage)
+  try {
+    // Restore a pinned 200px message fit override (budget floor(200/8) = 25 units)
+    const { view, stop } = await mountPanel({ storage: { 'layout.colWidths': { message: 200 } } })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const zhButton = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === zhMessage)
+    assert(zhButton !== undefined, '中文消息按钮应渲染')
+    // Content limit 24 units → 12 CJK chars + '…' (the old char budget showed all 20 and overflowed)
+    assert.equal(String(zhButton.text), '中文提交信息中文提交信息…', '中文消息应按单位口径截为 12 字+…')
+    const asciiButton = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === asciiMessage)
+    assert(asciiButton !== undefined, 'ASCII 消息按钮应渲染')
+    // ASCII: 24 chars + '…' — byte-identical to the legacy per-character cut (REG-03)
+    assert.equal(String(asciiButton.text), `${'x'.repeat(24)}…`, 'ASCII 截断点应与旧口径逐字节一致')
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'reset', '--hard', 'HEAD~2').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+// ---- Refs cell total-width budget (DP-20261129-09): the badge budget subtracts the auxiliary
+// element reservation, so badge + '+N' + worktree + ahead/behind stay inside the column ----
+
+test('TEST-04 正常+边界+异常：refs badge 预算扣除辅助元素预留宽', async () => {
+  await ensureFixture()
+  try {
+    // Narrow pinned refs width (80px) makes the aux deduction observable. The HEAD row carries
+    // three auxiliaries: the '+1' extra-ref Button (28), the worktree icon (24 — the main branch is
+    // checked out in the current worktree) and two cell gaps (8) = 60px of reservation
+    const { view, stop } = await mountPanel({ storage: { 'layout.colWidths': { refs: 80 } } })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    assert(
+      view.findAll({ type: 'IconButton', label: 'Checked out in worktree' }).length > 0,
+      'HEAD 行应有工作树图标（辅助元素之一）'
+    )
+    // Merge row: budget floor((80-60)/8) = 2 units → 1 char + '…'
+    const mergeBadge = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'main')
+    assert(mergeBadge !== undefined, '合并行主徽章应渲染')
+    assert.equal(String(mergeBadge.text), 'm…', '有辅助元素时 badge 预算应扣预留（2 单位）')
+    // Feature row: no auxiliary elements → full budget floor(80/8) = 10 units → 9 chars + '…'
+    const featBadge = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'feature/very-long-branch-name')
+    assert(featBadge !== undefined, '分支行主徽章应渲染')
+    assert.equal(String(featBadge.text), 'feature/v…', '无辅助元素时 badge 取全额预算（10 单位）')
+    // Tooltip keeps the full name (the truncated badge loses no information)
+    assert.equal(String(featBadge.props.tooltip), 'feature/very-long-branch-name', '截断徽章 tooltip 应为完整 ref 名')
+    await view.unmount()
+    stop()
+    // Zero clamp: at 48px the 60px reservation exceeds the column → budget 0 (no floor), the badge
+    // text is empty while the tooltip still carries the name
+    const narrow = await mountPanel({ storage: { 'layout.colWidths': { refs: 48 } } })
+    await narrow.view.settled()
+    assert.deepEqual(narrow.view.errors, [], '窄列树校验零错误')
+    const zeroBadge = narrow.view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'main')
+    assert(zeroBadge !== undefined, '窄列主徽章仍应渲染（tooltip 可及）')
+    assert.equal(String(zeroBadge.text), '', '预留超出列宽时预算归零（无保底）')
+    await narrow.view.unmount()
+    narrow.stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+// ---- Line tone parity (DP-20261129-10): every visible lane segment carries the same tone on its
+// border as on its fill, because the host Box fill alone is a 10–14% wash while node dots are
+// solid Text tones (F-202). Hidden segments stay border-free. ----
+
+test('TEST-05 正常+边界+异常：可见线段 border 与 background 同色，透明段无 border', async () => {
+  const dir = await ensureOctopusFixture()
+  try {
+    const { view, stop } = await mountPanelAt(dir)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const tree = view.drawnTree()
+    const boxes = allBoxes(tree)
+    /** Lane-segment geometry under either tier: vertical bands/stubs of linePx thickness. */
+    const isSegment = (box: TreeNode): boolean => {
+      const w = box.props?.width
+      const h = box.props?.height
+      if (typeof w !== 'number' || typeof h !== 'number') {
+        return false
+      }
+      const vertical = (w === 3 || w === 4) && (h === 9 || h === 24 || h === 10 || h === 12)
+      const horizontal = (w === 6 || w === 8) && (h === 3 || h === 4)
+      return vertical || horizontal
+    }
+    const segments = boxes.filter(isSegment)
+    assert(segments.length > 0, 'fixture 应渲染泳道线段')
+    for (const segment of segments) {
+      const background = segment.props?.background
+      if (background === 'none') {
+        assert.equal(segment.props?.border, undefined, '透明段不得带 border（否则绘制空心轮廓）')
+        continue
+      }
+      assert.equal(segment.props?.border, background, '可见线段的 border 应与 background 同色')
+    }
+    // Every palette tone in use reaches the segments (the fill-only regression would still pass the
+    // equality above, so pin the presence of the border channel itself)
+    assert(
+      ['success', 'warning', 'danger', 'accent'].some((tone) =>
+        segments.some((segment) => segment.props?.border === tone)
+      ),
+      '线段应携带实色 border 通道'
+    )
+    // Wide tier keeps the parity (4px verticals, 8px half-slot stubs)
+    const graphName = view.findAll({ type: 'Button', text: 'Graph' })[0]
+    await view.press(graphName)
+    await view.settled()
+    await view.press(graphName)
+    await view.settled()
+    const wideSegments = allBoxes(view.drawnTree()).filter(isSegment)
+    assert(
+      wideSegments.some((segment) => segment.props?.width === 4 && segment.props?.border === segment.props?.background),
+      '宽档 4px 线段同样 border 与 background 同色'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    await cleanup()
   }
 })

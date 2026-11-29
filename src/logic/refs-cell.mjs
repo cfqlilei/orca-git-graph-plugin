@@ -1,7 +1,9 @@
 // Refs-cell pure functions (revamp 2 plan §6.2.3 refs column, REQ-003): classify the row's ref
 // decoration into one primary badge plus an extra count, with display helpers — the width-driven
 // pre-ellipsis (the host Badge cannot truncate, F-006; the budget comes from the caller's
-// effective column width, DP-20261129-07 REQ-001) and the ahead/behind text.
+// effective column width minus the auxiliary element reservation, DP-20261129-09 REQ-004) and the
+// ahead/behind text. DP-20261129-09 REQ-003: the clip works in width units (CJK = 2), the same
+// scale autofit uses, so a fitted column width and its truncation budget agree.
 // The worker expands 'HEAD -> x' into the whole plus the bare branch name; the bare name
 // duplicating the arrow form is skipped (the classifyRefs dedup rule, carried over unchanged).
 // Acceptance fixes (DP-20261129-07): fullRefsOf lists exactly the refs beyond the primary badge
@@ -102,14 +104,54 @@ function clipText(text, max) {
   return chars.slice(0, max - 1).join('') + '…'
 }
 
+/** Width units of one character: ASCII 1, wider glyphs (CJK and friends) 2 — the same scale as
+ *  the autofit unitsOf estimate, so a fitted column width and its truncation budget agree. */
+function unitsOfChar(ch) {
+  return ch.charCodeAt(0) > 0xff ? 2 : 1
+}
+
+/**
+ * Width-budget truncation in width units (DP-20261129-09 REQ-003): the length the caller passes
+ * is the same unit scale autofit uses (CJK = 2 units), so a CJK message fitted to a column width
+ * no longer overflows it. One unit is reserved for the ellipsis (the content limit is
+ * maxUnits - 1); text that fits exactly passes through untouched. For pure ASCII this is
+ * byte-identical to the legacy per-character cut.
+ * @param {string} text display text
+ * @param {number} maxUnits total width-unit budget (ellipsis included)
+ * @returns {string}
+ */
+export function clipTextByUnits(text, maxUnits) {
+  if (maxUnits <= 0) {
+    return ''
+  }
+  let total = 0
+  for (const ch of text) {
+    total += unitsOfChar(ch)
+  }
+  if (total <= maxUnits) {
+    return text
+  }
+  const out = []
+  let used = 0
+  for (const ch of text) {
+    const width = unitsOfChar(ch)
+    if (used + width > maxUnits - 1) {
+      break
+    }
+    out.push(ch)
+    used += width
+  }
+  return out.join('') + '…'
+}
+
 /**
  * Pre-ellipsis a ref name for the non-truncating host Badge: the max comes from the caller's
- * width-driven budget (badgeCharBudget, REQ-001 DP-07; default keeps the legacy 16).
+ * width-driven budget in width units (refsBadgeBudget, REQ-001 DP-07; default keeps the legacy 16).
  * @param {string} name ref display name
- * @param {number} [max] maximum character count (default 16)
+ * @param {number} [max] maximum width-unit count (default 16)
  */
 export function ellipsizeRef(name, max = 16) {
-  return clipText(name, max)
+  return clipTextByUnits(name, max)
 }
 
 /** Host label prop hard cap (characters) — tooltips beyond it are rejected by the tree validator. */

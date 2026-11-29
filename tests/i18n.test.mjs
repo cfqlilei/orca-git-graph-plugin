@@ -48,6 +48,7 @@ const V010_UI_KEYS = [
   'hostTooOldTitle',
   'hostUnavailableDesc',
   'hostUnavailableTitle',
+  'laneTierLabel',
   'loadFailed',
   'loadMoreHunks',
   'loadNewer',
