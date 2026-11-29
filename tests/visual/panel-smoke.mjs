@@ -51,25 +51,11 @@ async function makeFixture() {
   return dir
 }
 
-/** Worker router over the real worker module and a real git fixture (mirrors tests/panel-support). */
+/** Worker router over the real worker module and a real git fixture (shared test support). */
 async function makeRouter(root) {
-  const { default: activate } = await import(join(repoRoot, 'worker', 'main.mjs'))
-  const { createGitBackedHost } = await import(join(repoRoot, 'tests', 'host-fixture.mjs'))
-  const host = createGitBackedHost(root)
-  const handlers = new Map()
-  activate({
-    panels: { handle: (name, handler) => (handlers.set(name, handler), { dispose() {} }), post: () => undefined },
-    events: { on: () => ({ dispose: () => undefined }) },
-    host: host.host,
-    log: () => undefined
-  })
-  return async (name, input) => {
-    const handler = handlers.get(name)
-    if (!handler) {
-      throw new Error(`no handler: ${name}`)
-    }
-    return handler(input, { panel: { id: 'p' }, signal: undefined })
-  }
+  const { createWorkerRouter } = await import(join(repoRoot, 'tests', 'panel-support.mjs'))
+  const router = createWorkerRouter(root)
+  return (name, input) => router.handler(name, input)
 }
 
 /** Frame stub installed before the panel bundle runs: answers host calls from the router. */
