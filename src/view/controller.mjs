@@ -3,13 +3,15 @@
 // persistence and the host git-change event. Everything goes through injected ports (api, state
 // getter, dispatch, timers), so the whole data plane is testable without a frame (F-008).
 // The worker request names and inputs stay the panel's own protocol (REQ-015).
-import { layoutLanes } from '../logic/lane-layout.mjs'
+import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
+import { LANE_TIERS, layoutLanes } from '../logic/lane-layout.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
 import { layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
+import { rowsOf } from '../state/rows.mjs'
 import { loadGraphInput } from '../host/api.mjs'
 
 /** Commits rendered per page (the components panel's paged window). */
@@ -45,6 +47,8 @@ export function createController(ports) {
   let searchTimer = null
   /** Pending git-change debounce timer. */
   let gitTimer = null
+  /** Previous column-name press (paired into a fit/tier cycle double press). */
+  let lastFitPress = null
 
   /** Locale-aware string pack at call time (locale never changes within one panel run). */
   function strings() {
@@ -344,6 +348,18 @@ export function createController(ports) {
     return restorePanelState(values)
   }
 
+  /** Set/clear one column fit override and persist the map (the layout-memory action). */
+  async function applyColWidth(colId, width) {
+    dispatch({ type: 'setColWidth', colId, width })
+    await persist('layout.colWidths', getState().colWidths)
+  }
+
+  /** Cycle the lane density tier and persist it. */
+  async function cycleTier() {
+    dispatch({ type: 'cycleLaneTier', tierCount: LANE_TIERS.length })
+    await persist('layout.laneTier', getState().laneTier)
+  }
+
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll,
@@ -385,6 +401,46 @@ export function createController(ports) {
         }
       }
       dispatch({ type: 'refHighlight', sha, lane })
+    },
+    /**
+     * Column-name press (paired double press): a metric column toggles its autofit override, the
+     * graph column cycles the lane tier (the components table's gestures, REQ-005 / REQ-014).
+     * @param {string} colId metric column id or 'graph'
+     */
+    colFitPress(colId) {
+      const now = Date.now()
+      if (!isDoubleClick(lastFitPress, now, colId)) {
+        lastFitPress = { colId, time: now }
+        return
+      }
+      lastFitPress = null
+      const state = getState()
+      if (colId === 'graph') {
+        void cycleTier()
+        return
+      }
+      if (state.colWidths[colId] !== undefined) {
+        void applyColWidth(colId, null)
+        return
+      }
+      const rows = rowsOf(state.commits, {
+        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
+        branchList: state.branchList,
+        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+        wip: state.wip,
+        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
+        wipLabel: strings().ui.wipRowMessage
+      }).map((row) => ({
+        refs: row.refs.join(' '),
+        message: row.message,
+        author: row.author,
+        datetime: row.datetime,
+        sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7)
+      }))
+      const width = autofitWidth(rows, colId)
+      if (width > 0) {
+        void applyColWidth(colId, width)
+      }
     },
     /** Refs '+N' toggle (single row open). */
     toggleRefsExpand(sha) {

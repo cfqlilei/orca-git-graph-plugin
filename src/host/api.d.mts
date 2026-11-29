@@ -2,9 +2,10 @@
 
 /** Frame API surface the adapter needs (`window.orca`). */
 export interface FramePort {
-  call(method: string, params?: Record<string, unknown>): Promise<any>
-  has?(method: string): boolean
-  on?(event: string, handler: (payload: any) => void): { dispose(): void }
+  host: { call(method: string, params?: Record<string, unknown>): Promise<any> }
+  on(event: string, handler: (payload: any) => void): { dispose(): void }
+  storage: { get(key: string): Promise<any>; set(key: string, value: unknown): Promise<void> }
+  settings: { get(): Promise<Record<string, unknown>>; set(key: string, value: unknown): Promise<void> }
   locale?: string
 }
 

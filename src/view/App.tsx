@@ -1,0 +1,310 @@
+// CMP-007 App: the panel skeleton — toolbar, notices, upper commit table (collapsible) and the
+// lower change region. Every async flow goes through the controller; this file only wires props and
+// computes the render-time selections (scene, rows, widths, labels).
+import { useMemo } from 'react'
+import type { PanelController } from './controller.mjs'
+import type { PanelState } from '../state/store.mjs'
+import type { TableRowVM } from '../state/rows.mjs'
+import { rowsOf } from '../state/rows.mjs'
+import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes } from '../logic/lane-layout.mjs'
+import { paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
+import { sceneOf } from '../graph/scene.mjs'
+import { aheadBehindText, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
+import { badgeCharBudget, WIDTH_PRESETS } from '../logic/table-metrics.mjs'
+import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
+import { buildFileTree } from '../logic/file-tree.mjs'
+import {
+  colWidthOf,
+  filterRowsBySearch,
+  graphColumnWidth,
+  layoutInputOf,
+  refsAuxPx,
+  wipVisibleOf
+} from '../state/select.mjs'
+import { compileSearch } from '../logic/search-matcher.mjs'
+import { RepoBar } from './RepoBar'
+import { CommitTable } from './CommitTable'
+import { LowerRegion } from './LowerRegion'
+
+/** App props: one state snapshot plus the controller actions. */
+export interface AppProps {
+  state: PanelState
+  controller: PanelController
+  locale: string
+}
+
+/** Error copy per classified kind (hostTooOld explains the upgrade path instead of a retry). */
+function errorTextOf(kind: string, detail: string, t: ReturnType<typeof stringsFor>): { title: string; body: string; retry: boolean } {
+  if (kind === 'noContext') {
+    return { title: t.ui.noContext, body: t.ui.noContext, retry: true }
+  }
+  if (kind === 'hostTooOld') {
+    return { title: t.ui.hostTooOldTitle, body: t.ui.hostTooOldDesc, retry: false }
+  }
+  if (kind === 'hostUnavailable') {
+    return { title: t.ui.hostUnavailableTitle, body: t.ui.hostUnavailableDesc, retry: true }
+  }
+  return { title: t.ui.readFailedTitle, body: detail, retry: true }
+}
+
+/**
+ * Panel root: renders the toolbar, notices and both regions from one state snapshot.
+ */
+export function App(props: AppProps) {
+  const { state, controller, locale } = props
+  const t = stringsFor(locale)
+  const theme = paletteFor(state.theme)
+  const compiled = useMemo(
+    () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
+    [state.search, state.caseSensitive, state.regexOn]
+  )
+  const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+  const wipVisible = wipVisibleOf(state.wip, headSha)
+  const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
+  const geo = laneTierGeometry(state.laneTier)
+  const layout = useMemo(() => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE }), [flow])
+  const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
+  const scene = useMemo(
+    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: state.emphasizeLane ?? undefined }),
+    [glyph, geo, theme, state.emphasizeLane]
+  )
+  const rows = useMemo(
+    () =>
+      rowsOf(state.commits, {
+        headSha,
+        branchList: state.branchList,
+        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+        wip: state.wip,
+        wipVisible,
+        wipLabel: t.ui.wipRowMessage
+      }),
+    [state.commits, headSha, state.branchList, state.repos, state.repoKey, state.wip, wipVisible, t]
+  )
+  const rowsBySha = useMemo(() => new Map(rows.map((row) => [row.sha, row])), [rows])
+  const displayRows = useMemo(() => {
+    const filtered = filterRowsBySearch(rows, compiled)
+    return new Map(filtered.map((row) => [row.sha, row]))
+  }, [rows, compiled])
+  const widthScale = (WIDTH_PRESETS as Record<string, number>)[state.widthPreset] ?? 1
+  const widths = {
+    refs: state.colWidths.refs ?? colWidthOf({}, 'refs', widthScale),
+    message: state.colWidths.message ?? null,
+    author: state.colWidths.author ?? colWidthOf({}, 'author', widthScale),
+    datetime: state.colWidths.datetime ?? colWidthOf({}, 'datetime', widthScale),
+    sha: state.colWidths.sha ?? colWidthOf({}, 'sha', widthScale),
+    changes: state.colWidths.changes ?? colWidthOf({}, 'changes', widthScale)
+  }
+  const graphWidth = graphColumnWidth(scene.laneCount, geo.slotPx)
+  const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
+  const err = state.error
+  const stats =
+    state.files.status === 'ready' && state.files.summary !== null
+      ? statLine(locale, state.files.files.length, state.files.summary.add, state.files.summary.mod, state.files.summary.del)
+      : ''
+  /** Table row → refs-cell view (primary label budgeted by the effective refs width). */
+  const refsViewOf = (row: TableRowVM) => {
+    const extra = row.kind === 'wip' ? 0 : extraRefCount(row.refs)
+    const primary = row.kind === 'wip' ? null : primaryRefOf(row.refs)
+    const auxPx = refsAuxPx({ ahead: row.ahead, behind: row.behind, worktree: row.worktree, extra })
+    return {
+      primary,
+      label: primary === null ? '' : ellipsizeRef(primary.label, badgeCharBudget(widths.refs - auxPx)),
+      extra,
+      aheadBehind: aheadBehindText(row.ahead, row.behind)
+    }
+  }
+  /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
+  const expandedRefsOf = (row: TableRowVM) =>
+    fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
+  return (
+    <div className="panel">
+      <RepoBar
+        locale={locale}
+        repos={state.repos}
+        repoKey={state.repoKey}
+        branches={state.branchList}
+        branchFilter={state.branchFilter}
+        loading={state.loading}
+        search={state.search}
+        searchInvalid={!compiled.ok}
+        caseSensitive={state.caseSensitive}
+        regexOn={state.regexOn}
+        widthPreset={state.widthPreset}
+        labels={{
+          repoSelect: t.ui.repoSelectLabel,
+          branchSelect: t.ui.branchSelectLabel,
+          branchAll: t.ui.branchAll,
+          branchCurrent: t.ui.branchCurrent,
+          refresh: t.ui.refreshLabel,
+          searchPlaceholder: t.ui.searchPlaceholder,
+          caseToggle: t.ui.caseToggle,
+          caseToggleLabel: t.ui.caseToggleLabel,
+          regexToggle: t.ui.regexToggle,
+          regexToggleLabel: t.ui.regexToggleLabel,
+          widthPreset: t.ui.widthPresetLabel,
+          widthCompact: t.ui.widthCompact,
+          widthNormal: t.ui.widthNormal,
+          widthWide: t.ui.widthWide
+        }}
+        repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
+        onRepoChange={(key) => void controller.switchRepo(key)}
+        onBranchChange={(branch) => void controller.switchBranch(branch)}
+        onRefresh={() => void controller.loadAll()}
+        onSearchChange={(value) => controller.searchInput(value)}
+        onCaseToggle={() => controller.caseToggle()}
+        onRegexToggle={() => controller.regexToggle()}
+        onWidthPresetChange={(preset) => void controller.setWidthPreset(preset)}
+      />
+      {state.revealedSha !== null ? (
+        <div className="notice accent">
+          <strong>{t.ui.shaRevealLabel}</strong>
+          <span>{state.revealedSha}</span>
+        </div>
+      ) : null}
+      {!compiled.ok ? (
+        <div className="notice danger">
+          <strong>{`${t.ui.searchInvalidPrefix}${compiled.error}`}</strong>
+          <span>{t.ui.noSearchResultDesc}</span>
+        </div>
+      ) : null}
+      {state.prefWarning !== null ? (
+        <div className="notice warning">
+          <strong>{t.ui.prefSaveWarningTitle}</strong>
+          <span>{state.prefWarning}</span>
+        </div>
+      ) : null}
+      {err !== null
+        ? (() => {
+            const copy = errorTextOf(err.kind, err.detail, t)
+            return (
+              <div className="notice danger">
+                <strong>{copy.title}</strong>
+                <span>{copy.body}</span>
+                {copy.retry ? (
+                  <button type="button" onClick={() => void controller.loadAll()}>
+                    {t.ui.retry}
+                  </button>
+                ) : null}
+              </div>
+            )
+          })()
+        : null}
+      <main className={state.upperCollapsed ? 'main upper-collapsed' : 'main'}>
+        <section className={state.upperCollapsed ? 'upper-region collapsed' : 'upper-region'}>
+          <header className="region-head">
+            <button
+              type="button"
+              className="icon-button"
+              title={state.upperCollapsed ? t.ui.upperExpandLabel : t.ui.upperCollapseLabel}
+              aria-label={state.upperCollapsed ? t.ui.upperExpandLabel : t.ui.upperCollapseLabel}
+              aria-expanded={!state.upperCollapsed}
+              onClick={() => void controller.toggleUpperCollapsed()}
+            >
+              {state.upperCollapsed ? '▸' : '▾'}
+            </button>
+            <strong>{t.ui.upperRegionTitle.replace('{repo}', state.repos.find((repo) => repo.key === state.repoKey)?.name ?? '–')}</strong>
+          </header>
+          {state.upperCollapsed ? null : (
+            <div className="upper-body">
+              {state.repos.length === 0 && !state.loading ? (
+                <div className="table-state">
+                  <strong>{t.ui.noReposTitle}</strong>
+                  <span>{t.ui.noReposDesc}</span>
+                </div>
+              ) : (
+                <CommitTable
+                  lines={glyph.lines}
+                  scene={scene}
+                  rowsBySha={displayRows}
+                  widths={widths}
+                  graphWidth={graphWidth}
+                  selectedSha={state.selectedSha}
+                  highlightSha={state.highlightSha}
+                  emphasizeLane={state.emphasizeLane}
+                  expandedRefsSha={state.expandedRefsSha}
+                  loading={state.loading}
+                  loadingMore={state.loadingMore}
+                  empty={state.repos.length > 0 && displayRows.size === 0}
+                  emptyTitle={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
+                  emptyDesc={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
+                  hasMore={state.nextCursor !== null}
+                  hasNewer={state.pageStart > 0}
+                  labels={{
+                    columns: t.columns,
+                    colFit: t.ui.colFitLabel,
+                    laneTier: t.ui.laneTierLabel,
+                    refsMore: t.ui.refsMoreLabel,
+                    worktree: t.ui.worktreeLabel,
+                    wipBadge: t.ui.wipBadge,
+                    loading: t.ui.loading,
+                    loadOlder: t.ui.loadOlder,
+                    loadNewer: t.ui.loadNewer
+                  }}
+                  refsViewOf={refsViewOf}
+                  expandedRefsOf={expandedRefsOf}
+                  onRowSelect={(sha) => void controller.rowPress(sha)}
+                  onShaPress={(sha) => void controller.shaPress(sha)}
+                  onRefHighlight={(sha) => controller.refHighlight(sha)}
+                  onToggleRefsExpand={(sha) => controller.toggleRefsExpand(sha)}
+                  onColFitPress={(col) => {
+                    // The paired double press is resolved by the controller's fit gesture state
+                    controller.colFitPress(col)
+                  }}
+                  onLoadOlder={() => void controller.loadOlder()}
+                  onLoadNewer={() => void controller.loadNewer()}
+                />
+              )}
+            </div>
+          )}
+        </section>
+        {state.repoKey !== null ? (
+          <LowerRegion
+            collapsed={state.lowerCollapsed}
+            selectedSha={state.selectedSha}
+            files={state.files}
+            treeNodes={treeNodes}
+            collapsedDirs={state.collapsedDirs}
+            selectedFile={state.selectedFile}
+            fileView={state.fileView}
+            diff={state.diff}
+            diffMode={state.diffMode}
+            statLine={stats}
+            labels={{
+              title: t.ui.lowerRegionTitle,
+              collapse: t.ui.lowerCollapseLabel,
+              expand: t.ui.lowerExpandLabel,
+              selectedCommit: t.ui.selectedCommitLabel,
+              wipRow: t.ui.wipRowMessage,
+              loading: t.ui.loading,
+              filesLoadFailed: t.ui.filesLoadFailed,
+              retry: t.ui.retry,
+              noFiles: t.ui.noFilesDesc,
+              fileViewLabel: t.ui.fileViewLabel,
+              fileViewTree: t.ui.fileViewTree,
+              fileViewList: t.ui.fileViewList,
+              binary: t.ui.fileBinary,
+              selectFileHint: t.ui.selectFileHint,
+              diffLoadFailed: t.ui.diffLoadFailed,
+              sideBySide: t.ui.diffModeSideBySide,
+              inline: t.ui.diffModeInline,
+              noDiffTitle: t.ui.noDiffTitle,
+              noDiffDesc: t.ui.noDiffDesc,
+              truncatedTitle: t.ui.truncatedTitle,
+              truncatedDesc: t.ui.truncatedDesc,
+              loadMoreHunks: t.ui.loadMoreHunks
+            }}
+            onToggleCollapsed={() => void controller.toggleLowerCollapsed()}
+            onViewChange={(view) => void controller.setFileView(view)}
+            onToggleDir={(path) => controller.toggleDir(path)}
+            onSelectFile={(path) => void controller.selectFile(path)}
+            onRetryFiles={() => void controller.retryFiles()}
+            onModeChange={(mode) => void controller.setDiffMode(mode)}
+            onLoadMoreHunks={() => void controller.loadMoreHunks()}
+            onRetryDiff={() => void controller.retryDiff()}
+          />
+        ) : null}
+      </main>
+      <footer className="status-line muted">{state.workspaceId !== null ? t.ui.workspaceLoaded : t.ui.loading}</footer>
+    </div>
+  )
+}

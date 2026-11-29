@@ -36,6 +36,7 @@ export interface PanelController {
   shaPress(sha: string): Promise<void>
   refHighlight(sha: string): void
   toggleRefsExpand(sha: string): void
+  colFitPress(colId: string): void
   selectFile(path: string): Promise<void>
   setDiffMode(mode: 'side-by-side' | 'inline'): Promise<void>
   loadMoreHunks(): Promise<void>

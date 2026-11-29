@@ -265,6 +265,8 @@ export function reduce(state, action) {
       return { ...state, laneTier: (state.laneTier + 1) % Math.max(1, action.tierCount) }
     case 'setTheme':
       return { ...state, theme: action.theme }
+    case 'restore':
+      return { ...state, ...action.restored }
     default:
       return state
   }

@@ -4,34 +4,56 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createApi, loadGraphInput, REQUEST_TIMEOUT_MS } from '../src/host/api.mjs'
 
-/** Recording frame stub: answers per method name and records every call. */
+/** Recording frame stub: answers per worker handler name and records every host call. */
 function frameStub(answers = {}) {
   const calls = []
+  const values = {}
   return {
     calls,
+    values,
     api: {
-      async call(method, params) {
-        calls.push({ method, params })
-        if (method === 'plugin.request') {
-          // The stub keys worker answers by handler name, so the table is read with params.name
-          const answer = answers[params.name]
-          if (typeof answer === 'function') {
-            return { output: answer(params.input) }
+      host: {
+        async call(method, params) {
+          calls.push({ method, params })
+          if (method === 'plugin.request') {
+            // The stub keys worker answers by handler name, so the table is read with params.name
+            const answer = answers[params.name]
+            if (typeof answer === 'function') {
+              return { output: answer(params.input) }
+            }
+            if (answer instanceof Error) {
+              throw answer
+            }
+            return { output: answer ?? {} }
           }
-          if (answer instanceof Error) {
-            throw answer
+          const host = answers[method]
+          if (host instanceof Error) {
+            throw host
           }
-          return { output: answer ?? {} }
+          return host ?? null
         }
-        const host = answers[method]
-        if (host instanceof Error) {
-          throw host
-        }
-        return host ?? null
       },
-      has(name) {
-        return name in answers
-      }
+      on(event, handler) {
+        calls.push({ method: 'on', params: { event } })
+        return { dispose() {} }
+      },
+      storage: {
+        async get(key) {
+          return values[key]
+        },
+        async set(key, value) {
+          values[key] = value
+        }
+      },
+      settings: {
+        async get() {
+          return answers.settings ?? {}
+        },
+        async set(key, value) {
+          values[key] = value
+        }
+      },
+      locale: 'en'
     }
   }
 }
@@ -79,7 +101,18 @@ test('TC-012-2 边界：worker 错误原样抛出（携带 code），订阅按�
   const off = subscribed.onGitChanged((payload) => seen.push(payload))
   assert.deepEqual(seen[0], { event: 'workspace.gitChanged' })
   assert.deepEqual(seen[1], { workspaceId: 'ws-1' })
-  off.dispose()})
+  off.dispose()
+  const themeEvents = []
+  const themed = createApi({
+    ...frame.api,
+    on(event, handler) {
+      themeEvents.push({ event })
+      handler({ colorScheme: 'light' })
+      return { dispose() {} }
+    }
+  })
+  themed.onTheme((payload) => themeEvents.push(payload))
+  assert.deepEqual(themeEvents, [{ event: 'theme' }, { colorScheme: 'light' }])})
 
 test('TC-012-3 异常：宿主缺少 git 能力时 ping 判定作废，由调用方进入 hostTooOld', async () => {
   const frame = frameStub({ ping: { ok: false } })
@@ -116,22 +149,9 @@ test('TC-012 附带：loadGraphInput 只在非 all 分支与有效搜索时附�
 })
 
 test('TC-012 附带：storage 适配（get 缺省 null，set 写回）', async () => {
-  const writes = []
   const frame = frameStub({})
-  const api = createApi({
-    ...frame.api,
-    async call(method, params) {
-      if (method === 'storage.get') {
-        return { value: undefined }
-      }
-      if (method === 'storage.set') {
-        writes.push(params)
-        return { ok: true }
-      }
-      return frame.api.call(method, params)
-    }
-  })
+  const api = createApi(frame.api)
   assert.equal(await api.storageGet('layout.widthPreset'), null)
   await api.storageSet('layout.widthPreset', 'wide')
-  assert.deepEqual(writes, [{ key: 'layout.widthPreset', value: 'wide' }])
+  assert.equal(frame.values['layout.widthPreset'], 'wide')
 })

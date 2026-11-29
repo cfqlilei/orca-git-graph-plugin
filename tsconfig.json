@@ -16,7 +16,7 @@
     "allowJs": true,
     "types": ["node"]
   },
-  "include": ["src/logic", "src/view", "worker", "tests", "build.mjs"],
+  "include": ["src/logic", "src/view", "src/protocol.ts", "src/state", "src/host", "src/graph", "worker", "tests", "build.mjs"],
   // Dead components-panel UI, removed in plan phase P6; not type-checked meanwhile.
   "exclude": ["src/panel.tsx", "src/components", "src/graph-table.test.tsx", "src/lower.test.tsx", "src/panel.test.tsx"]
 }

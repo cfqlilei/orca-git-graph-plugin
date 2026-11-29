@@ -12,20 +12,23 @@ export const REQUEST_TIMEOUT_MS = 120000
  * @returns {object} adapter methods used by the view layer
  */
 export function createApi(frame) {
+  // The frame API is frozen, so its facades (storage/settings) are bound wrappers the shell made;
+  // they ride as-is. Host calls go through host.call, which the frame API also exposes directly.
+  const call = (method, params) => frame.host.call(method, params)
   /**
    * One worker request through the host bridge.
    * @param {string} name worker handler name
    * @param {object} input handler input (JSON)
    */
   async function request(name, input) {
-    const answer = await frame.call('plugin.request', { name, input, timeoutMs: REQUEST_TIMEOUT_MS })
+    const answer = await call('plugin.request', { name, input, timeoutMs: REQUEST_TIMEOUT_MS })
     return answer.output
   }
   return {
     request,
     /** Focused workspace context (null when no workspace is focused). */
     readContext() {
-      return frame.call('workspace.readContext')
+      return call('workspace.readContext')
     },
     /**
      * Subscribe to the host's git-change event (workspace.gitChanged since host API 1.11). The
@@ -43,21 +46,20 @@ export function createApi(frame) {
     },
     /** Read one persisted storage key (null when absent). */
     async storageGet(key) {
-      const answer = await frame.call('storage.get', { key })
-      return answer.value === undefined ? null : answer.value
+      const value = await frame.storage.get(key)
+      return value === undefined ? null : value
     },
     /** Write one persisted storage key. */
     async storageSet(key, value) {
-      await frame.call('storage.set', { key, value })
+      await frame.storage.set(key, value)
     },
     /** Read the user-level settings (declared in contributes.settings). */
     async settingsGet() {
-      const answer = await frame.call('settings.get')
-      return answer.settings
+      return frame.settings.get()
     },
     /** Write one user-level setting. */
     async settingsSet(key, value) {
-      await frame.call('settings.set', { key, value })
+      await frame.settings.set(key, value)
     },
     /** Current Orca UI language (BCP-47). */
     locale() {

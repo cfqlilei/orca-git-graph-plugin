@@ -1,0 +1,45 @@
+// CMP-010 GraphCell: one row's lane glyph as inline SVG. The scene (paths + circles) comes from the
+// pure builder (graph/scene.mjs), so this component only paints what the tests already assert.
+import type { SceneRow } from '../graph/scene.mjs'
+
+/** GraphCell props: one scene row plus its geometry. */
+export interface GraphCellProps {
+  /** Scene row (paths + circles) of this line. */
+  row: SceneRow
+  /** Column width (lane count × slot width + padding). */
+  width: number
+}
+
+/**
+ * Single-row SVG scene: solid 1px paths and r=3.5 node circles, colors from the built-in palette
+ * (the dim opacity is already baked into each element by the scene builder).
+ */
+export function GraphCell(props: GraphCellProps) {
+  return (
+    <svg width={props.width} height={24} viewBox={`0 0 ${props.width} 24`} aria-hidden="true">
+      {props.row.paths.map((path, index) => (
+        <path
+          key={`p-${index}`}
+          d={path.d}
+          fill="none"
+          stroke={path.color}
+          strokeWidth={path.strokeWidth}
+          strokeLinecap="round"
+          opacity={path.opacity}
+        />
+      ))}
+      {props.row.circles.map((circle, index) => (
+        <circle
+          key={`c-${index}`}
+          cx={circle.cx}
+          cy={circle.cy}
+          r={circle.r}
+          fill={circle.fill ?? 'none'}
+          stroke={circle.stroke ?? 'none'}
+          strokeWidth={circle.stroke === null ? 0 : 1.5}
+          opacity={circle.opacity}
+        />
+      ))}
+    </svg>
+  )
+}
