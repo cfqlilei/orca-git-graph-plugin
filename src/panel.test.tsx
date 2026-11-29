@@ -393,8 +393,8 @@ test('TC-001-1 正常：表头列序为 分支/标记→图形→消息→作者
     const labels = subtreeTexts(header).filter((value) => value.trim() !== '')
     assert.deepEqual(
       labels,
-      ['Refs', 'Graph', 'Message', 'Author', 'Date', 'SHA', 'Changes'],
-      '表头列序应为 refs→graph→message→author→datetime→sha→changes'
+      ['Refs', '│', 'Graph', 'Message', '│', 'Author', '│', 'Date', '│', 'SHA', '│', 'Changes'],
+      '表头列序应为 refs→graph→message→author→datetime→sha→changes（竖线分隔条穿插）'
     )
     // REQ-002 integration echo: commit rows render yyyy/mm/dd hh:mm datetimes
     const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
@@ -464,9 +464,9 @@ test('TC-003-1 正常：消息列 Box grow 弹性占满；TC-003-2 长消息保�
     await view.settled()
     const growBox = findNode(
       view.drawnTree(),
-      (n) => n.type === 'Box' && n.props?.grow === true && n.props?.minWidth === 120 && subtreeText(n).includes('合并分支')
+      (n) => n.type === 'Box' && n.props?.grow === true && n.props?.minWidth === 72 && subtreeText(n).includes('合并分支')
     )
-    assert(growBox !== null, '消息列应 grow 弹性占满剩余宽（minWidth 120 独立最小宽）')
+    assert(growBox !== null, '消息列应 grow 弹性占满剩余宽（minWidth 72 收缩地板）')
     // Truncate stays on the message Text nodes (narrow-panel degradation, REQ-003)
     const messageText = view.findAll({ type: 'Text' }).find((element) => element.text === '合并分支')
     assert(messageText !== undefined, '合并提交消息应渲染')
@@ -609,13 +609,13 @@ test('TC-006-3 异常：无选中仓时标题行显示占位且折叠不崩溃',
   }
 })
 
-test('TC-005 集成：双击列分隔条左列自适应并持久化，再双击还原', async () => {
+test('TC-005 集成：双击竖线分隔条左列自适应并持久化，再双击还原', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    const fitHandles = view.findAll({ type: 'IconButton', label: 'Fit column' })
-    assert(fitHandles.length > 0, '列头自适应分隔条应存在')
+    const fitHandles = view.findAll({ type: 'Button', text: '│' })
+    assert(fitHandles.length === 5, '列头竖线分隔条应有 5 个')
     // Author handle: first press records, second press pairs into a double → override written
     const authorHandle = fitHandles[2]
     await view.press(authorHandle)

@@ -445,10 +445,10 @@ test('TC-010 布局记忆：列宽预设档位与下区折叠持久化、重开�
     await first.view.settled()
     assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 188), '宽松档 refs 列宽 188 应存在')
     assert.equal(first.view.persisted.storage['layout.widthPreset'], 'wide', '列宽预设应写入 storage')
-    // TC-010-2 dedicated column minimum (REQ-004): datetime 118 × 0.85 = 100 floors at 110
+    // TC-010-2 dedicated column shrink floor (REQ-004): datetime 118 × 0.85 = 100 stays above its 88 floor
     await first.view.select(widthSelect, 'compact')
     await first.view.settled()
-    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 110), '紧凑档 datetime 列触底独立最小宽 110 应存在')
+    assert(treeHasNode(first.view.drawnTree(), 'Box', 'width', 100), '紧凑档 datetime 列宽 100 应存在（地板 88 不触底）')
     await first.view.select(widthSelect, 'wide')
     await first.view.settled()
     // Collapse the lower region → storage write + file tree hidden

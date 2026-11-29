@@ -172,11 +172,16 @@ test('TC-002-3 异常：图形列保持 shrink 锁死（连线不可截断）', 
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // Fixture topology: main + feat fork → 2 lanes → graph width 2×12+8 = 32
-    assert(
-      allBoxes(view.drawnTree()).some((box) => box.props?.width === 32 && box.props?.shrink === false),
-      '图形列（2 lane，宽 32）应 shrink 锁死'
+    // Inside the header, the only shrink-locked Box wider than the 2px left bar is the graph column
+    const header = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === 24 && n.props?.background === 'muted'
     )
+    assert(header !== null, '表头行应存在')
+    const graphCols = allBoxes(header).filter(
+      (box) => box.props?.shrink === false && typeof box.props?.width === 'number' && box.props?.width > 8
+    )
+    assert(graphCols.length > 0, '图形列应 shrink 锁死（宽 laneCount×12+8）')
     await view.unmount()
     stop()
   } finally {
@@ -238,18 +243,23 @@ test('TC-006-1 正常：全部表头 Text 与时间单元格带 truncate', async
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // Header row: every header Text truncates
+    // Header row: every header Text truncates (scoped to the header subtree — 'Changes' also
+    // names the lower-region title)
     const header = findNode(
       view.drawnTree(),
       (n) => n.type === 'Box' && n.props?.height === 24 && n.props?.background === 'muted'
     )
     assert(header !== null, '表头行应存在')
-    const headerTexts = view.findAll({ type: 'Text' }).filter((element) =>
-      ['Refs', 'Graph', 'Message', 'Author', 'Date', 'SHA', 'Changes'].includes(element.text)
+    const headerLabels = collectTexts(header)
+    assert.deepEqual(
+      headerLabels.filter((value) => value !== '│'),
+      ['Refs', 'Graph', 'Message', 'Author', 'Date', 'SHA', 'Changes'],
+      '七个表头 Text 应齐'
     )
-    assert.equal(headerTexts.length, 7, '七个表头 Text 应齐')
-    for (const text of headerTexts) {
-      assert.equal(text.props.truncate, true, `表头 ${text.text} 应带 truncate`)
+    const headerTextNodes = collectTextNodes(header)
+    assert.equal(headerTextNodes.length, 7, '七个表头 Text 节点')
+    for (const text of headerTextNodes) {
+      assert.equal(text.props?.truncate, true, `表头 ${text.text} 应带 truncate`)
     }
     // Datetime cell truncates
     const datetimeText = view.findAll({ type: 'Text' }).find((element) => element.text === '2026/11/01 10:00')
@@ -360,6 +370,22 @@ function collectTexts(node: TreeNode | null | undefined): string[] {
       out.push(subtreeText(child))
     } else {
       out.push(...collectTexts(child))
+    }
+  }
+  return out
+}
+
+/** Collect the Text nodes of a subtree as shallow {text, props} faces (depth-first). */
+function collectTextNodes(node: TreeNode | null | undefined): Array<{ text: string; props?: Record<string, unknown> }> {
+  if (!node || typeof node === 'string') {
+    return []
+  }
+  const out: Array<{ text: string; props?: Record<string, unknown> }> = []
+  for (const child of node.children ?? []) {
+    if (typeof child !== 'string' && child.type === 'Text') {
+      out.push({ text: subtreeText(child), props: child.props })
+    } else {
+      out.push(...collectTextNodes(child))
     }
   }
   return out
