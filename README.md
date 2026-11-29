@@ -45,20 +45,25 @@ The plugin runs as a `trusted-worker` plugin, so the first install asks for
 
 ## Develop
 
-No build step: Orca transpiles the TSX panel and the `.mjs` worker when they load.
+The panel is an `html` panel: `src/view/` builds into the single self-contained
+`panel.html` (React inlined), so the artifact must be rebuilt and committed with every view change.
 
 ```bash
+node build.mjs                # rebuild panel.html from src/view (esbuild, React inlined)
 orca plugin dev load .        # load this folder as a development plugin (approve once)
 orca plugin open local.git-graph-panel --panel graph
 orca plugin shot local.git-graph-panel --panel graph --out shot.png
 
-orca plugin test .            # panel + worker suites via orca/testing (real git fixtures)
-node --test "tests/*.test.mjs"  # pure-logic suites
-tsc -p .                      # type-check against .orca/types (orca plugin types .)
+orca plugin test .            # every *.test.mjs via the Node test runner (real git fixtures)
+node --test "tests/*.test.mjs"  # the same suites without the Orca runtime
+node tests/visual/panel-smoke.mjs  # headless light/dark screenshots of the built artifact
+tsc -p .                      # type-check
 orca plugin validate .        # manifest check
 ```
 
-`orca plugin dev unload .` removes the development plugin.
+Layout: `src/logic/` and `src/state/` hold the pure logic (lane layout, scene building, search,
+diff parsing, reducers, selectors), `src/host/api.mjs` the frame-API adapter, `src/view/` the React
+shell. `orca plugin dev unload .` removes the development plugin.
 
 ## License
 
