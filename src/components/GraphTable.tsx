@@ -4,12 +4,16 @@
 // column is a fixed-width lane glyph column, rendered page-wide + a Load-more button for paging
 // (the host Table component takes scalar cells only and cannot carry the graph column, so this view is custom-drawn).
 // Revamp: the message cell grows into the remaining panel width (REQ-003), every column carries its
-// own shrink floor (REQ-004, metrics in ./logic/table-metrics.mjs), a 1px row separator sits between
-// rows with a gap over the graph column so lane verticals stay continuous (REQ-011/REQ-010), and
-// branches checked out by a worktree show a folder icon with the worktree path tooltip (REQ-009).
+// own shrink floor (REQ-004, metrics in ./logic/table-metrics.mjs), and branches checked out by a
+// worktree show a folder icon with the worktree path tooltip (REQ-009).
 // Revamp 2: no horizontal scroll — columns shrink to their floors with truncating cells (REQ-001),
-// the fit handle renders as a vertical-line ghost Button (REQ-002) and the changes cell shows the
-// count only (REQ-009, D-002).
+// and the changes cell shows the count only (REQ-009, D-002).
+// Table redesign (DP-20261129-06): column geometry has a single source — the 20px handle slot is a
+// first-class grid cell shared by all three row skeletons (header/data/elbow, REQ-001), the
+// double-press column fit moved onto the header column-name buttons with a 2px muted gray line in
+// the header slots (REQ-002, D-001), datetime/sha/changes and the graph column center their
+// content (REQ-003), the refs cell order is primary → +N → worktree icon → ahead/behind (REQ-004),
+// and the row separators are gone (ruling 1A / REQ-005).
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
@@ -20,7 +24,7 @@ import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
 import { aheadBehindText, ellipsizeRef, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { BASE_WIDTHS, formatDatetime, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import { BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LaneGlyph } from './LaneGlyph'
 
@@ -163,6 +167,11 @@ export function GraphTable(props: GraphTableProps) {
     props.colWidths[col] !== undefined
       ? { width: colW(col), minWidth: MIN_WIDTHS[col], shrink: false }
       : { width: colW(col), minWidth: MIN_WIDTHS[col] }
+  /**
+   * Centered fixed-column Box props: datetime/sha/changes center their header label and cell
+   * content horizontally (REQ-003); refs/message/author keep the default left alignment.
+   */
+  const centerColProps = (col: FixedCol) => ({ ...colProps(col), direction: 'row' as const, justify: 'center' as const })
   const graphWidth = props.laneCount * LANE_SLOT_PX + 8
   /** Fit-handle press: pairs two presses on the same handle into a fit/restore toggle (REQ-006). */
   const onFitPress = (colId: MetricColId): void => {
@@ -189,9 +198,24 @@ export function GraphTable(props: GraphTableProps) {
     }
     lastFitPress = { colId, time: now }
   }
-  /** Vertical-line fit handle between header cells: pairs two presses into a fit/restore toggle
-   *  (REQ-002/REQ-006; the line reads as a column separator, ghost keeps it visually quiet). */
-  const fitHandle = (colId: MetricColId) => (
+  /** Empty handle slot for data/elbow rows: a first-class 20px grid cell (REQ-001, CMP-002 slot). */
+  const slot = () => <Box width={HANDLE_SLOT_PX} shrink={false} />
+  /**
+   * Header handle slot: a 2×16 muted gray line centered inside the 20px slot (REQ-002, D-001 —
+   * the declarative Button cannot gray its text, so the separator is a pure-visual Box; the fit
+   * gesture moved onto the column-name button).
+   */
+  const fitSlot = () => (
+    <Box direction="row" align="center" justify="center" width={HANDLE_SLOT_PX} shrink={false}>
+      <Box width={2} height={16} background="muted" />
+    </Box>
+  )
+  /**
+   * Header column-name button carrying the double-press fit gesture (REQ-002, D-001: the name
+   * itself is the press target — ghost xs keeps it visually quiet; Q-001: no muted/semibold text
+   * state exists for declarative Buttons).
+   */
+  const nameButton = (colId: MetricColId, label: string) => (
     <Button
       variant="ghost"
       size="xs"
@@ -199,7 +223,7 @@ export function GraphTable(props: GraphTableProps) {
       tooltip={t.ui.colFitLabel}
       onPress={() => onFitPress(colId)}
     >
-      {'│'}
+      {label}
     </Button>
   )
   /** Message cell: fixed width while a fit override exists, growing otherwise (REQ-003/006). */
@@ -231,33 +255,33 @@ export function GraphTable(props: GraphTableProps) {
   const header = (
     <Box direction="row" align="center" height={24} background="muted" shrink={false}>
       <Box width={2} height={24} shrink={false} />
-      {/* Left column group grows so the message cell absorbs the remaining panel width (REQ-003) */}
+      {/* Left column group grows so the message cell absorbs the remaining panel width (REQ-003);
+          slots after refs and message mirror the data/elbow skeletons (REQ-001) */}
       <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
         <Box {...colProps('refs')}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.refs}</Text>
+          {nameButton('refs', t.columns.refs)}
         </Box>
-        {fitHandle('refs')}
-        <Box width={graphWidth} shrink={false}>
+        {fitSlot()}
+        <Box width={graphWidth} shrink={false} justify="center">
           <Text size="xs" weight="semibold" muted truncate>{t.columns.graph}</Text>
         </Box>
-        {messageBox(<Text size="xs" weight="semibold" muted truncate>{t.columns.message}</Text>)}
-        {fitHandle('message')}
+        {messageBox(nameButton('message', t.columns.message))}
+        {fitSlot()}
         <Box {...colProps('author')}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.author}</Text>
+          {nameButton('author', t.columns.author)}
         </Box>
-        {fitHandle('author')}
       </Box>
       <Box direction="row" align="center" paddingX="sm" shrink={false}>
-        <Box {...colProps('datetime')}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.datetime}</Text>
+        <Box {...centerColProps('datetime')}>
+          {nameButton('datetime', t.columns.datetime)}
         </Box>
-        {fitHandle('datetime')}
-        <Box {...colProps('sha')}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.sha}</Text>
+        {fitSlot()}
+        <Box {...centerColProps('sha')}>
+          {nameButton('sha', t.columns.sha)}
         </Box>
-        {fitHandle('sha')}
-        <Box {...colProps('changes')}>
-          <Text size="xs" weight="semibold" muted truncate>{t.columns.changes}</Text>
+        {fitSlot()}
+        <Box {...centerColProps('changes')}>
+          {nameButton('changes', t.columns.changes)}
         </Box>
       </Box>
     </Box>
@@ -267,17 +291,27 @@ export function GraphTable(props: GraphTableProps) {
       {header}
       {props.lines.map((line, index) => {
         if (line.kind === 'elbow') {
-          // Elbow line: non-interactive, same column skeleton as commit rows (graph x-position parity)
+          // Elbow line: non-interactive, the same column skeleton as commit rows including the
+          // empty right group (graph x-position parity, REQ-001)
           return (
             <Box key={`elbow-${index}`} direction="row" align="center" height={24} shrink={false}>
               <Box width={2} height={24} shrink={false} />
               <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
                 <Box {...colProps('refs')} />
-                <Box width={graphWidth} shrink={false}>
+                {slot()}
+                <Box width={graphWidth} shrink={false} justify="center">
                   <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(null)}
+                {slot()}
                 <Box {...colProps('author')} />
+              </Box>
+              <Box direction="row" align="center" paddingX="sm" shrink={false}>
+                <Box {...centerColProps('datetime')} />
+                {slot()}
+                <Box {...centerColProps('sha')} />
+                {slot()}
+                <Box {...centerColProps('changes')} />
               </Box>
             </Box>
           )
@@ -293,24 +327,6 @@ export function GraphTable(props: GraphTableProps) {
         const expanded = props.expandedRefsSha === row.sha
         return (
           <Box key={`row-${row.sha}`} direction="column" shrink={false}>
-            {/* Row separator before every row except the very first line (REQ-011); the graph
-                column segment stays transparent so lane verticals run continuous (REQ-010) */}
-            {index > 0 ? (
-              <Box direction="row" align="center" height={1} shrink={false}>
-                <Box width={2} height={1} shrink={false} />
-                <Box direction="row" align="center" paddingX="sm" grow shrink={false}>
-                  <Box {...colProps('refs')} height={1} background="muted" />
-                  <Box width={graphWidth} height={1} shrink={false} />
-                  <Box height={1} background="muted" grow />
-                  <Box {...colProps('author')} height={1} background="muted" />
-                </Box>
-                <Box direction="row" align="center" paddingX="sm" shrink={false}>
-                  <Box {...colProps('datetime')} height={1} background="muted" />
-                  <Box {...colProps('sha')} height={1} background="muted" />
-                  <Box {...colProps('changes')} height={1} background="muted" />
-                </Box>
-              </Box>
-            ) : null}
             <Box
               direction="row"
               align="center"
@@ -350,12 +366,8 @@ export function GraphTable(props: GraphTableProps) {
                       {`+${extra}`}
                     </Button>
                   ) : null}
-                  {/* Ahead/behind text follows the current branch row and the WIP row */}
-                  {row.ahead !== null || row.behind !== null ? (
-                    <Text size="xs" muted>{aheadBehindText(row.ahead, row.behind)}</Text>
-                  ) : null}
-                  {/* Worktree marker beside the pills: the branch is checked out by a worktree
-                      (REQ-009 / 3A; tooltip carries the worktree root path) */}
+                  {/* Worktree marker right beside the count pill: the branch is checked out by a
+                      worktree (REQ-009 / 3A; tooltip carries the worktree root path) */}
                   {row.worktree !== null ? (
                     <IconButton
                       icon="folder"
@@ -367,28 +379,36 @@ export function GraphTable(props: GraphTableProps) {
                       onPress={() => props.onShaPress(row.sha)}
                     />
                   ) : null}
+                  {/* Ahead/behind text closes the cell (REQ-004: icon before the counts) */}
+                  {row.ahead !== null || row.behind !== null ? (
+                    <Text size="xs" muted>{aheadBehindText(row.ahead, row.behind)}</Text>
+                  ) : null}
                 </Box>
-                <Box width={graphWidth} shrink={false}>
+                {slot()}
+                <Box width={graphWidth} shrink={false} justify="center">
                   <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
                 {messageBox(<Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>)}
+                {slot()}
                 <Box {...colProps('author')}>
                   <Text size="xs" muted truncate>{row.author}</Text>
                 </Box>
               </Box>
               <Box direction="row" align="center" gap="none" paddingX="sm" shrink={false}>
-                <Box {...colProps('datetime')}>
+                <Box {...centerColProps('datetime')}>
                   <Text size="xs" muted truncate>{row.datetime || '–'}</Text>
                 </Box>
+                {slot()}
                 {/* Short SHA: press to select the row and reveal the full SHA (P0 Q-001: execCommand
                     copy is not viable in the host frame, display-only downgrade per 2A) */}
-                <Box {...colProps('sha')}>
+                <Box {...centerColProps('sha')}>
                   <Button variant="ghost" size="xs" disabled={false} onPress={() => props.onShaPress(row.sha)}>
                     {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
                   </Button>
                 </Box>
+                {slot()}
                 {/* Changes cell: the count only (REQ-009 revamp 2, D-002) */}
-                <Box {...colProps('changes')}>
+                <Box {...centerColProps('changes')}>
                   <Text size="xs" muted truncate>{row.files}</Text>
                 </Box>
               </Box>

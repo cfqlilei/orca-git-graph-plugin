@@ -265,7 +265,8 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     await zh.view.settled()
     assert.deepEqual(zh.view.errors, [], 'zh tree validates')
     const zhTexts = zh.view.findAll({ type: 'Text' }).map((element) => element.text)
-    assert(zhTexts.includes('提交信息'), 'zh mount shows the Chinese message column header')
+    // The message column header is a pressable column-name Button since the table redesign
+    assert(zh.view.findAll({ type: 'Button', text: '提交信息' }).length > 0, 'zh mount shows the Chinese message column header')
     assert(
       zhTexts.some((value) => value.startsWith('工作树根：')),
       'zh mount shows the Chinese workspace-root footer'
@@ -281,7 +282,8 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     await en.view.settled()
     assert.deepEqual(en.view.errors, [], 'en tree validates')
     const enTexts = en.view.findAll({ type: 'Text' }).map((element) => element.text)
-    assert(enTexts.includes('Message'), 'default mount shows the English column header')
+    // The English message header lives on the column-name Button (table redesign D-001)
+    assert(en.view.findAll({ type: 'Button', text: 'Message' }).length > 0, 'default mount shows the English column header')
     assert(
       enTexts.some((value) => value.startsWith('Workspace root: ')),
       'default mount shows the English workspace-root footer'
@@ -295,7 +297,7 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     const fr = await mountPanel({ locale: 'fr' })
     await fr.view.settled()
     const frTexts = fr.view.findAll({ type: 'Text' }).map((element) => element.text)
-    assert(frTexts.includes('Message'), 'fr mount falls back to the EN header')
+    assert(fr.view.findAll({ type: 'Button', text: 'Message' }).length > 0, 'fr mount falls back to the EN header')
     assert(!frTexts.includes('提交信息'), 'fr mount must not show Chinese chrome')
     await fr.view.unmount()
     fr.stop()

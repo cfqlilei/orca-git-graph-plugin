@@ -27,6 +27,14 @@ export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, chan
 export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }
 
 /**
+ * Handle-slot width (px): the first-class grid cell inserted after refs / message / datetime /
+ * sha in every row skeleton (REQ-001, table redesign). Sized to the ghost Button xs natural width
+ * (h-6 px-2 text-xs, 8 + line glyph + 8, rounded) so the header gray line stays close to where
+ * the old '│' handle sat.
+ */
+export const HANDLE_SLOT_PX = 20
+
+/**
  * Base width × preset scale, rounded and clamped to the column minimum.
  * @param {number} base base width (px)
  * @param {number} scale preset scale factor

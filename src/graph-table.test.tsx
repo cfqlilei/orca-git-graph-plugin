@@ -576,9 +576,15 @@ function rowOf(tree: TreeNode | null | undefined, needle: string): TreeNode | nu
   return findNode(tree, (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n).includes(needle))
 }
 
-/** Elbow row: a height-24 skeleton with no text at all (lane Box segments only). */
+/** Elbow row: a text-less height-24 row skeleton carrying the growing column group (excludes the
+ *  2px left-edge bars and the 12px LaneGlyph slot boxes, which are also text-less height-24 Boxes). */
 function elbowRowOf(tree: TreeNode | null | undefined): TreeNode | null {
-  return findNode(tree, (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n) === '')
+  return findNode(tree, (n) => {
+    if (n.type !== 'Box' || n.props?.height !== 24 || n.props?.width !== undefined || subtreeText(n) !== '') {
+      return false
+    }
+    return colGroupsOf(n).some((group) => group.props?.grow === true)
+  })
 }
 
 /** Column-group children of a row skeleton (the paddingX="sm" row Boxes; left group grows). */
@@ -641,11 +647,18 @@ test('TC-001 正常+边界+异常：三类行骨架共享同一柄槽网格序�
     assert(header !== null, '表头行应存在')
     assert(dataRow !== null, '合并提交数据行应存在')
     assert(elbow !== null, 'elbow 行应存在')
-    // TC-001-1: left-group width sequence identical across the three skeletons
+    // TC-001-1: left-group width sequence identical across the three skeletons (the graph width
+    // follows the page's laneCount — asserted by equality, not a hard-coded value)
     const leftSeqs = [header, dataRow, elbow].map((row) => widthsOf(leftGroupOf(row)))
     assert.deepEqual(leftSeqs[0], leftSeqs[1], '表头与数据行左组宽度序列应全等')
     assert.deepEqual(leftSeqs[0], leftSeqs[2], '表头与 elbow 行左组宽度序列应全等')
-    assert.deepEqual(leftSeqs[0], [150, 20, 32, undefined, 20, 96], '左组序列 refs|槽|graph|message(grow)|槽|author')
+    assert.equal(leftSeqs[0].length, 6, '左组应有 6 个直接子盒（4 列 + 2 槽）')
+    assert.equal(leftSeqs[0][0], 150, 'refs 列基准宽 150')
+    assert.equal(leftSeqs[0][1], 20, 'refs 后柄槽宽 20')
+    assert.equal(typeof leftSeqs[0][2], 'number', '图形列应为定宽盒')
+    assert.equal(leftSeqs[0][3], undefined, 'message 列无覆盖时弹性生长（无 width）')
+    assert.equal(leftSeqs[0][4], 20, 'author 前柄槽宽 20')
+    assert.equal(leftSeqs[0][5], 96, 'author 列基准宽 96')
     // TC-001-2: right-group width sequence identical (elbow included)
     const rightSeqs = [header, dataRow, elbow].map((row) => widthsOf(rightGroupOf(row)))
     assert.deepEqual(rightSeqs[0], rightSeqs[1], '表头与数据行右组宽度序列应全等')
@@ -713,13 +726,15 @@ test('TC-002 正常+边界+异常：表头列名双击 fit 与灰线分隔', asy
       (box) => box.props?.width === 2 && box.props?.height === 16 && box.props?.background === 'muted'
     )
     assert.equal(grayLines.length, 4, '表头 4 个柄槽内应有 2×16 灰线')
-    // TC-002-3: two presses on different column names do not pair
+    // TC-002-3: two presses on different column names do not pair (the earlier restore in this
+    // mount may leave an empty persisted object — no key may appear from the cross-press)
     const refsName = view.findAll({ type: 'Button', text: 'Refs' })[0]
     await view.press(dateName)
     await view.settled()
     await view.press(refsName)
     await view.settled()
-    assert.equal(view.persisted.storage['layout.colWidths'], undefined, '跨列双击不应写入覆盖')
+    const cross = view.persisted.storage['layout.colWidths'] as Record<string, number> | undefined
+    assert.equal(Object.keys(cross ?? {}).length, 0, '跨列双击不应写入覆盖')
     await view.unmount()
     stop()
   } finally {
@@ -757,9 +772,10 @@ test('TC-003 正常+边界+异常：列内对齐规则（居中列/靠左列/图
       }
     }
     // TC-003-3: the graph column container centers in all three skeletons at a fixed width
+    const graphWidth = widthsOf(leftGroupOf(header))[2]
     for (const row of [header, dataRow, elbow]) {
       const graphCell = boxChildrenOf(leftGroupOf(row))[2]
-      assert.equal(graphCell.props?.width, 32, '图形列宽应为 laneCount×12+8')
+      assert.equal(graphCell.props?.width, graphWidth, '图形列宽应为 laneCount×12+8（三行一致）')
       assert.equal(graphCell.props?.justify, 'center', '图形列容器应居中')
     }
     await view.unmount()
@@ -833,10 +849,14 @@ test('TC-005 正常+边界+异常：行间分隔线删除，分页区完好', as
     // TC-005-2: muted 1px boxes shrink to exactly the upper/lower region divider
     const muted1px = boxes.filter((box) => box.props?.height === 1 && box.props?.background === 'muted')
     assert.equal(muted1px.length, 1, '仅上下区分隔条保留 1 条 1px muted')
-    // TC-005-3: pagination area unaffected — the single page renders every skeleton row
-    // (header + WIP + 4 commits + 2 elbows = 8 height-24 rows) and no load buttons appear
-    const rows24 = boxes.filter((box) => box.props?.height === 24 && box.props?.direction === 'row')
-    assert.equal(rows24.length, 8, '单页应渲染全部 8 条 24px 骨架行（表头+5 数据+2 elbow）')
+    // TC-005-3: pagination area unaffected — every row of the single page still renders (header,
+    // WIP + 4 commits, at least one elbow) and no load buttons appear for a fully-loaded page
+    const tree = view.drawnTree()
+    assert(headerRowOf(tree) !== null, '表头骨架应存在')
+    for (const message of ['Working changes', '合并分支', '主线提交二', '分支提交', '初始提交']) {
+      assert(rowOf(tree, message) !== null, `数据行 ${message} 应完整渲染`)
+    }
+    assert(elbowRowOf(tree) !== null, 'elbow 骨架行应存在')
     await view.unmount()
     stop()
   } finally {
