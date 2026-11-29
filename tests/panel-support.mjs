@@ -1,59 +1,44 @@
-// Panel e2e shared support: plugin.request → real worker module routing (with call recording).
-// Referenced only by *.test.tsx (transpiled by orca plugin test); holds no cases itself and does not depend on 'orca/testing'.
-import { scanRepos, gitDirFor } from '../worker/repo-scan.mjs'
-import { listBranches, loadGraph } from '../worker/graph-page.mjs'
-import { listCommitFiles, loadWipStatus } from '../worker/change-list.mjs'
-import { sliceCommitDiff } from '../worker/diff-slice.mjs'
+// Panel e2e shared support: plugin.request → the real worker module (worker/main.mjs) over a host
+// git fixture (tests/host-fixture.mjs). The worker itself runs no git and watches no files since
+// P4, so answers come from the fixture host exactly as they would from Orca.
+// Referenced only by *.test.tsx (transpiled by orca plugin test); holds no cases itself and does
+// not depend on 'orca/testing'.
+import activate from '../worker/main.mjs'
+import { createGitBackedHost } from './host-fixture.mjs'
 
 /**
- * Build a real worker route: reads the fixture repo directly; call names and counts are recorded
- * in calls (failed calls included).
+ * Build a real worker route rooted at one fixture repository.
  * @param {string} workspaceRoot fixture workspace root
- * @returns {{calls: Array<{name: string, input: unknown}>, handler: (name: string, input: unknown) => Promise<unknown>}}
+ * @returns {{calls: Array<{name: string, input: unknown}>, handler: (name: string, input: unknown) => Promise<unknown>,
+ *   hostCalls: Array<{method: string, params: unknown}>}}
  */
 export function createWorkerRouter(workspaceRoot) {
   const calls = []
-  const handler = async (name, input) => {
-    const args = input ?? {}
-    switch (name) {
-      case 'ping':
-        return { ok: true, rootPath: workspaceRoot }
-      case 'repos.scan': {
-        const { repos } = await scanRepos(workspaceRoot)
-        return { repos, revision: repos.map((repo) => repo.head ?? '-').join(',') }
-      }
-      case 'branches.list':
-        return await listBranches(workspaceRoot, await gitDirFor(workspaceRoot))
-      case 'graph.load':
-        return await loadGraph(workspaceRoot, {
-          refs: typeof args.refs === 'string' ? args.refs : undefined,
-          cursor: typeof args.cursor === 'number' ? args.cursor : undefined,
-          limit: typeof args.limit === 'number' ? args.limit : undefined,
-          search:
-            args.search && typeof args.search === 'object'
-              ? { text: args.search.text, caseSensitive: args.search.caseSensitive, fields: args.search.fields }
-              : undefined
-        })
-      case 'commit.files':
-        return await listCommitFiles(workspaceRoot, String(args.sha))
-      case 'commit.diff':
-        return await sliceCommitDiff(
-          workspaceRoot,
-          String(args.sha),
-          String(args.path),
-          typeof args.cursor === 'number' ? args.cursor : 0
-        )
-      case 'wip.status':
-        return await loadWipStatus(workspaceRoot)
-      default:
-        throw new Error(`测试未路由的请求：${name}`)
-    }
-  }
+  const gitHost = createGitBackedHost(workspaceRoot)
+  const handlers = new Map()
+  activate({
+    panels: {
+      handle: (name, handler) => {
+        handlers.set(name, handler)
+        return { dispose: () => handlers.delete(name) }
+      },
+      post: () => undefined
+    },
+    events: { on: () => ({ dispose: () => undefined }) },
+    host: gitHost.host,
+    log: () => undefined
+  })
   return {
     calls,
+    /** The host git methods the worker called, in order. */
+    hostCalls: gitHost.calls,
     handler: async (name, input) => {
       calls.push({ name, input })
-      return handler(name, input)
+      const handler = handlers.get(name)
+      if (!handler) {
+        throw new Error(`测试未路由的请求：${name}`)
+      }
+      return handler(input, { panel: { id: 'p' }, signal: undefined })
     }
   }
 }

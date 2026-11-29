@@ -9,8 +9,9 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 
 ## Features
 
-- **Multi-repo discovery** — scans the workspace root and 1–3 levels of subdirectories for git
-  repositories (including submodules); the root repository is selected by default.
+- **Multi-repo discovery** — Orca's read-only git host API lists the git repositories inside the
+  workspace (root included), so local, SSH and paired-server workspaces share one path; the root
+  repository is selected by default.
 - **Branch topology graph** — lane-based graph column with commit nodes, elbows and a WIP virtual
   row on top of HEAD; branch/tag/HEAD badges with ahead/behind counts.
 - **Seven-column commit table** — date/time, refs, graph, message, author, change stats and a
@@ -21,7 +22,8 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   toggles; invalid regex is flagged and no request is sent.
 - **Change region** — grouped file tree with status letters (A/M/D/R/T), a stat line and a
   side-by-side / inline diff viewer with hunk slicing for large diffs.
-- **Live refresh** — a worker-side watcher debounces `.git` changes and pushes a refresh.
+- **Live refresh** — Orca publishes `workspace.gitChanged` for the workspaces it hosts; the panel
+  reloads the current page from it, and the toolbar refresh button stays the manual path.
 
 ## Install
 

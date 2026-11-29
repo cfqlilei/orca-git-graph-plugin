@@ -50,10 +50,11 @@ export interface TableRowVM {
   refs: string[]
   message: string
   author: string
-  files: number
-  add: number
-  mod: number
-  del: number
+  /** Changed file count; null when the host page carries no statistics (empty cell). */
+  files: number | null
+  add: number | null
+  mod: number | null
+  del: number | null
   /** Whether this is the HEAD commit row (marked by the left bar). */
   isHead: boolean
   /** Commits ahead of upstream (null without an upstream). */
@@ -426,9 +427,10 @@ export function GraphTable(props: GraphTableProps) {
                   </Button>
                 </Box>
                 {slot()}
-                {/* Changes cell: the count only (REQ-009 revamp 2, D-002) */}
+                {/* Changes cell: the count only (REQ-009 revamp 2, D-002); a host page without
+                    per-commit statistics leaves the cell empty instead of a made-up zero */}
                 <Box {...centerColProps('changes')}>
-                  <Text size="xs" muted truncate>{row.files}</Text>
+                  <Text size="xs" muted truncate>{row.files ?? ''}</Text>
                 </Box>
               </Box>
             </Box>

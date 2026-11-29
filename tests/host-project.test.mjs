@@ -1,0 +1,182 @@
+// TC-004 projection part: host git answers projected into the panel protocol shapes.
+// Target: worker/host-project.mjs (pure functions; no git, no fs)
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  filterCommits,
+  projectCommitFiles,
+  projectHistory,
+  projectRefs,
+  projectRepos,
+  projectStatus
+} from '../worker/host-project.mjs'
+
+const SHA1 = 'a'.repeat(40)
+const SHA2 = 'b'.repeat(40)
+const SHA3 = 'c'.repeat(40)
+
+/** Host git.workspaceRepos answer with the root repo on main at SHA2. */
+function reposAnswer() {
+  return {
+    repos: [
+      { relPath: '', name: 'root', branch: 'main', head: SHA2 },
+      { relPath: 'sub', name: 'sub', branch: null, head: null }
+    ],
+    revision: 'r1'
+  }
+}
+
+/** Host git.refs answer: main at SHA2, origin/main at SHA2, tag v1 at SHA1. */
+function refsAnswer() {
+  return {
+    refs: [
+      { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktreePath: '/w/root' },
+      { id: 'refs/remotes/origin/main', name: 'origin/main', revision: SHA2, category: 'remote branches', worktreePath: null },
+      { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktreePath: null }
+    ]
+  }
+}
+
+/** Host git.history answer: two commits, SHA2 on top. */
+function historyAnswer(hasMore = false) {
+  return {
+    commits: [
+      { sha: SHA2, parents: [SHA1], author: 'alice', timestamp: Date.UTC(2026, 10, 1, 2, 0, 0), subject: 'second', refs: ['main', 'origin/main'] },
+      { sha: SHA1, parents: [], author: 'bob', timestamp: Date.UTC(2026, 9, 1, 2, 0, 0), subject: 'first', refs: ['v1'] }
+    ],
+    hasMore
+  }
+}
+
+test('TC-004-1 正常：repos 投影保留 relPath 作为 repoKey，不暴露绝对路径', () => {
+  const { repos, revision } = projectRepos(reposAnswer())
+  assert.equal(revision, 'r1')
+  assert.deepEqual(repos.map((repo) => repo.key), ['', 'sub'])
+  assert.deepEqual(repos[0], { key: '', name: 'root', relPath: '', branch: 'main', head: SHA2 })
+  assert.equal(JSON.stringify(repos).includes('/'), false, '投影结果不得携带绝对路径')
+})
+
+test('TC-004-1 正常：history 投影取 refs 列表重建 HEAD 箭头与 tag 前缀装饰', () => {
+  const page = projectHistory(historyAnswer(), {
+    refs: refsAnswer(),
+    repos: reposAnswer(),
+    repo: '',
+    cursor: 0
+  })
+  assert.equal(page.commits.length, 2)
+  // HEAD commit: arrow first, bare current branch kept as the extra ref, remote kept; tag commit keeps 'tag: v1'
+  assert.deepEqual(page.commits[0].refs, ['HEAD -> main', 'main', 'origin/main'])
+  assert.deepEqual(page.commits[1].refs, ['tag: v1'])
+  // CommitRow fields: subject → message, epoch ms → local ISO datetime string
+  assert.equal(page.commits[0].message, 'second')
+  assert.equal(page.commits[0].author, 'alice')
+  assert.match(page.commits[0].date, /^2026-11-01T\d{2}:00:00[+-]\d{2}:\d{2}$/)
+  // No statistics in the host answer: counts stay null instead of a made-up zero
+  assert.equal(page.commits[0].files, null)
+  assert.equal(page.commits[0].add, null)
+  assert.equal(page.commits[0].mod, null)
+  assert.equal(page.commits[0].del, null)
+  assert.equal(page.nextCursor, null)
+  assert.equal(page.revision, SHA2)
+})
+
+test('TC-004-2 边界：hasMore 时 nextCursor 按已消费的原始行数推进（搜索过滤不吞行）', () => {
+  const page = projectHistory(historyAnswer(true), {
+    refs: refsAnswer(),
+    repos: reposAnswer(),
+    repo: '',
+    cursor: 100,
+    search: { text: 'first', caseSensitive: false, fields: ['message'], regex: false }
+  })
+  assert.equal(page.commits.length, 1, '本地过滤只留下匹配行')
+  assert.equal(page.commits[0].sha, SHA1)
+  assert.equal(page.nextCursor, 102, 'cursor 推进原始页长，不因过滤回退')
+})
+
+test('TC-004-1 正常：search 字段 AND 组合、大小写开关与正则开关', () => {
+  const commits = historyAnswer().commits
+  assert.equal(filterCommits(commits, { text: 'SECOND' }).length, 1, '默认大小写不敏感的子串匹配')
+  assert.equal(filterCommits(commits, { text: 'SECOND', caseSensitive: true }).length, 0, '大小写开关生效')
+  assert.equal(filterCommits(commits, { text: 'ali', fields: ['author'] }).length, 1, 'author 字段匹配')
+  // Two fields AND one keyword: it must hit both fields (the pre-P4 --grep/--author semantics)
+  assert.equal(filterCommits(commits, { text: 'seco', fields: ['message', 'author'] }).length, 0, '只命中 message 不算')
+  assert.equal(filterCommits(commits, { text: 'alice', fields: ['message', 'author'] }).length, 0, '只命中 author 不算')
+  assert.equal(filterCommits(commits, { text: 'sec.nd', regex: true }).length, 1, '正则开关按正则解释')
+  assert.equal(filterCommits(commits, { text: 'sec.nd', regex: false }).length, 0, '关闭正则时按普通子串')
+  assert.deepEqual(filterCommits(commits, undefined), commits, '无搜索参数原样返回')
+})
+
+test('TC-004-1 正常：refs 投影为 BranchInfo/TagInfo（head 标记按检出分支，worktree 透传）', () => {
+  const status = {
+    entries: [],
+    head: SHA2,
+    branch: 'main',
+    upstream: { hasUpstream: true, upstreamName: 'origin/main', ahead: 2, behind: 1 }
+  }
+  const { branches, tags } = projectRefs(refsAnswer(), 'main', status)
+  assert.deepEqual(branches, [
+    { name: 'main', sha: SHA2, isHead: true, ahead: 2, behind: 1, worktree: '/w/root' }
+  ])
+  assert.deepEqual(tags, [{ name: 'v1', sha: SHA1 }])
+})
+
+test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行并聚合文件计数', () => {
+  const answer = {
+    entries: [
+      { path: 'a.txt', status: 'modified', area: 'staged', oldPath: null, added: null, removed: null },
+      { path: 'a.txt', status: 'modified', area: 'unstaged', oldPath: null, added: null, removed: null },
+      { path: 'new.txt', status: 'untracked', area: 'untracked', oldPath: null, added: null, removed: null },
+      { path: 'gone.txt', status: 'deleted', area: 'unstaged', oldPath: null, added: null, removed: null }
+    ],
+    head: SHA2,
+    branch: 'main',
+    upstream: { hasUpstream: true, upstreamName: 'origin/main', ahead: 2, behind: 1 }
+  }
+  const status = projectStatus(answer)
+  assert.deepEqual(status.files, [
+    { path: 'a.txt', staged: 'M', unstaged: 'M', untracked: false },
+    { path: 'new.txt', staged: null, unstaged: null, untracked: true },
+    { path: 'gone.txt', staged: null, unstaged: 'D', untracked: false }
+  ])
+  assert.deepEqual(status.summary, { add: 1, mod: 1, del: 1 })
+  // branchInfo.head keeps the pre-P4 meaning: the checked-out branch name, not the commit sha
+  assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
+})
+
+test('TC-004-2 边界：无 upstream 时 ahead/behind 为 null（不伪造 0）', () => {
+  const status = projectStatus({ entries: [], head: SHA2, branch: 'main', upstream: null })
+  assert.deepEqual(status.branchInfo, { head: 'main', ahead: null, behind: null })
+})
+
+test('TC-004-1 正常：commitFiles 投影状态词为字母并保留行统计', () => {
+  const answer = {
+    entries: [
+      { path: 'b.txt', status: 'added', oldPath: null, added: 3, removed: 0 },
+      { path: 'a.txt', status: 'modified', oldPath: null, added: 1, removed: 2 },
+      { path: 'c.png', status: 'modified', oldPath: null, added: null, removed: null }
+    ]
+  }
+  const { files, summary } = projectCommitFiles(answer)
+  assert.deepEqual(files.map((file) => [file.path, file.status]), [
+    ['a.txt', 'M'],
+    ['b.txt', 'A'],
+    ['c.png', 'M']
+  ])
+  assert.deepEqual(files[2], { path: 'c.png', status: 'M', add: null, del: null }, '二进制行统计为 null')
+  assert.deepEqual(summary, { add: 1, mod: 2, del: 0 })
+})
+
+test('TC-004-2 边界：空仓历史（零提交）投影为空页，revision 退回 HEAD', () => {
+  const page = projectHistory(
+    { commits: [], hasMore: false },
+    {
+      refs: { refs: [] },
+      repos: { repos: [{ relPath: '', name: 'empty', branch: 'main', head: null }], revision: '' },
+      repo: '',
+      cursor: 0
+    }
+  )
+  assert.deepEqual(page.commits, [])
+  assert.equal(page.nextCursor, null)
+  assert.equal(page.revision, null)
+})

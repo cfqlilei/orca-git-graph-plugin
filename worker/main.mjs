@@ -1,124 +1,135 @@
-// Worker entry: orca.panels.handle registers every data handler (no contributes.commands used, plan §6.3.3).
-// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status;
-// watcher: repos.scan sets up watching, .git changes are debounced and pushed via orca.panels.post('graph.changed') (D-003).
-import { resolveWorkspacePath } from './workspace-path.mjs'
-import { scanRepos, gitDirFor, commonDirFor } from './repo-scan.mjs'
-import { loadGraph, listBranches } from './graph-page.mjs'
-import { listCommitFiles, loadWipStatus } from './change-list.mjs'
-import { sliceCommitDiff } from './diff-slice.mjs'
-import { createRepoWatcher } from './watcher.mjs'
+// Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
+// over the host's read-only git methods (host API minor 11, plan DP-20261129-09 §6.3.3 / REQ-004).
+// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status.
+// The worker runs no git and watches no files: repositories, history, refs, status and diffs all come
+// from `host.call('git.*', { workspaceId, repo })`, so local, SSH and paired workspaces share one path.
+import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
+import { diffText } from './text-diff.mjs'
+import { sliceHunks } from './diff-slice.mjs'
 
-// Shared gitdir→commondir resolver re-exported for the watcher tests (single implementation in repo-scan).
-export { commonDirFor }
+/** Commits requested per graph.load page when the panel names no limit. */
+const PAGE_DEFAULT_LIMIT = 50
+
+/** The one host git method the capability probe tests for (P5/TC-007). */
+export const GIT_CAPABILITY_METHOD = 'git.history'
+
+/**
+ * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
+ * branch name becomes its full ref name, and an unknown name throws instead of widening the scope.
+ * @param {string|undefined} refs request value
+ * @param {Array<{name: string}>} branches local branches of the same repository
+ * @returns {'all'|'head'|string[]}
+ */
+function refsScopeOf(refs, branches) {
+  if (refs === undefined || refs === 'all') {
+    return 'all'
+  }
+  if (refs === 'current') {
+    return 'head'
+  }
+  if (!branches.some((row) => row.name === refs)) {
+    throw new Error(`unknown branch: ${refs}`)
+  }
+  return [`refs/heads/${refs}`]
+}
 
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
-  /** workspaceId → worktree root path cache; invalidated wholesale after workspace.created/removed events (F-21). */
-  const rootCache = new Map()
-  /** repoKey → real gitdir cache (watcher targets). */
-  const gitDirs = new Map()
-
-  /**
-   * .git watching: debounced pushes via orca.panels.post trigger a panel refetch (TC-014).
-   * Watch failures (e.g. no recursive support on the platform) are explicitly flagged inside the watcher; the panel degrades to manual refresh.
-   */
-  const watcher = createRepoWatcher({
-    onChanged: (repoKey, revision) => {
-      orca.panels.post('graph.changed', { repoKey, revision })
-    }
-  })
-
-  /** Resolve the worktree root path of a workspaceId (cached). */
-  async function rootFor(workspaceId) {
-    if (typeof workspaceId !== 'string' || workspaceId === '') {
+  /** Resolve the workspaceId every host git method needs (missing → the request is refused). */
+  function workspaceOf(input) {
+    if (typeof input.workspaceId !== 'string' || input.workspaceId === '') {
       throw new Error('request is missing workspaceId')
     }
-    if (!rootCache.has(workspaceId)) {
-      rootCache.set(workspaceId, await resolveWorkspacePath(orca, workspaceId))
-    }
-    return rootCache.get(workspaceId)
+    return input.workspaceId
   }
 
-  /** Validate repoKey and return the repository working directory (unknown repoKey throws, no fallback). */
-  function repoFor(repoKey) {
-    if (typeof repoKey !== 'string' || repoKey === '') {
+  /** Validate the repository key (workspace-relative path, '' for the root repository). */
+  function repoOf(input) {
+    if (typeof input.repoKey !== 'string') {
       throw new Error('request is missing repoKey')
     }
-    return repoKey
+    return input.repoKey
   }
 
-  /** Watch each repo from the scan (repeat watches dedupe; removed repos clean up). */
-  async function watchRepos(repos) {
-    for (const repo of repos) {
-      const gitDir = await gitDirFor(repo.key)
-      if (!gitDir) {
-        continue
+  // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
+  // methods, so the panel shows the "upgrade Orca" state and sends nothing else (TC-007).
+  orca.panels.handle('ping', async () => ({ ok: orca.host.has(GIT_CAPABILITY_METHOD) }))
+
+  // Repository discovery: the host scans the workspace and reports root-relative rows (REQ-005).
+  orca.panels.handle('repos.scan', async (input) => {
+    return projectRepos(await orca.host.call('git.workspaceRepos', { workspaceId: workspaceOf(input) }))
+  })
+
+  // Branch and tag list: refs carry ahead/behind of the checked-out branch (from the host status).
+  orca.panels.handle('branches.list', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const [refs, status] = await Promise.all([
+      orca.host.call('git.refs', { workspaceId, repo }),
+      orca.host.call('git.status', { workspaceId, repo })
+    ])
+    return projectRefs(refs, status.branch ?? '', status)
+  })
+
+  // Commit graph paged load: one host history page, then the worker's own search filter and cursor.
+  orca.panels.handle('graph.load', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const cursor = typeof input.cursor === 'number' && input.cursor > 0 ? input.cursor : 0
+    const limit = typeof input.limit === 'number' && input.limit > 0 ? input.limit : PAGE_DEFAULT_LIMIT
+    const [repos, refs] = await Promise.all([
+      orca.host.call('git.workspaceRepos', { workspaceId }),
+      orca.host.call('git.refs', { workspaceId, repo })
+    ])
+    const branch = repos.repos.find((row) => row.relPath === repo)?.branch ?? ''
+    const branches = refs.refs.filter((ref) => ref.category === 'branches').map((ref) => ({ name: ref.name }))
+    const history = await orca.host.call('git.history', {
+      workspaceId,
+      repo,
+      limit,
+      refs: refsScopeOf(input.refs, branches),
+      ...(cursor > 0 ? { skip: cursor } : {})
+    })
+    return projectHistory(history, { refs, repos, repo, branch, cursor, search: input.search })
+  })
+
+  // Commit file list: commits via the host commit comparison; 'WIP' reads the working-tree status.
+  orca.panels.handle('commit.files', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    if (input.sha === 'WIP') {
+      const status = projectStatus(await orca.host.call('git.status', { workspaceId, repo }))
+      return {
+        files: status.files.map((file) => ({
+          path: file.path,
+          status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
+          add: null,
+          del: null
+        })),
+        summary: status.summary
       }
-      gitDirs.set(repo.key, gitDir)
-      // Linked worktree: refs watch the shared gitdir; a plain repository's commonDir is its gitDir (D-011)
-      watcher.watch(repo.key, gitDir, await commonDirFor(gitDir))
     }
-    // Repo is gone: clean up leftover watches
-    const alive = new Set(repos.map((repo) => repo.key))
-    for (const key of gitDirs.keys()) {
-      if (!alive.has(key)) {
-        gitDirs.delete(key)
-        watcher.unwatch(key)
-      }
+    return projectCommitFiles(await orca.host.call('git.commitFiles', { workspaceId, repo, sha: String(input.sha) }))
+  })
+
+  // Single-file diff: the host returns both sides, the worker builds the unified hunks and slices them.
+  orca.panels.handle('commit.diff', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const path = String(input.path ?? '')
+    if (path === '') {
+      throw new Error('request is missing path')
     }
-  }
-
-  // Channel probe: ping returns the resolved worktree root path (TC-004 channel round trip)
-  orca.panels.handle('ping', async ({ workspaceId }) => {
-    const rootPath = await rootFor(workspaceId)
-    return { ok: true, rootPath }
-  })
-
-  // Repository scan: root + 1-3 level subdirectory git discovery (TC-005), and watcher upkeep
-  orca.panels.handle('repos.scan', async ({ workspaceId }) => {
-    const rootPath = await rootFor(workspaceId)
-    const { repos, errors } = await scanRepos(rootPath)
-    // Anomalies such as a gitfile pointing nowhere: logged to the host plugin log (no abort, not silent)
-    for (const error of errors) {
-      orca.log(`repos.scan: ${error}`)
+    const answer = await orca.host.call('git.diff', { workspaceId, repo, target: String(input.sha), path })
+    if (answer.kind === 'binary') {
+      return { hunks: [], hasMore: false, cursor: null, truncated: false }
     }
-    // revision: change token joined from each repo's head; any HEAD change makes it differ
-    const revision = repos.map((repo) => repo.head ?? '-').join(',')
-    await watchRepos(repos)
-    return { repos, revision }
+    const cursor = typeof input.cursor === 'number' ? input.cursor : 0
+    return sliceHunks(diffText(answer.originalContent, answer.modifiedContent), cursor)
   })
 
-  // Branch and tag list (incl. ahead/behind and the fs-only branch→worktree mapping, REQ-009)
-  orca.panels.handle('branches.list', async ({ repoKey }) => {
-    const cwd = repoFor(repoKey)
-    return await listBranches(cwd, await gitDirFor(cwd))
-  })
-
-  // Commit graph paged load (56KB page budget, auto-halved)
-  orca.panels.handle('graph.load', async ({ repoKey, refs, cursor, limit, search }) => {
-    return await loadGraph(repoFor(repoKey), { refs, cursor, limit, search })
-  })
-
-  // Commit file list (sha='WIP' takes workspace changes against HEAD)
-  orca.panels.handle('commit.files', async ({ repoKey, sha }) => {
-    return await listCommitFiles(repoFor(repoKey), sha)
-  })
-
-  // Single-file diff hunk slicing (≤3 hunks or ≤48KB, cursor continuation)
-  orca.panels.handle('commit.diff', async ({ repoKey, sha, path, cursor }) => {
-    return await sliceCommitDiff(repoFor(repoKey), sha, path, cursor)
-  })
-
-  // Workspace status (porcelain v2 parse)
-  orca.panels.handle('wip.status', async ({ repoKey }) => {
-    return await loadWipStatus(repoFor(repoKey))
-  })
-
-  // Workspace events (declared in manifest contributes.events, needs workspace:read): clear caches, next request rescans
-  orca.events.on('workspace.created', () => {
-    rootCache.clear()
-  })
-  orca.events.on('workspace.removed', () => {
-    rootCache.clear()
+  // Working-tree status: rows carry the staged/unstaged sides, the summary the file counts.
+  orca.panels.handle('wip.status', async (input) => {
+    return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
   })
 }

@@ -363,12 +363,13 @@ test('TC-006-3 异常：空时间单元格渲染占位 – 不报错', async () 
   }
 })
 
-test('TC-011-1/2/3 正常+边界+异常：变更列仅数量文本，无三段横条', async () => {
+test('TC-011-1/2/3 正常+边界+异常：变更列仅数量文本（宿主无统计时留空），无三段横条', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // The initial commit changed 1 file → its row carries the count Text '1'
+    // The host history page carries no per-commit statistics, so the changes cell stays empty
+    // instead of a made-up zero (no fake data); the count only renders when a count exists.
     const initialRow = findNode(
       view.drawnTree(),
       (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n).includes('初始提交')
@@ -376,14 +377,7 @@ test('TC-011-1/2/3 正常+边界+异常：变更列仅数量文本，无三段�
     assert(initialRow !== null, '初始提交行应存在')
     const initialTexts = (initialRow.children ?? [])
       .flatMap((child) => (typeof child === 'string' ? [] : collectTexts(child)))
-    assert(initialTexts.includes('1'), '变更列应渲染数量文本 1')
-    // The merge commit carries zero file changes → '0' renders
-    const mergeRow = findNode(
-      view.drawnTree(),
-      (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n).includes('合并分支')
-    )
-    assert(mergeRow !== null, '合并提交行应存在')
-    assert(collectTexts(mergeRow).includes('0'), 'files=0 应渲染 0')
+    assert(!initialTexts.includes('0') && !initialTexts.includes('1'), '无统计时不渲染伪造计数')
     // No ChangesBar ratio segments anywhere: no radius-full height-4 mini Bars
     assert(
       !allBoxes(view.drawnTree()).some((box) => box.props?.height === 4 && box.props?.radius === 'full'),

@@ -4,6 +4,9 @@ import type { RepoInfo } from '../protocol'
 import { repoOptionLabel, stringsFor } from '../i18n.mjs'
 import type { WidthPreset } from './GraphTable'
 
+/** Select option value standing for the root repository (its real key is '', which options refuse). */
+export const ROOT_REPO_SELECT_VALUE = '.'
+
 /** RepoBar props. */
 export interface RepoBarProps {
   /** Host UI language (resolved by the panel; components never read env). */
@@ -45,8 +48,11 @@ export interface RepoBarProps {
  */
 export function RepoBar(props: RepoBarProps) {
   const t = stringsFor(props.locale)
+  // The root repository's key is '' (its path inside the workspace), which a Select option value
+  // may not be; the dropdown carries '.' for it and maps back on change (the data plane keeps '').
+  const selectValueOf = (key: string): string => (key === '' ? ROOT_REPO_SELECT_VALUE : key)
   const repoOptions = props.repos.map((repo) => ({
-    value: repo.key,
+    value: selectValueOf(repo.key),
     label: repoOptionLabel(props.locale, repo.name, repo.relPath)
   }))
   const branchOptions = [
@@ -67,10 +73,10 @@ export function RepoBar(props: RepoBarProps) {
       <Select
         label={t.ui.repoSelectLabel}
         labelHidden
-        value={props.repoKey ?? undefined}
+        value={props.repoKey === null ? undefined : selectValueOf(props.repoKey)}
         options={repoOptions}
         disabled={props.loading || props.repos.length === 0}
-        onChange={props.onRepoChange}
+        onChange={(value) => props.onRepoChange(value === ROOT_REPO_SELECT_VALUE ? '' : value)}
       />
       <Select
         label={t.ui.branchSelectLabel}

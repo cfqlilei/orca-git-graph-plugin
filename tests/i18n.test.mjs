@@ -44,6 +44,10 @@ const V010_UI_KEYS = [
   'filesChangedUnit',
   'filesLoadFailed',
   'headBadge',
+  'hostTooOldDesc',
+  'hostTooOldTitle',
+  'hostUnavailableDesc',
+  'hostUnavailableTitle',
   'loadFailed',
   'loadMoreHunks',
   'loadNewer',
@@ -66,6 +70,7 @@ const V010_UI_KEYS = [
   'prefReadFailed',
   'prefSaveWarningDesc',
   'prefSaveWarningTitle',
+  'readFailedTitle',
   'refreshLabel',
   'refreshTooltip',
   'refsMoreLabel',
@@ -93,7 +98,7 @@ const V010_UI_KEYS = [
   'widthWide',
   'wipBadge',
   'wipRowMessage',
-  'workspaceRootPrefix',
+  'workspaceLoaded',
   'worktreeLabel'
 ].join(',')
 

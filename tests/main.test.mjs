@@ -1,31 +1,32 @@
-// TC-004 integration part: worker entry handler registration and channel round trips (a fake orca
-// host object drives activate). Target: worker/main.mjs#activate
-import { test, after } from 'node:test'
+// TC-004 integration part: worker entry handler registration and host routing (a fake orca host
+// drives activate; the host is the only data source). Target: worker/main.mjs#activate
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { join } from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import activate from '../worker/main.mjs'
-import { tmpRoot, cleanup, git, initRepo } from './helpers.mjs'
+import { createCannedGitHost } from './host-fixture.mjs'
 
-after(async () => {
-  await cleanup()
-})
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
+const SHA1 = 'a'.repeat(40)
+const SHA2 = 'b'.repeat(40)
 
 /**
  * Build a fake orca host object: records handlers registered via handle, callable directly by tests.
- * @param {string} rootPath workspace root path returned by workspace.list
+ * @param {{answers?: Record<string, unknown>, hasGit?: boolean}} options canned host answers
  */
-function fakeOrca(rootPath) {
+function fakeOrca(options = {}) {
   /** @type {Map<string, Function>} */
   const handlers = new Map()
   const posted = []
   const logs = []
-  const eventHandlers = new Map()
+  const { host, calls } = createCannedGitHost(options.answers ?? {})
   const orca = {
     handlers,
     posted,
     logs,
-    eventHandlers,
+    hostCalls: calls,
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -36,16 +37,13 @@ function fakeOrca(rootPath) {
       }
     },
     events: {
-      on(event, handler) {
-        eventHandlers.set(event, handler)
-        return { dispose: () => eventHandlers.delete(event) }
+      on() {
+        return { dispose: () => undefined }
       }
     },
     host: {
-      async call(method) {
-        assert.equal(method, 'workspace.list')
-        return { workspaces: [{ id: 'ws-1', path: rootPath, branch: 'main', hostId: 'local' }], truncated: false }
-      }
+      call: host.call,
+      has: (method) => (options.hasGit === false ? false : host.has(method))
     },
     log(message) {
       logs.push(String(message))
@@ -54,94 +52,237 @@ function fakeOrca(rootPath) {
   return orca
 }
 
-test('TC-004 集成：ping 通道往返返回工作树根路径', async () => {
-  const root = await tmpRoot()
-  const orca = fakeOrca(root)
-  await activate(orca)
-  assert.ok(orca.handlers.has('ping'), 'ping 处理器已注册')
-  const result = await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
-  assert.deepEqual(result, { ok: true, rootPath: root })
-})
+/** The request context Orca passes to a panel handler. */
+const ctx = { panel: { id: 'p' }, signal: undefined }
 
-test('TC-004 集成：repos.scan 处理器返回扫描结果与 revision', async () => {
-  const root = await tmpRoot()
-  await initRepo(join(root, 'repo-a'))
-  const orca = fakeOrca(root)
-  await activate(orca)
-  const result = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
-  assert.equal(result.repos.length, 1)
-  assert.equal(result.repos[0].name, 'repo-a')
-  assert.match(result.revision, /^[0-9a-f]{40}$/)
-})
-
-test('TC-004 集成：workspace.created/removed 事件清缓存（下次请求重新解析）', async () => {
-  const root = await tmpRoot()
-  const orca = fakeOrca(root)
-  await activate(orca)
-  assert.ok(orca.eventHandlers.has('workspace.created'))
-  assert.ok(orca.eventHandlers.has('workspace.removed'))
-  // First resolution populates the cache
-  await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
-  // After the event the cache is invalid and workspace.list runs again
-  orca.eventHandlers.get('workspace.created')(undefined)
-  const again = await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, { panel: { id: 'p' }, signal: undefined })
-  assert.equal(again.rootPath, root)
-})
-
-test('异常：请求缺少 workspaceId 时抛错（不兜底）', async () => {
-  const root = await tmpRoot()
-  const orca = fakeOrca(root)
-  await activate(orca)
-  await assert.rejects(
-    () => orca.handlers.get('ping')({}, { panel: { id: 'p' }, signal: undefined }),
-    /workspaceId/
-  )
-})
-
-/** Build a fake host with a real repository; returns {orca, repo}. */
-async function fakeOrcaWithRepo() {
-  const root = await tmpRoot()
-  const repo = await initRepo(join(root, 'repo'))
-  return { orca: fakeOrca(repo), repo, root }
+/** Host answers covering one repository on main with two commits. */
+function baseAnswers(overrides = {}) {
+  return {
+    'git.workspaceRepos': {
+      repos: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
+      revision: 'r1'
+    },
+    'git.refs': {
+      refs: [
+        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktreePath: null },
+        { id: 'refs/heads/feat', name: 'feat', revision: SHA1, category: 'branches', worktreePath: null },
+        { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktreePath: null }
+      ]
+    },
+    'git.history': {
+      commits: [
+        { sha: SHA2, parents: [SHA1], author: 'alice', timestamp: 0, subject: 'second', refs: ['main'] },
+        { sha: SHA1, parents: [], author: 'bob', timestamp: 0, subject: 'first', refs: [] }
+      ],
+      hasMore: false
+    },
+    'git.status': {
+      entries: [{ path: 'a.txt', status: 'modified', area: 'unstaged', oldPath: null, added: 1, removed: 0 }],
+      head: SHA2,
+      branch: 'main',
+      upstream: { hasUpstream: true, upstreamName: 'origin/main', ahead: 2, behind: 1 }
+    },
+    'git.commitFiles': {
+      entries: [{ path: 'a.txt', status: 'modified', oldPath: null, added: 1, removed: 0 }]
+    },
+    'git.diff': {
+      kind: 'text',
+      originalContent: 'a\n',
+      modifiedContent: 'a\nb\n',
+      path: 'a.txt'
+    },
+    ...overrides
+  }
 }
 
-test('P3 集成：全部数据命令处理器已注册（branches.list/graph.load/commit.files/commit.diff/wip.status）', async () => {
-  const { orca, repo } = await fakeOrcaWithRepo()
+/** Activate the worker over one fake host. */
+async function activated(options = {}) {
+  const orca = fakeOrca(options)
   await activate(orca)
-  for (const name of ['branches.list', 'graph.load', 'commit.files', 'commit.diff', 'wip.status']) {
+  return orca
+}
+
+test('TC-004-1 正常：七个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/commit.diff/wip.status）', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'commit.diff', 'wip.status']) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
-  // branches.list channel round trip (real repository)
-  const ctx = { panel: { id: 'p' }, signal: undefined }
-  const branches = await orca.handlers.get('branches.list')({ repoKey: repo }, ctx)
-  assert.equal(branches.branches[0].name, 'main')
-  assert.equal(branches.branches[0].isHead, true)
-  // graph.load channel round trip
-  const graph = await orca.handlers.get('graph.load')({ repoKey: repo }, ctx)
-  assert.equal(graph.commits.length, 1)
-  assert.match(graph.revision, /^[0-9a-f]{40}$/)
-  // wip.status channel round trip
-  const wip = await orca.handlers.get('wip.status')({ repoKey: repo }, ctx)
-  assert.equal(wip.branchInfo.head, 'main')
 })
 
-test('P3 集成：repos.scan 后 watcher 建立，.git 变更经 orca.panels.post 推送 graph.changed', async () => {
-  const { orca, repo } = await fakeOrcaWithRepo()
-  await activate(orca)
-  const ctx = { panel: { id: 'p' }, signal: undefined }
-  // The first repos.scan triggers watcher setup
-  const scan1 = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
-  assert.equal(scan1.repos.length, 1)
-  // Repo change → graph.changed push (carrying repoKey/revision; 400ms debounce + polling window)
-  await writeFile(join(repo, 'chg.txt'), '变更\n')
-  await git(repo, 'add', '.')
-  await git(repo, 'commit', '-m', '触发推送')
-  const start = Date.now()
-  while (orca.posted.length === 0 && Date.now() - start < 4000) {
-    await new Promise((resolve) => setTimeout(resolve, 50))
+test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false，不抛错）', async () => {
+  const capable = await activated({ answers: baseAnswers() })
+  assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
+  const old = await activated({ answers: baseAnswers(), hasGit: false })
+  assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+})
+
+test('TC-004-1 正常：repos.scan 走 git.workspaceRepos，repoKey 取 relPath', async () => {
+  const orca = await activated({
+    answers: baseAnswers({
+      'git.workspaceRepos': {
+        repos: [
+          { relPath: '', name: 'root', branch: 'main', head: SHA2 },
+          { relPath: 'sub', name: 'sub', branch: null, head: null }
+        ],
+        revision: 'r1'
+      }
+    })
+  })
+  const result = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
+  assert.deepEqual(orca.hostCalls, [{ method: 'git.workspaceRepos', params: { workspaceId: 'ws-1' } }])
+  assert.deepEqual(result.repos.map((repo) => repo.key), ['', 'sub'])
+  assert.equal(result.revision, 'r1')
+})
+
+test('异常：请求缺少 workspaceId 时抛错且不发 host 调用（不兜底）', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await assert.rejects(() => orca.handlers.get('repos.scan')({}, ctx), /workspaceId/)
+  await assert.rejects(
+    () => orca.handlers.get('repos.scan')({ workspaceId: '', repoKey: '' }, ctx),
+    /workspaceId/
+  )
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-004-1 正常：graph.load 走 git.history，cursor→skip、limit 透传、all 映射为 all', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const page = await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', cursor: 50, limit: 50 }, ctx)
+  const call = orca.hostCalls.find((item) => item.method === 'git.history')
+  assert.deepEqual(call.params, { workspaceId: 'ws-1', repo: '', limit: 50, refs: 'all', skip: 50 })
+  assert.equal(page.commits.length, 2)
+  assert.equal(page.nextCursor, null)
+  assert.equal(page.revision, SHA2)
+})
+
+test('TC-004-1 正常：graph.load 分支过滤解析为完整 ref 名，current 映射为 head', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'feat', limit: 50 }, ctx)
+  const history = orca.hostCalls.filter((item) => item.method === 'git.history').at(-1)
+  assert.deepEqual(history.params.refs, ['refs/heads/feat'])
+  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'current', limit: 50 }, ctx)
+  const current = orca.hostCalls.filter((item) => item.method === 'git.history').at(-1)
+  assert.equal(current.params.refs, 'head')
+})
+
+test('TC-004-3 异常：未知分支名报错（不回落为全部分支）', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await assert.rejects(() => orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'nope' }, ctx), /nope/)
+})
+
+test('TC-004-2 边界：搜索在 worker 内本地过滤，hasMore 与 nextCursor 按原始页长推进', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'git.history': { commits: baseAnswers()['git.history'].commits, hasMore: true } }) })
+  const page = await orca.handlers.get('graph.load')(
+    { workspaceId: 'ws-1', repoKey: '', cursor: 0, limit: 2, search: { text: 'first', caseSensitive: false, fields: ['message'] } },
+    ctx
+  )
+  assert.equal(page.commits.length, 1)
+  assert.equal(page.commits[0].sha, SHA1)
+  assert.equal(page.nextCursor, 2)
+})
+
+test('TC-004-1 正常：branches.list 走 git.refs，HEAD 分支的 ahead/behind 取自 git.status', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'])
+  const main = result.branches.find((branch) => branch.name === 'main')
+  assert.equal(main.isHead, true)
+  assert.equal(main.ahead, 2)
+  assert.equal(main.behind, 1)
+  assert.equal(result.branches.find((branch) => branch.name === 'feat').ahead, null)
+  assert.deepEqual(result.tags, [{ name: 'v1', sha: SHA1 }])
+})
+
+test('TC-004-1 正常：wip.status 走 git.status，投影出文件行与汇总', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const status = await orca.handlers.get('wip.status')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(orca.hostCalls, [{ method: 'git.status', params: { workspaceId: 'ws-1', repo: '' } }])
+  assert.deepEqual(status.files, [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }])
+  assert.deepEqual(status.summary, { add: 0, mod: 1, del: 0 })
+  assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
+})
+
+test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const files = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2 }, ctx)
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.commitFiles',
+    params: { workspaceId: 'ws-1', repo: '', sha: SHA2 }
+  })
+  assert.deepEqual(files.files, [{ path: 'a.txt', status: 'M', add: 1, del: 0 }])
+  const wip = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: 'WIP' }, ctx)
+  assert.equal(orca.hostCalls.at(-1).method, 'git.status')
+  assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: null, del: null }])
+})
+
+test('TC-004-1 正常：commit.diff 走 git.diff（target/path 透传）并按 cursor 切片', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const sliced = await orca.handlers.get('commit.diff')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2, path: 'a.txt' }, ctx)
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.diff',
+    params: { workspaceId: 'ws-1', repo: '', target: SHA2, path: 'a.txt' }
+  })
+  assert.equal(sliced.hunks.length, 1)
+  assert.match(sliced.hunks[0].header, /^@@ -1 \+1,2 @@/)
+  assert.equal(sliced.hasMore, false)
+  assert.equal(sliced.cursor, null)
+})
+
+test('TC-004-1 正常：commit.diff 二进制内容返回空 hunk 集，不报错', async () => {
+  const orca = await activated({
+    answers: baseAnswers({ 'git.diff': { kind: 'binary', originalContent: '', modifiedContent: '', path: 'img.png' } })
+  })
+  const sliced = await orca.handlers.get('commit.diff')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2, path: 'img.png' }, ctx)
+  assert.deepEqual(sliced, { hunks: [], hasMore: false, cursor: null, truncated: false })
+})
+
+test('TC-004-3 异常：host 返回 unavailable 原样抛给面板（不本地重试）', async () => {
+  const unavailable = Object.assign(new Error('this workspace lives on an SSH host'), { code: 'unavailable' })
+  const orca = await activated({ answers: baseAnswers({ 'git.history': unavailable }) })
+  await assert.rejects(
+    () => orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '' }, ctx),
+    (error) => error === unavailable
+  )
+  assert.equal(orca.hostCalls.filter((item) => item.method === 'git.history').length, 1)
+})
+
+test('TC-004-1 正常：worker 不再向面板推送 graph.changed', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
+  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(orca.posted, [])
+})
+
+test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行、fs 监听与 workspace.list 路径解析', () => {
+  const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/, /workspace\.list/]
+  const offenders = []
+  /** Every .mjs/.mts/.ts/.tsx file under dir (recursive). */
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir)) {
+      const full = join(dir, entry)
+      if (statSync(full).isDirectory()) {
+        walk(full)
+      } else if (/\.(mjs|mts|ts|tsx)$/.test(entry)) {
+        files.push(full)
+      }
+    }
   }
-  assert.equal(orca.posted.length, 1, '应推送一次 graph.changed')
-  assert.equal(orca.posted[0].event, 'graph.changed')
-  assert.equal(orca.posted[0].payload.repoKey, scan1.repos[0].key)
-  assert.ok(typeof orca.posted[0].payload.revision === 'string' && orca.posted[0].payload.revision.length > 0)
+  const files = []
+  walk(join(repoRoot, 'worker'))
+  walk(join(repoRoot, 'src'))
+  for (const file of files) {
+    if (file.endsWith('.test.tsx')) {
+      continue
+    }
+    // The Chinese-residue suite writes probe files into these folders and removes them again; a
+    // probe that vanished between the listing and this read is not production code.
+    if (file.includes('__tc10') || file.startsWith(join(repoRoot, 'src', '__'))) {
+      continue
+    }
+    readFileSync(file, 'utf8').split('\n').forEach((line, index) => {
+      if (forbidden.some((pattern) => pattern.test(line))) {
+        offenders.push(`${file.slice(repoRoot.length + 1)}:${index + 1}`)
+      }
+    })
+  }
+  assert.deepEqual(offenders, [], `生产代码不应本地执行 git 或监听文件：${offenders.join(', ')}`)
 })

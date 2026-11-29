@@ -24,6 +24,11 @@ export interface Strings {
     noSearchResultTitle: string
     noSearchResultDesc: string
     loadFailed: string
+    readFailedTitle: string
+    hostUnavailableTitle: string
+    hostUnavailableDesc: string
+    hostTooOldTitle: string
+    hostTooOldDesc: string
     retry: string
     loadOlder: string
     loadNewer: string
@@ -37,7 +42,7 @@ export interface Strings {
     detachedBranch: string
     worktreeLabel: string
     rootRepoSuffix: string
-    workspaceRootPrefix: string
+    workspaceLoaded: string
     shaRevealLabel: string
     copyUnavailableHint: string
     lowerRegionTitle: string

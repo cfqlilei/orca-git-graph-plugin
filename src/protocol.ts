@@ -2,9 +2,9 @@
 // module, following the hello-worker-panel pattern). Request/response fields: plan §6.5.
 export {}
 
-/** One repository row (repos.scan output; pure file discovery, no git subprocess aggregation). */
+/** One repository row (repos.scan output; the host scans the workspace and reports root-relative rows). */
 export interface RepoInfo {
-  /** Repository unique key: the real path of the worktree. */
+  /** Repository unique key: its path relative to the workspace root ('' for the root repository). */
   key: string
   /** Directory name. */
   name: string
@@ -31,14 +31,14 @@ export interface CommitRow {
   email: string
   /** Strict ISO timestamp. */
   date: string
-  /** Changed file count. */
-  files: number
-  /** Total added lines. */
-  add: number
-  /** Total modified lines (numstat files carrying both additions and deletions count as modified). */
-  mod: number
-  /** Total deleted lines. */
-  del: number
+  /** Changed file count; null when the host page carries no statistics (no made-up zero). */
+  files: number | null
+  /** Total added lines; null when unknown. */
+  add: number | null
+  /** Total modified lines; null when unknown. */
+  mod: number | null
+  /** Total deleted lines; null when unknown. */
+  del: number | null
 }
 
 /** Hunk slice (commit.diff output row). */
@@ -52,13 +52,13 @@ export interface DiffHunk {
 declare module 'orca' {
   // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
   interface PluginRequests {
-    /** Channel liveness probe: resolves the workspace root for the workspaceId and echoes it back. */
-    'ping': { input: { workspaceId: string }; output: { ok: boolean; rootPath: string } }
-    /** Repository scan: workspace root + git repository discovery in subdirectories of depth 1~3. */
+    /** Capability probe: ok=false when this Orca lacks the read-only git host methods (TC-007). */
+    'ping': { input: { workspaceId: string }; output: { ok: boolean } }
+    /** Repository scan: the git repositories the host finds inside the workspace (root included). */
     'repos.scan': { input: { workspaceId: string }; output: { repos: RepoInfo[]; revision: string } }
     /** Branch and tag list (with ahead/behind and the branch→worktree mapping). */
     'branches.list': {
-      input: { repoKey: string }
+      input: { workspaceId: string; repoKey: string }
       output: {
         branches: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null; worktree: string | null }>
         tags: Array<{ name: string; sha: string }>
@@ -67,6 +67,7 @@ declare module 'orca' {
     /** Commit graph paged loading. */
     'graph.load': {
       input: {
+        workspaceId: string
         repoKey: string
         /** refs restriction: 'all' (default) / 'current' / a branch name or rev. */
         refs?: string
@@ -77,9 +78,9 @@ declare module 'orca' {
       }
       output: { commits: CommitRow[]; nextCursor: number | null; revision: string | null }
     }
-    /** Commit file list (sha 'WIP' takes the working-tree changes against HEAD). */
+    /** Commit file list (sha 'WIP' takes the working-tree status; its rows carry no line stats). */
     'commit.files': {
-      input: { repoKey: string; sha: string }
+      input: { workspaceId: string; repoKey: string; sha: string }
       output: {
         /** status is the first letter of the raw --name-status value: A/M/D/T; renames carry the
          * similarity (e.g. R100), copies are C. */
@@ -89,23 +90,17 @@ declare module 'orca' {
     }
     /** Hunk slices of a commit/working-tree single-file diff. */
     'commit.diff': {
-      input: { repoKey: string; sha: string; path: string; cursor?: number }
+      input: { workspaceId: string; repoKey: string; sha: string; path: string; cursor?: number }
       output: { hunks: DiffHunk[]; hasMore: boolean; cursor: number | null; truncated: boolean }
     }
-    /** Working-tree status (porcelain v2 parsing). */
+    /** Working-tree status (rows from the host status, merged per path). */
     'wip.status': {
-      input: { repoKey: string }
+      input: { workspaceId: string; repoKey: string }
       output: {
         files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
         summary: { add: number; mod: number; del: number }
         branchInfo: { head: string | null; ahead: number | null; behind: number | null } | null
       }
     }
-  }
-  // oxlint-disable-next-line typescript/consistent-type-definitions -- declaration merging needs an interface
-  interface PluginPanelEvents {
-    /** Pushed after the worker-side .git watcher debounces: the repository changed, the panel
-     * reloads the current page. */
-    'graph.changed': { repoKey: string; revision: string }
   }
 }

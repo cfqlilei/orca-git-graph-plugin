@@ -29,20 +29,24 @@ async function ensureFixture(): Promise<void> {
   ready = true
 }
 
-/** Mount the panel: readContext points at the fixture workspace, requests route to the real worker (failure hooks and a custom workspace root / locale are injectable). */
+/** Mount the panel: readContext points at the fixture workspace, requests route to the real worker over the host git fixture. */
 async function mountPanel(options?: {
   workspaceRoot?: string
   locale?: string
   beforeRequest?: (name: string, input: unknown) => unknown
+  readContext?: Record<string, unknown> | null
+  respond?: (name: string) => unknown
 }) {
   const host = mockHost({
     results: {
-      'workspace.readContext': {
-        workspaceId: 'ws-test',
-        branch: 'main',
-        displayName: 'fixture',
-        terminals: []
-      }
+      'workspace.readContext': Object.hasOwn(options ?? {}, 'readContext')
+        ? options?.readContext
+        : {
+            workspaceId: 'ws-test',
+            branch: 'main',
+            displayName: 'fixture',
+            terminals: []
+          }
     }
   })
   // routeRequests lacks a type declaration but exists at runtime (Orca 1.4.281)
@@ -54,6 +58,10 @@ async function mountPanel(options?: {
     const injected = options?.beforeRequest?.(name, input)
     if (injected instanceof Error) {
       throw injected
+    }
+    const answered = options?.respond?.(name)
+    if (answered !== undefined) {
+      return answered
     }
     return router.handler(name, input)
   })
@@ -120,7 +128,10 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     // -- branch switch locate-and-highlight --
     const selects = view.findAll({ type: 'Select' })
     assert.equal(selects.length, 3, '工具栏应有仓库/分支/列宽三个下拉')
-    await view.select(selects[1], 'feat')
+    // The branch dropdown is the one labelled Branch (labels are hidden but still on the props)
+    const branchSelect = selects.find((element) => String(element.props.label) === 'Branch')
+    assert(branchSelect !== undefined, '分支下拉应存在')
+    await view.select(branchSelect, 'feat')
     await view.settled()
     assert.deepEqual(view.errors, [])
     const textsAfterSwitch = [
@@ -154,15 +165,15 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
       calloutTexts.some((value) => typeof value === 'string' && value.includes(String(tipShort))),
       '选中后应展示完整 SHA'
     )
-    // -- graph.changed push re-fetch --
-    await view.post('graph.changed', { repoKey: root, revision: 'r2' })
+    // -- host gitChanged event re-fetch (the host forwards git changes; the worker no longer posts) --
+    await view.emit('workspace.gitChanged', { workspaceId: 'ws-test', repoId: 'r1', worktreeId: 'w1' })
     await view.settled()
     assert.deepEqual(view.errors, [])
     const textsAfterPush = [
       ...view.findAll({ type: 'Text' }).map((element) => element.text),
       ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
     ]
-    assert(textsAfterPush.some((value) => value.includes('分支提交')), '推送后提交图仍在渲染')
+    assert(textsAfterPush.some((value) => value.includes('分支提交')), '事件后提交图仍在渲染')
     await view.unmount()
     stop()
   } finally {
@@ -249,8 +260,8 @@ test('TC-009-3 异常：worker 报错错误态与重试', async () => {
     })
     await view.settled()
     assert(
-      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Load failed')),
-      'worker error should show the error state'
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Read failed')),
+      'worker error should show the readFailed title'
     )
     failGraphOnce = false
     const retryButton = view.findAll({ type: 'Button', text: 'Retry' })[0]
@@ -288,9 +299,10 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     const zhTexts = zh.view.findAll({ type: 'Text' }).map((element) => element.text)
     // The message column header is a pressable column-name Button since the table redesign
     assert(zh.view.findAll({ type: 'Button', text: '提交信息' }).length > 0, 'zh mount shows the Chinese message column header')
+    // The footer names the loaded workspace (remote workspaces expose no local path)
     assert(
-      zhTexts.some((value) => value.startsWith('工作树根：')),
-      'zh mount shows the Chinese workspace-root footer'
+      zhTexts.includes('已加载工作区'),
+      'zh mount shows the Chinese workspace-loaded footer'
     )
     assert(!zhTexts.includes('Message'), 'zh mount must not mix the English column header in')
     assert(zhTexts.some((value) => value.includes('个文件变更')), 'zh mount shows the Chinese stat line')
@@ -309,10 +321,7 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     const enTexts = en.view.findAll({ type: 'Text' }).map((element) => element.text)
     // The English message header lives on the column-name Button (table redesign D-001)
     assert(en.view.findAll({ type: 'Button', text: 'Message' }).length > 0, 'default mount shows the English column header')
-    assert(
-      enTexts.some((value) => value.startsWith('Workspace root: ')),
-      'default mount shows the English workspace-root footer'
-    )
+    assert(enTexts.includes('Workspace loaded'), 'default mount shows the English workspace-loaded footer')
     assert(!enTexts.includes('提交信息'), 'default mount must not mix the Chinese column header in')
     assert(enTexts.some((value) => value.includes('files changed')), 'default mount shows the English stat line')
     await en.view.unmount()
@@ -334,7 +343,7 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     })
     await zhErr.view.settled()
     assert(
-      zhErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('加载失败')),
+      zhErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('读取失败')),
       'zh error state uses the Chinese title'
     )
     await zhErr.view.unmount()
@@ -344,7 +353,7 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     })
     await enErr.view.settled()
     assert(
-      enErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Load failed')),
+      enErr.view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Read failed')),
       'en error state uses the English title'
     )
     await enErr.view.unmount()
@@ -798,3 +807,104 @@ function boxWithBackgroundContains(root: TreeNode | null, background: string, ne
     (child) => typeof child !== 'string' && boxWithBackgroundContains(child, background, needle)
   )
 }
+
+// ---- P5 error-state tiers (TC-006) and the capability probe (TC-007) ----
+
+test('TC-006-2 边界：readContext 为 null → 无聚焦工作区 + 重试，不发 git 读请求', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop, router } = await mountPanel({ readContext: null })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    assert(
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('No focused workspace')),
+      '无聚焦态应显示 noContext 文案'
+    )
+    assert(view.findAll({ type: 'Button', text: 'Retry' }).length > 0, '无聚焦态保留重试按钮')
+    assert.deepEqual(router.calls.filter((call) => call.name === 'repos.scan'), [], '无聚焦态不应发仓库扫描')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-007-2 边界：宿主能力不足 → 升级提示，无重试且不发 git 请求', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop, router } = await mountPanel({ respond: (name) => (name === 'ping' ? { ok: false } : undefined) })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    assert(
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('This Orca version cannot read remote workspaces')),
+      '旧宿主应显示能力不足文案'
+    )
+    assert(view.findAll({ type: 'Button', text: 'Retry' }).length === 0, '能力不足态不显示重试')
+    assert.deepEqual(router.calls.filter((call) => call.name === 'repos.scan'), [], '能力不足态不发 git 请求')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-006-3 异常：宿主 unavailable → 主机不可用 + 重试', async () => {
+  await ensureFixture()
+  try {
+    let failOnce = true
+    const unavailable = Object.assign(new Error('this workspace lives on an SSH host'), { code: 'unavailable' })
+    const { view, stop } = await mountPanel({
+      beforeRequest: (name) => (name === 'repos.scan' && failOnce ? unavailable : undefined)
+    })
+    await view.settled()
+    assert(
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('Workspace host unavailable')),
+      '主机不可用态应显示对应文案'
+    )
+    assert(view.findAll({ type: 'Button', text: 'Retry' }).length > 0, '主机不可用态保留重试')
+    failOnce = false
+    await view.press(view.findAll({ type: 'Button', text: 'Retry' })[0])
+    await view.settled()
+    assert.deepEqual(view.errors, [])
+    assert(
+      view.findAll({ type: 'Text' }).some((element) => String(element.text).includes('files changed')),
+      '重试后数据面恢复'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-006-1 正常：其余失败 → 读取失败 + 重试；zh 文案随 locale', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel({
+      locale: 'zh-CN',
+      beforeRequest: (name) => (name === 'repos.scan' ? new Error('boom') : undefined)
+    })
+    await view.settled()
+    assert(
+      view.findAll({ type: 'Callout' }).some((element) => element.text.includes('读取失败')),
+      '读取失败态显示对应标题'
+    )
+    assert(view.findAll({ type: 'Button', text: '重试' }).length > 0, '读取失败态保留重试')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})

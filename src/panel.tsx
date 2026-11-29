@@ -7,6 +7,7 @@ import {
   env,
   host,
   plugin,
+  on,
   read,
   set,
   Box,
@@ -32,6 +33,8 @@ import { LowerRegion } from './components/LowerRegion'
 import type { FilesState, FileView } from './components/LowerRegion'
 import type { DiffMode, DiffViewState } from './components/DiffViewer'
 import { stringsFor } from './i18n.mjs'
+import { classifyError, errorKindOfPing } from './logic/error-kind.mjs'
+import type { ErrorKind } from './logic/error-kind.mjs'
 
 /** Branch entry (branches.list result; worktree = the checked-out worktree root path, null when none). */
 interface BranchInfo {
@@ -60,7 +63,6 @@ const SEARCH_DEBOUNCE_MS = 300
 
 // ---- Panel state (atoms) ----
 const workspaceId = atom<string | null>(null)
-const rootPath = atom<string | null>(null)
 const repos = atom<RepoInfo[]>([])
 const repoKey = atom<string | null>(null)
 const branchList = atom<BranchInfo[]>([])
@@ -78,7 +80,10 @@ const expandedRefsSha = atom<string | null>(null)
 const emphasizeLane = atom<number | null>(null)
 const loading = atom(false)
 const loadingMore = atom(false)
-const errorText = atom<string | null>(null)
+// Error state (P5/TC-006): a kind picks the title/description pair, the detail carries the raw
+// message. noContext/hostUnavailable/readFailed offer Retry; hostTooOld explains the upgrade path
+// instead (a retry cannot add host methods).
+const errorState = atom<{ kind: ErrorKind; detail: string } | null>(null)
 // Search state (P5: an invalid compile flags a red border and blocks requests; valid input re-fetches on a 300ms debounce)
 const search = atom('')
 const caseSensitive = atom(false)
@@ -223,9 +228,9 @@ function graphLoadInput(
   branch: string,
   cursor: number,
   search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> }
-): { repoKey: string; refs?: string; cursor: number; limit: number; search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } } {
-  const input: { repoKey: string; refs?: string; cursor: number; limit: number; search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } } = {
-    repoKey: key,
+): { workspaceId: string; repoKey: string; refs?: string; cursor: number; limit: number; search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } } {
+  const input: { workspaceId: string; repoKey: string; refs?: string; cursor: number; limit: number; search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } } = {
+    ...requestInput({ repoKey: key }),
     cursor,
     limit: PAGE_ROWS
   }
@@ -241,6 +246,42 @@ function graphLoadInput(
 /** Uniform error-message extraction. */
 function errorOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Error-state title per kind (P5/TC-006). hostTooOld has no retry: the fix is a newer Orca.
+ * @param t resolved string pack
+ * @param kind classified error state
+ */
+function errorTitleOf(t: ReturnType<typeof stringsFor>, kind: ErrorKind): string {
+  if (kind === 'noContext') {
+    return t.ui.noContext
+  }
+  if (kind === 'hostTooOld') {
+    return t.ui.hostTooOldTitle
+  }
+  if (kind === 'hostUnavailable') {
+    return t.ui.hostUnavailableTitle
+  }
+  return t.ui.readFailedTitle
+}
+
+/**
+ * Error-state body per kind: the fixed explanation, plus the raw detail for a plain read failure.
+ * @param t resolved string pack
+ * @param error classified error state
+ */
+function errorDetailOf(t: ReturnType<typeof stringsFor>, error: { kind: ErrorKind; detail: string }): string {
+  if (error.kind === 'noContext') {
+    return t.ui.noContext
+  }
+  if (error.kind === 'hostTooOld') {
+    return t.ui.hostTooOldDesc
+  }
+  if (error.kind === 'hostUnavailable') {
+    return t.ui.hostUnavailableDesc
+  }
+  return error.detail
 }
 
 /** wip.status entry → file entry (no line-stat source; untracked shown as added). */
@@ -281,7 +322,7 @@ async function loadFilesFor(sha: string): Promise<void> {
   }
   set(filesState, { status: 'loading', files: [], summary: null, error: null })
   try {
-    const result = await plugin.request('commit.files', { repoKey: key, sha })
+    const result = await plugin.request('commit.files', requestInput({ repoKey: key, sha }))
     // Race guard: drop the stale response if the selection has moved on
     if (read(selectedSha) !== sha) {
       return
@@ -313,7 +354,7 @@ async function loadDiffFor(sha: string, path: string, cursor = 0, append = false
     set(diffState, { status: 'loading', hunks: [], hasMore: false, cursor: null, truncated: false, error: null })
   }
   try {
-    const result = await plugin.request('commit.diff', { repoKey: key, sha, path, cursor })
+    const result = await plugin.request('commit.diff', requestInput({ repoKey: key, sha, path, cursor }))
     if (read(selectedSha) !== sha || read(selectedFile) !== path) {
       return
     }
@@ -356,9 +397,9 @@ function switchDiffMode(mode: DiffMode): void {
 /** Fetch one repository's data plane: branches.list + graph.load for the page (with the current search) + wip.status, landed into row state. */
 async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> {
   const [branchesResult, graphResult, wipResult] = await Promise.all([
-    plugin.request('branches.list', { repoKey: key }),
+    plugin.request('branches.list', requestInput({ repoKey: key })),
     plugin.request('graph.load', graphLoadInput(key, branch, cursor, searchParamOf())),
-    plugin.request('wip.status', { repoKey: key })
+    plugin.request('wip.status', requestInput({ repoKey: key }))
   ])
   set(branchList, branchesResult.branches)
   set(commits, graphResult.commits)
@@ -388,19 +429,33 @@ async function loadRepo(key: string, branch: string, cursor = 0): Promise<void> 
   }
 }
 
-/** Full load: readContext → repos.scan → default root repo → single-repo data plane. */
+/** Every panel request names its workspace: the host git methods address a workspace, not a path. */
+function requestInput<T extends object>(input: T): T & { workspaceId: string } {
+  const id = read(workspaceId)
+  if (id === null) {
+    throw new Error('request is missing workspaceId')
+  }
+  return { workspaceId: id, ...input }
+}
+
+/** Full load: capability probe → readContext → repos.scan → default root repo → single-repo data plane. */
 async function loadAll(): Promise<void> {
   set(loading, true)
-  set(errorText, null)
+  set(errorState, null)
   try {
     const context = (await host.call('workspace.readContext')) as { workspaceId?: string } | null
     if (!context || typeof context.workspaceId !== 'string') {
-      set(errorText, stringsFor(env.locale).ui.noContext)
+      set(errorState, { kind: 'noContext', detail: '' })
       return
     }
     set(workspaceId, context.workspaceId)
+    // Capability probe (TC-007): a host without the git methods cannot be retried into having them
     const ping = await plugin.request('ping', { workspaceId: context.workspaceId })
-    set(rootPath, ping.rootPath)
+    const probe = errorKindOfPing(ping as { ok: boolean })
+    if (probe !== null) {
+      set(errorState, { kind: probe, detail: '' })
+      return
+    }
     const scan = await plugin.request('repos.scan', { workspaceId: context.workspaceId })
     set(repos, scan.repos)
     // Default to the root repo (relPath empty), else the first repo
@@ -416,7 +471,7 @@ async function loadAll(): Promise<void> {
     set(repoKey, root.key)
     await loadRepo(root.key, read(branchFilter))
   } catch (error) {
-    set(errorText, errorOf(error))
+    set(errorState, { kind: classifyError(error), detail: errorOf(error) })
   } finally {
     set(loading, false)
   }
@@ -425,7 +480,7 @@ async function loadAll(): Promise<void> {
 /** Switch repository: reset branch filter, search and selection, then fetch the new repo. */
 async function switchRepo(key: string): Promise<void> {
   set(loading, true)
-  set(errorText, null)
+  set(errorState, null)
   set(branchFilter, 'all')
   set(selectedSha, null)
   set(highlightSha, null)
@@ -437,7 +492,7 @@ async function switchRepo(key: string): Promise<void> {
   try {
     await loadRepo(key, 'all')
   } catch (error) {
-    set(errorText, errorOf(error))
+    set(errorState, { kind: classifyError(error), detail: errorOf(error) })
   } finally {
     set(loading, false)
   }
@@ -450,12 +505,12 @@ async function switchBranch(branch: string): Promise<void> {
     return
   }
   set(loading, true)
-  set(errorText, null)
+  set(errorState, null)
   set(branchFilter, branch)
   try {
     await loadRepo(key, branch)
   } catch (error) {
-    set(errorText, errorOf(error))
+    set(errorState, { kind: classifyError(error), detail: errorOf(error) })
   } finally {
     set(loading, false)
   }
@@ -479,7 +534,7 @@ async function loadPage(cursor: number): Promise<void> {
     set(emphasizeLane, null)
     clearLower()
   } catch (error) {
-    set(errorText, errorOf(error))
+    set(errorState, { kind: classifyError(error), detail: errorOf(error) })
   } finally {
     set(loadingMore, false)
   }
@@ -547,7 +602,7 @@ async function runSearch(): Promise<void> {
     set(emphasizeLane, null)
     clearLower()
   } catch (error) {
-    set(errorText, errorOf(error))
+    set(errorState, { kind: classifyError(error), detail: errorOf(error) })
   } finally {
     set(loading, false)
   }
@@ -590,16 +645,20 @@ function onRefHighlight(sha: string): void {
 /** Runs once before the panel mounts; subscriptions are cleaned up when the panel is destroyed. */
 export function setup(ctx: PanelContext): () => void {
   ctx.subscriptions.push(
-    // Debounced worker watcher push: reload the current page (with the current search) when the current repo changes (D-003)
-    plugin.on('graph.changed', (payload) => {
+    // Host git-change event (P4/D-003): the host consumer debounces .git changes and publishes
+    // `workspace.gitChanged`; the panel reloads the current page (with the current search) when the
+    // event names this workspace. The event is newer than this panel's typed event set (the host API
+    // minor may not include it yet), so it is subscribed by name; a host without it never fires it
+    // and the refresh button stays the manual path (no error is raised).
+    on('workspace.gitChanged' as never, ((payload: { workspaceId?: string }) => {
       const key = read(repoKey)
-      if (key !== null && payload.repoKey === key) {
+      if (key !== null && payload.workspaceId === read(workspaceId)) {
         set(loading, true)
         loadRepo(key, read(branchFilter))
-          .catch((error) => set(errorText, errorOf(error)))
+          .catch((error) => set(errorState, { kind: classifyError(error), detail: errorOf(error) }))
           .finally(() => set(loading, false))
       }
-    })
+    }) as never)
   )
   // User-level preference (default diff mode) comes from manifest contributes.settings; on read failure keep the default and surface an explicit notice
   host
@@ -626,7 +685,7 @@ export function setup(ctx: PanelContext): () => void {
  */
 export default function Panel() {
   const t = stringsFor(env.locale)
-  const err = read(errorText)
+  const err = read(errorState)
   const repoList = read(repos)
   const compiled = read(compiledSearch)
   const rowsEmpty = repoList.length > 0 && read(displayRows).size === 0
@@ -681,11 +740,13 @@ export default function Panel() {
           flex content minimum (A-001) so tall content scrolls inside the share, never past it */}
       <Box direction="column" gap="none" grow minHeight={0}>
       {err !== null ? (
-        <Callout tone="danger" title={t.ui.loadFailed}>
-          <Text size="xs">{err}</Text>
-          <Button variant="outline" size="xs" disabled={false} onPress={() => void loadAll()}>
-            {t.ui.retry}
-          </Button>
+        <Callout tone="danger" title={errorTitleOf(t, err.kind)}>
+          <Text size="xs">{errorDetailOf(t, err)}</Text>
+          {err.kind !== 'hostTooOld' ? (
+            <Button variant="outline" size="xs" disabled={false} onPress={() => void loadAll()}>
+              {t.ui.retry}
+            </Button>
+          ) : null}
         </Callout>
       ) : (
         <UpperRegion
@@ -802,7 +863,7 @@ export default function Panel() {
       ) : null}
       </Box>
       <Text muted size="xs">
-        {read(rootPath) !== null ? `${t.ui.workspaceRootPrefix}${read(rootPath)}` : t.ui.loading}
+        {read(workspaceId) !== null ? t.ui.workspaceLoaded : t.ui.loading}
       </Text>
     </Box>
   )

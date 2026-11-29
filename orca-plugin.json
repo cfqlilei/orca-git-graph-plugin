@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "git-graph-panel",
   "name": "Git Graph",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and inline diff, read-only end to end.",
   "engines": {
     "orca": ">=1.4.248"
