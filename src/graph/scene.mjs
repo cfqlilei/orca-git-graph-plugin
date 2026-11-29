@@ -1,0 +1,155 @@
+// SVG scene builder (REQ-002 / REQ-003, plan §6.2.3): pure conversion from the lane glyph lines
+// (buildGlyphLines output) into per-row SVG paths and circles at the host's own commit-graph
+// geometry (F-007): swimlane 11px, row 24px, 1px solid round-cap stroke, node r=3.5.
+// Rules:
+// - a node slot draws one vertical through the row (only where its arm mask has that side) plus
+//   its circle; the circle is solid for plain commits, hollow for merge/fork rings and the WIP node
+// - a line slot draws the vertical segments its arm mask carries; a lane-shifting slot adds the
+//   horizontal arms on the elbow band, so a cross-lane edge is the one shape that has a bend
+// - every path and circle of a non-target lane takes the dim opacity when dimExceptLane is set
+
+/** Fixed geometry, single source for the renderer and the tests. */
+export const SCENE_GEOMETRY = {
+  /** Row height (px); mirrors the table's fixed row height. */
+  rowPx: 24,
+  /** Solid stroke width (px). */
+  strokeWidth: 1,
+  /** Node radius (px). */
+  nodeRadius: 3.5,
+  /** Elbow band: the horizontal arm y inside the row (row top + elbowY). */
+  elbowY: 12,
+  /** Opacity of a non-target lane under a refs highlight. */
+  dimOpacity: 0.2
+}
+
+/** Arm bit positions (mirror lane-layout.mjs ARM_* without importing them into SVG code). */
+const ARM_UP = 1
+const ARM_DOWN = 2
+const ARM_LEFT = 4
+const ARM_RIGHT = 8
+
+/** Node glyph classes: hollow ring vs solid dot. */
+const RING_CHARS = new Set(['◎', '○'])
+
+/**
+ * Build the SVG scene for a glyph line sequence.
+ * @param {Array<{kind: string, sha?: string, slots: Array<{char: string, colorIndex: number, mask?: number} | null>}>} lines glyph lines
+ * @param {{slotPx: number}} geo lane tier geometry (slot width only; the line width stays 1)
+ * @param {{lane: string[], wip: string}} palette resolved theme palette
+ * @param {{dimExceptLane?: number}} [opts] refs highlight: every other lane takes dimOpacity
+ * @returns {{width: number, height: number, laneCount: number, rows: Array<{y: number,
+ *   paths: Array<{d: string, color: string, strokeWidth: number, opacity: number}>,
+ *   circles: Array<{cx: number, cy: number, r: number, fill: string | null, stroke: string | null, opacity: number}>}>}}
+ */
+export function sceneOf(lines, geo, palette, opts = {}) {
+  const laneCount = lines.reduce((max, line) => Math.max(max, line.slots.length), 0)
+  const rowPx = SCENE_GEOMETRY.rowPx
+  const rows = []
+  for (let r = 0; r < lines.length; r++) {
+    const line = lines[r]
+    const y = r * rowPx
+    const paths = []
+    const circles = []
+    for (let lane = 0; lane < line.slots.length; lane++) {
+      const slot = line.slots[lane]
+      if (slot === null) {
+        continue
+      }
+      const x = lane * geo.slotPx + geo.slotPx / 2
+      const color = slot.char === '○' ? palette.wip : laneColor(palette, slot.colorIndex)
+      const opacity = dimOpacityOf(lane, opts.dimExceptLane, laneCount)
+      const mask = slot.mask ?? 0
+      if (isNodeChar(slot.char)) {
+        const up = (mask & ARM_UP) !== 0
+        const down = (mask & ARM_DOWN) !== 0
+        if (up || down) {
+          paths.push({
+            d: `M ${x} ${up ? y : y + rowPx / 2} L ${x} ${down ? y + rowPx : y + rowPx / 2}`,
+            color,
+            strokeWidth: SCENE_GEOMETRY.strokeWidth,
+            opacity
+          })
+        }
+        const ring = RING_CHARS.has(slot.char)
+        circles.push({
+          cx: x,
+          cy: y + rowPx / 2,
+          r: SCENE_GEOMETRY.nodeRadius,
+          fill: ring ? null : color,
+          stroke: ring ? color : null,
+          opacity
+        })
+        continue
+      }
+      const up = (mask & ARM_UP) !== 0
+      const down = (mask & ARM_DOWN) !== 0
+      const left = (mask & ARM_LEFT) !== 0
+      const right = (mask & ARM_RIGHT) !== 0
+      if (!left && !right) {
+        // Pass-through vertical: one full-row segment, so adjacent rows tile without a seam
+        if (up || down) {
+          paths.push({ d: `M ${x} ${y} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+        }
+        continue
+      }
+      // Corner / tee / cross: upper band, horizontal arm(s) on the elbow line, lower band
+      const bendY = y + SCENE_GEOMETRY.elbowY
+      if (up) {
+        paths.push({ d: `M ${x} ${y} L ${x} ${bendY}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+      }
+      if (left) {
+        paths.push({
+          d: `M ${x} ${bendY} L ${x - geo.slotPx / 2} ${bendY}`,
+          color,
+          strokeWidth: SCENE_GEOMETRY.strokeWidth,
+          opacity
+        })
+      }
+      if (right) {
+        paths.push({
+          d: `M ${x} ${bendY} L ${x + geo.slotPx / 2} ${bendY}`,
+          color,
+          strokeWidth: SCENE_GEOMETRY.strokeWidth,
+          opacity
+        })
+      }
+      if (down) {
+        paths.push({ d: `M ${x} ${bendY} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+      }
+    }
+    rows.push({ y, paths, circles })
+  }
+  return { width: laneCount * geo.slotPx, height: lines.length * rowPx, laneCount, rows }
+}
+
+/** Whether a glyph char is a node class (solid dot, merge/fork ring, WIP hollow node). */
+function isNodeChar(char) {
+  return char === '●' || char === '◎' || char === '○'
+}
+
+/**
+ * Lane color of a colorIndex, wrapping modulo the palette length.
+ * @param {{lane: string[]}} palette resolved palette
+ * @param {number} colorIndex lane color index
+ * @returns {string}
+ */
+function laneColor(palette, colorIndex) {
+  const size = palette.lane.length
+  return palette.lane[((colorIndex % size) + size) % size]
+}
+
+/**
+ * Opacity of one lane: dimOpacity for every lane but the emphasized one, 1 otherwise. An emphasis
+ * on a lane the scene does not contain dims nothing (the refs highlight may name a row that the
+ * current page window dropped).
+ * @param {number} lane lane index
+ * @param {number | undefined} dimExceptLane emphasized lane (undefined = no emphasis)
+ * @param {number} laneCount lane count of the scene
+ * @returns {number}
+ */
+function dimOpacityOf(lane, dimExceptLane, laneCount) {
+  if (dimExceptLane === undefined || dimExceptLane < 0 || dimExceptLane >= laneCount) {
+    return 1
+  }
+  return lane === dimExceptLane ? 1 : SCENE_GEOMETRY.dimOpacity
+}
