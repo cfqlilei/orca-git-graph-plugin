@@ -85,7 +85,7 @@ test('TC-002-3 异常：单额外 ref 与零额外 ref 行为正确', () => {
 })
 
 test('TC-001 单元：ellipsizeRef 截断上限随列宽预算变化（21 截断 / 31 完整）', () => {
-  assert.equal(ellipsizeRef('feature/very-long-branch-name', 21), 'feature/very-long-bran…')
+  assert.equal(ellipsizeRef('feature/very-long-branch-name', 21), 'feature/very-long-br…')
   assert.equal(ellipsizeRef('feature/very-long-branch-name', 31), 'feature/very-long-branch-name')
 })
 
