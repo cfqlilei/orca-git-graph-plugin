@@ -1,0 +1,194 @@
+// Visual smoke check for the built panel.html (TC-013): loads the artifact in headless Chromium
+// with a stubbed `window.orca` frame API, serves real worker answers through the real worker module
+// over a real temp git fixture, and writes light/dark screenshots. This is a visual aid for
+// review, not part of the unit suite (it needs the Playwright browsers).
+// Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
+import { execFile } from 'node:child_process'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { createRequire } from 'node:module'
+
+const exec = promisify(execFile)
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+const require = createRequire(join(repoRoot, '..', 'orca', 'node_modules', 'playwright', 'index.js'))
+const { chromium } = require('playwright')
+/** Cached browser of this Playwright build (the default headless shell is not downloaded here). */
+const CHROMIUM_PATH = join(
+  process.env.HOME,
+  'Library/Caches/ms-playwright/chromium-1228/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'
+)
+
+// ---- fixture repository (two branches + a merge + a dirty file) ----
+const GIT_ENV = {
+  GIT_AUTHOR_NAME: 'Tester',
+  GIT_AUTHOR_EMAIL: 'tester@example.com',
+  GIT_COMMITTER_NAME: 'Tester',
+  GIT_COMMITTER_EMAIL: 'tester@example.com',
+  GIT_AUTHOR_DATE: '2026-11-01T10:00:00+08:00',
+  GIT_COMMITTER_DATE: '2026-11-01T10:00:00+08:00'
+}
+const git = async (dir, ...args) => (await exec('git', args, { cwd: dir, env: { ...process.env, ...GIT_ENV } })).stdout
+
+async function makeFixture() {
+  const dir = await mkdtemp(join(tmpdir(), 'ggp-visual-'))
+  await git(dir, 'init', '-b', 'main')
+  await writeFile(join(dir, 'a.txt'), 'hello\nworld\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'Initial commit')
+  await git(dir, 'commit', '--allow-empty', '-m', 'Mainline second commit')
+  await git(dir, 'checkout', '-b', 'feature/very-long-branch-name')
+  await writeFile(join(dir, 'b.txt'), 'feature\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'Feature work on a long branch')
+  await git(dir, 'tag', 'v1.0.0')
+  await git(dir, 'checkout', 'main')
+  await git(dir, 'merge', '--no-ff', 'feature/very-long-branch-name', '-m', 'Merge feature branch')
+  await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
+  return dir
+}
+
+/** Worker router over the real worker module and a real git fixture (mirrors tests/panel-support). */
+async function makeRouter(root) {
+  const { default: activate } = await import(join(repoRoot, 'worker', 'main.mjs'))
+  const { createGitBackedHost } = await import(join(repoRoot, 'tests', 'host-fixture.mjs'))
+  const host = createGitBackedHost(root)
+  const handlers = new Map()
+  activate({
+    panels: { handle: (name, handler) => (handlers.set(name, handler), { dispose() {} }), post: () => undefined },
+    events: { on: () => ({ dispose: () => undefined }) },
+    host: host.host,
+    log: () => undefined
+  })
+  return async (name, input) => {
+    const handler = handlers.get(name)
+    if (!handler) {
+      throw new Error(`no handler: ${name}`)
+    }
+    return handler(input, { panel: { id: 'p' }, signal: undefined })
+  }
+}
+
+/** Frame stub installed before the panel bundle runs: answers host calls from the router. */
+function frameStubScript() {
+  return `
+  (() => {
+    const listeners = new Map()
+    const post = (event, payload) => {
+      const set = listeners.get(event)
+      if (set) for (const fn of set) fn(payload)
+    }
+    window.__dispatch = post
+    const storage = new Map()
+    const errors = []
+    window.__errors = errors
+    window.orca = Object.freeze({
+      api: { major: 1, minor: 11 },
+      locale: 'en',
+      host: {
+        has: (name) => name === 'plugin.request' || name === 'workspace.readContext' || name === 'git.history',
+        call: async (method, params) => {
+          try {
+            if (method === 'workspace.readContext') return { workspaceId: 'ws-visual', branch: 'main', displayName: 'fixture', terminals: [] }
+            if (method === 'plugin.request') {
+              const answer = await window.__request(params.name, params.input)
+              return { output: answer }
+            }
+            if (method === 'storage.get') return { value: storage.get(params.key) }
+            if (method === 'storage.set') { storage.set(params.key, params.value); return { ok: true } }
+            if (method === 'settings.get') return { settings: { diffMode: 'side-by-side' } }
+            if (method === 'settings.set') return { ok: true }
+            throw Object.assign(new Error('unsupported ' + method), { code: 'unknown_method' })
+          } catch (error) {
+            errors.push(String(error && error.message || error))
+            throw error
+          }
+        }
+      },
+      on: (event, handler) => {
+        const set = listeners.get(event) || new Set()
+        set.add(handler)
+        listeners.set(event, set)
+        return { dispose: () => set.delete(handler) }
+      },
+      storage: {
+        get: async (key) => storage.get(key),
+        set: async (key, value) => { storage.set(key, value) }
+      },
+      settings: {
+        get: async () => ({ diffMode: 'side-by-side' }),
+        set: async () => undefined
+      }
+    })
+  })()
+  `
+}
+
+/**
+ * Serve the artifact from a temp copy: a file URL hosts the inline bundle, and the light/dark class
+ * is baked into <html> the way the frame shell does before the bundle runs.
+ * @param dir temp web root
+ * @param scheme 'light' | 'dark'
+ */
+async function serveArtifact(dir, scheme) {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace('<html>', `<html class="${scheme}">`)
+  await writeFile(join(dir, `index-${scheme}.html`), html)
+}
+
+const outArg = process.argv.indexOf('--out')
+const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261130')
+await mkdir(outDir, { recursive: true })
+const fixture = await makeFixture()
+const work = await mkdtemp(join(tmpdir(), 'ggp-visual-web-'))
+try {
+  const request = await makeRouter(fixture)
+  const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true })
+  const results = []
+  for (const scheme of ['dark', 'light']) {
+    await serveArtifact(work, scheme)
+    const page = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
+    await page.exposeFunction('__request', request)
+    await page.addInitScript(frameStubScript())
+    const consoleErrors = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text())
+    })
+    page.on('pageerror', (error) => consoleErrors.push(String(error)))
+    await page.goto('file://' + join(work, `index-${scheme}.html`))
+    // Wait until the first page of commits has drawn (the table rows appear)
+    await page.waitForSelector('.table-row', { timeout: 15000 })
+    // Select the file in the tree so the diff view paints, then let the slice answer land
+    await page.click('.file-row')
+    await page.waitForSelector('.diff-row', { timeout: 15000 })
+    await page.waitForTimeout(300)
+    const out = join(outDir, `20261130-visual-${scheme}.png`)
+    const stats = await page.evaluate(() => {
+      // The panel frame paints the lane graph as inline SVG; the graph column must stay visible
+      const svg = document.querySelector('.graph-cell svg')
+      const path = svg?.querySelector('path')
+      const circle = svg?.querySelector('circle')
+      return {
+        rows: document.querySelectorAll('.table-row').length,
+        svgPaths: document.querySelectorAll('.graph-cell svg path').length,
+        svgCircles: document.querySelectorAll('.graph-cell svg circle').length,
+        firstPathStroke: path ? getComputedStyle(path).stroke : null,
+        firstCircleFill: circle ? getComputedStyle(circle).fill : null,
+        selected: document.querySelectorAll('.table-row.selected').length,
+        files: document.querySelectorAll('.file-row, .dir-row').length,
+        diffRows: document.querySelectorAll('.diff-row').length,
+        errors: window.__errors.slice()
+      }
+    })
+    await page.screenshot({ path: out, fullPage: false })
+    results.push({ scheme, out, ...stats, consoleErrors })
+    await page.close()
+  }
+  await browser.close()
+  console.log(JSON.stringify({ fixture, results }, null, 2))
+} finally {
+  await rm(work, { recursive: true, force: true })
+  await rm(fixture, { recursive: true, force: true })
+}
