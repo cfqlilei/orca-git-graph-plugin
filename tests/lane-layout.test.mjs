@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, VERT_W_PX } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, ELBOW_BOTTOM_PX, ELBOW_TOP_PX, HORZ_H_PX, LANE_ROW_PX, LANE_SLOT_PX, laneOfSha, layoutLanes, NODE_ARM_PX, NODE_DOT_PX, VERT_W_PX } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -201,17 +201,18 @@ test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色', () => {
   assert.equal(lines[2].slots[1].colorIndex, 1)
 })
 
-// ---- Revamp plan P3: arm masks for continuous Box-segment lane rendering (REQ-010) ----
+// ---- Revamp plan P3: arm masks for continuous Box-segment lane rendering ----
 
-test('TC-008(r)-1 竖向占用槽位带 UP|DOWN mask，节点槽位无 mask', () => {
+test('TC-008(r)-1 竖向占用槽位带 UP|DOWN mask，节点槽位带上下臂位（无横向臂位）', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const layout = layoutLanes(commits)
   const { lines } = buildGlyphLines(commits, layout)
   // a2 row (index 2): slot1 is a pass-through vertical → mask UP|DOWN
   assert.equal(lines[2].slots[1].mask, ARM_UP | ARM_DOWN)
-  // Node slots carry no mask (the node glyph is the row's own lane content)
-  assert.equal(lines[0].slots[0].mask, undefined)
-  assert.equal(lines[2].slots[0].mask, undefined)
+  // Node slots carry up/down arm bits for the three-segment geometry: m heads the page (no up
+  // arm), a2 connects both ways
+  assert.equal(lines[0].slots[0].mask, ARM_DOWN)
+  assert.equal(lines[2].slots[0].mask, ARM_UP | ARM_DOWN)
 })
 
 test('TC-008(r)-2 分叉 elbow 槽位带拐角 mask 组合（半高竖段+横段可派生）', () => {
@@ -233,12 +234,12 @@ test('TC-008(r)-2 分叉 elbow 槽位带拐角 mask 组合（半高竖段+横段
   assert.equal(elbow2[1].char, '╯')
 })
 
-test('TC-008(r)-3 空 lane/单节点无竖臂：mask 不出现', () => {
+test('TC-008(r)-3 空 lane/单节点无竖臂：mask 归 0（透明占位段）', () => {
   const commits = [c('only')]
   const layout = layoutLanes(commits)
   const { lines } = buildGlyphLines(commits, layout)
   assert.equal(lines.length, 1)
-  assert.equal(lines[0].slots[0].mask, undefined)
+  assert.equal(lines[0].slots[0].mask, 0)
 })
 
 // ---- UI layout revamp 2 (P1): laneOfSha for the refs highlight → lane emphasis (REQ-003) ----
@@ -314,4 +315,70 @@ test('TC-006-3 异常：WIP 虚拟节点优先分级为 ○（有父也不改环
   const { lines } = buildGlyphLines(commits, layout, { wipSha: 'WIP' })
   assert.equal(lines[0].slots[0].char, '○')
   assert.equal(lines[1].slots[0].char, '●')
+})
+
+// ---- Acceptance fixes (DP-20261129-07 P1): geometric node rows (REQ-003) and the unified
+// lane color source (REQ-004) ----
+
+test('TC-003-1 正常：节点几何常量 上臂8+点径8+下臂8=24 零间隙', () => {
+  assert.equal(NODE_DOT_PX, 8)
+  assert.equal(NODE_ARM_PX, 8)
+  assert.equal(NODE_ARM_PX + NODE_DOT_PX + NODE_ARM_PX, LANE_ROW_PX)
+})
+
+test('TC-003-2 边界：节点槽 mask 只含上下臂位（无 LEFT/RIGHT）', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  for (const line of lines) {
+    for (const slot of line.slots) {
+      if (slot !== null && ['●', '◎', '○'].includes(slot.char)) {
+        assert.equal(slot.mask & (ARM_LEFT | ARM_RIGHT), 0, '节点 mask 不应含横向臂位')
+        assert.ok(['●', '◎', '○'].includes(slot.char))
+      }
+    }
+  }
+  // WIP virtual node heads the page: no up arm, down arm present
+  const wipCommits = [c('WIP', 'h1'), c('h1')]
+  const wipLayout = layoutLanes(wipCommits)
+  const wipLines = buildGlyphLines(wipCommits, wipLayout, { wipSha: 'WIP' })
+  assert.equal(wipLines.lines[0].slots[0].mask, ARM_DOWN)
+})
+
+test('TC-003-3 异常：孤立节点双臂皆缺 mask=0（占位段保持行几何）', () => {
+  const commits = [c('only')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  assert.equal(lines[0].slots[0].mask, 0)
+  assert.equal(lines[0].slots[0].char, '●')
+})
+
+test('TC-004-2 单元：节点槽 colorIndex 与竖线/肘线同取 laneIndex % paletteSize', () => {
+  // Five-lane octopus topology (paletteSize 5): every slot color derives from the lane slot
+  // (node rows that migrated across lanes included)
+  const commits = [
+    c('m', 'a', 'b', 'd', 'e', 'f'),
+    c('a', 'z'),
+    c('b', 'z'),
+    c('d', 'z'),
+    c('e', 'z'),
+    c('f', 'z'),
+    c('z')
+  ]
+  const layout = layoutLanes(commits, { paletteSize: 5 })
+  assert.equal(layout.laneCount, 5)
+  const { lines } = buildGlyphLines(commits, layout)
+  const laneOf = new Map(layout.items.map((item) => [item.sha, item.laneIndex]))
+  for (const line of lines) {
+    line.slots.forEach((slot, laneIndex) => {
+      if (slot === null) {
+        return
+      }
+      assert.equal(slot.colorIndex, laneIndex % 5, '槽位颜色应为 laneIndex % paletteSize')
+      if (['●', '◎', '○'].includes(slot.char)) {
+        // Node color source = the row's lane slot derivation (not the item entry snapshot)
+        assert.equal(slot.colorIndex, laneOf.get(line.sha) % 5)
+      }
+    })
+  }
 })

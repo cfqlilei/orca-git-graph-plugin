@@ -53,7 +53,7 @@ async function mountPanel() {
   const router = createWorkerRouter(root)
   const stop = bridge.routeRequests(async (name, input) => router.handler(name, input))
   const view = await mount(panel, { host })
-  return { view, stop }
+  return { view, stop, router }
 }
 
 /** Tree node (minimal type face of the drawnTree structure). */
@@ -81,6 +81,16 @@ function allBoxes(node: TreeNode | null | undefined): TreeNode[] {
   }
   const own = node.type === 'Box' ? [node] : []
   return [...own, ...(node.children ?? []).flatMap((child) => (typeof child === 'string' ? [] : allBoxes(child)))]
+}
+
+/** Whether a Box is a geometric node dot/ring dimmed to neutral (8×8 radius full, DP-07 REQ-003). */
+function isDimmedNodeBox(box: TreeNode): boolean {
+  return (
+    box.props?.width === 8 &&
+    box.props?.height === 8 &&
+    box.props?.radius === 'full' &&
+    (box.props?.background === 'neutral' || box.props?.border === 'neutral')
+  )
 }
 
 /** First subtree node matching pred (depth-first). */
@@ -296,7 +306,7 @@ test('TC-006-1 正常：六个列名 Button + 图形列 Text，时间单元格�
   }
 })
 
-test('TC-006-2 边界：author/message truncate 保持（回归）', async () => {
+test('TC-006-2 边界：author truncate 保持；message 为按压载体携带完整值 tooltip（回归）', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
@@ -304,9 +314,12 @@ test('TC-006-2 边界：author/message truncate 保持（回归）', async () =>
     const authorText = view.findAll({ type: 'Text' }).find((element) => element.text === '测试作者')
     assert(authorText !== undefined, '作者单元格应渲染')
     assert.equal(authorText.props.truncate, true, '作者 Text 应带 truncate')
-    const messageText = view.findAll({ type: 'Text' }).find((element) => element.text === '合并分支')
-    assert(messageText !== undefined, '消息单元格应渲染')
-    assert.equal(messageText.props.truncate, true, '消息 Text 应带 truncate')
+    // Message cell is a pressable ghost Button since DP-07 REQ-005; its tooltip carries the full
+    // message (REQ-006) — the CSS truncate moved into the full-value tooltip
+    const messageButton = view.findAll({ type: 'Button' }).find((element) => element.text === '合并分支')
+    assert(messageButton !== undefined, '消息单元格应渲染为 Button')
+    assert.equal(messageButton.props.variant, 'ghost', '消息 Button 应为 ghost')
+    assert.equal(messageButton.props.tooltip, '合并分支', '消息 Button tooltip 应携带完整消息')
     await view.unmount()
     stop()
   } finally {
@@ -432,10 +445,10 @@ test('TC-004-1 集成：refs 列单主徽章（预截断 16 字符），无多�
     // No second Badge in the merge row's refs cell (the old two-badge render is gone)
     const mergeRowTexts = collectTexts(mergeRow)
     assert(!mergeRowTexts.includes('HEAD'), '不应再渲染第二个 HEAD Badge')
-    // Long branch name pre-ellipsized to 15 chars + …
+    // Long branch name pre-ellipsized to the width-driven budget (150px → 21 chars, DP-07 REQ-001)
     assert(
-      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-lo…'),
-      '超长分支名应预截断为 15 字符+…'
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      '超长分支名应按列宽预算截断为 20 字符+…'
     )
     await view.unmount()
     stop()
@@ -490,9 +503,9 @@ test('TC-005-1 集成：点击主徽章高亮该行且其余 lane 变灰，再�
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // Baseline: no neutral (dimmed) node glyphs of any class (● plain / ◎ merge-fork) and no warning row
+    // Baseline: no dimmed node dot/ring (8×8 radius-full Boxes) and no warning row
     assert(
-      view.findAll({ type: 'Text' }).every((element) => !['●', '◎'].includes(element.text) || element.props.tone !== 'neutral'),
+      !allBoxes(view.drawnTree()).some(isDimmedNodeBox),
       '初始状态不应有变灰节点'
     )
     // Press the 'main' primary badge (merge row) → highlight + lane emphasis
@@ -505,14 +518,16 @@ test('TC-005-1 集成：点击主徽章高亮该行且其余 lane 变灰，再�
     const tree = view.drawnTree()
     assert(boxWithBackgroundContains(tree, 'warning', '合并分支'), '点击徽章后该行应高亮（warning 背景）')
     // Lane emphasis: some non-target node dimmed to neutral
-    const neutralNodes = view.findAll({ type: 'Text' }).filter((element) => ['●', '◎'].includes(element.text) && element.props.tone === 'neutral')
-    assert(neutralNodes.length > 0, '非目标 lane 节点应变灰（neutral）')
+    assert(
+      allBoxes(view.drawnTree()).some(isDimmedNodeBox),
+      '非目标 lane 节点应变灰（neutral）'
+    )
     // Press the same badge again → cancel
     await view.press(mainBadge)
     await view.settled()
     assert(!boxWithBackgroundContains(view.drawnTree(), 'warning', '合并分支'), '再点同目标应取消高亮')
     assert(
-      view.findAll({ type: 'Text' }).every((element) => !['●', '◎'].includes(element.text) || element.props.tone !== 'neutral'),
+      !allBoxes(view.drawnTree()).some(isDimmedNodeBox),
       '取消后不应再有变灰节点'
     )
     await view.unmount()
@@ -818,7 +833,7 @@ test('TC-004 正常+边界+异常：refs 单元格子序 主徽章→+N→工作
     const featRow = rowOf(tree, '分支提交')
     assert(featRow !== null, '分支提交行应存在')
     const featKids = childFaces(boxChildrenOf(leftGroupOf(featRow))[0])
-    assert(featKids.some((k) => k.type === 'Button' && k.text === 'feature/very-lo…'), '超长分支名主徽章应存在')
+    assert(featKids.some((k) => k.type === 'Button' && k.text === 'feature/very-long-bran…'), '超长分支名主徽章应存在')
     assert(!featKids.some((k) => k.type === 'Button' && /^\+\d+$/.test(k.text)), '无 +N 时不应渲染数字标')
     // TC-004-3: WIP row renders the Badge first and nothing out of order behind it
     const wipRow = rowOf(tree, 'Working changes')
@@ -866,7 +881,7 @@ test('TC-005 正常+边界+异常：行间分隔线删除，分页区完好', as
   }
 })
 
-test('TC-006 正常+边界+异常：2px 细线与节点分级（◎ merge/分叉、● 普通、○ WIP）', async () => {
+test('TC-006 正常+边界+异常：2px 细线与几何节点分级（◎ merge/分叉环、● 实心、○ WIP warning 环）', async () => {
   await ensureFixture()
   // Dirty file → WIP row (○ node class present)
   await appendFile(join(root, 'a.txt'), 'dirty\n')
@@ -878,37 +893,346 @@ test('TC-006 正常+边界+异常：2px 细线与节点分级（◎ merge/分叉
     // TC-006-1: lane verticals render as 2px solid Box segments (3px is gone)
     assert(boxes.some((box) => box.props?.width === 2 && box.props?.height === 24), 'lane 竖线应渲染为 2×24 实线 Box')
     assert(!boxes.some((box) => box.props?.width === 3 && box.props?.height === 24), '不应再有 3px 竖线')
-    // TC-006-2: node classes — merge (≥2 parents) and fork (≥2 children) '◎', plain '●', WIP '○'.
-    // Fixture topology (git log order): the second mainline commit is the fork base (the branch
-    // and the merge both descend from it), the root commit is the plain dot, and the dirty
-    // worktree's WIP row heads the page
-    const texts = view.findAll({ type: 'Text' })
-    assert(texts.some((element) => element.text === '◎'), 'merge/分叉节点应渲染 ◎')
-    assert(texts.some((element) => element.text === '●'), '普通节点应渲染 ●')
-    assert(texts.some((element) => element.text === '○'), 'WIP 节点应渲染 ○')
+    // TC-006-2: node classes are geometric since DP-07 REQ-003 — plain commits render a solid
+    // 8×8 dot (radius full + background tone), merge (≥2 parents) and fork (≥2 children) rows a
+    // ring (radius full + border tone), the WIP row a warning ring. Fixture topology: the second
+    // mainline commit is the fork base, the root commit is the plain dot, the dirty worktree's
+    // WIP row heads the page
+    assert(
+      !view.findAll({ type: 'Text' }).some((element) => ['●', '◎', '○'].includes(element.text)),
+      '不应再有节点字形 Text（几何路径取代）'
+    )
+    assert(
+      boxes.some((box) => isSolidNodeBox(box) && box.props?.background === 'accent'),
+      '普通节点应渲染实心 8×8 圆点（lane0 accent）'
+    )
     const mergeRow = rowOf(view.drawnTree(), '合并分支')
-    assert(mergeRow !== null && collectTexts(mergeRow).includes('◎'), 'merge 行（≥2 父）节点应为 ◎')
+    assert(mergeRow !== null && allBoxes(mergeRow).some((box) => isRingNodeBox(box) && box.props?.border === 'accent'), 'merge 行（≥2 父）节点应为 accent 环形')
     const forkRow = rowOf(view.drawnTree(), '主线提交二')
-    assert(forkRow !== null && collectTexts(forkRow).includes('◎'), '分叉点（children≥2）节点应为 ◎')
+    assert(forkRow !== null && allBoxes(forkRow).some((box) => isRingNodeBox(box) && box.props?.border === 'accent'), '分叉点（children≥2）节点应为 accent 环形')
     const plainRow = rowOf(view.drawnTree(), '初始提交')
     assert(
-      plainRow !== null && collectTexts(plainRow).includes('●') && !collectTexts(plainRow).includes('◎'),
-      '根提交行（普通）节点应为 ●'
+      plainRow !== null && allBoxes(plainRow).some(isSolidNodeBox) && !allBoxes(plainRow).some(isRingNodeBox),
+      '根提交行（普通）节点应为实心圆点'
     )
-    // TC-006-3: dimExceptLane keeps non-target lanes neutral without errors (◎ included)
-    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-lo…')[0]
+    const wipRow = rowOf(view.drawnTree(), 'Working changes')
+    assert(
+      wipRow !== null && allBoxes(wipRow).some((box) => isRingNodeBox(box) && box.props?.border === 'warning'),
+      'WIP 节点应为 warning 空心环'
+    )
+    // TC-006-3: dimExceptLane keeps non-target lanes neutral without errors (ring included)
+    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
     assert(featBadge !== undefined, 'feature 主徽章应存在')
     await view.press(featBadge)
     await view.settled()
     assert.deepEqual(view.errors, [], 'lane 强调下树校验零错误')
     assert(
-      view.findAll({ type: 'Text' }).some((element) => element.text === '◎' && element.props.tone === 'neutral'),
-      '非目标 lane 的 ◎ 节点应变灰（neutral）'
+      allBoxes(view.drawnTree()).some((box) => isRingNodeBox(box) && box.props?.border === 'neutral'),
+      '非目标 lane 的环形节点应变灰（neutral）'
     )
     await view.unmount()
     stop()
   } finally {
     await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+/** Whether a Box is a solid geometric node dot (8×8 radius full with a tone background). */
+function isSolidNodeBox(box: TreeNode): boolean {
+  return (
+    box.type === 'Box' &&
+    box.props?.width === 8 &&
+    box.props?.height === 8 &&
+    box.props?.radius === 'full' &&
+    typeof box.props?.background === 'string' &&
+    box.props.background !== 'none'
+  )
+}
+
+/** Whether a Box is a ring geometric node (8×8 radius full with a tone border, transparent fill). */
+function isRingNodeBox(box: TreeNode): boolean {
+  return (
+    box.type === 'Box' &&
+    box.props?.width === 8 &&
+    box.props?.height === 8 &&
+    box.props?.radius === 'full' &&
+    typeof box.props?.border === 'string'
+  )
+}
+
+// ---- Acceptance fixes (DP-20261129-07): badge char budget (REQ-001), vertical extra-refs list
+// (REQ-002), geometric node rows (REQ-003), lane tone order (REQ-004), message row-select
+// (REQ-005) and full-value tooltips (REQ-006) ----
+
+test('TC-001 正常+边界：徽章截断随 refs 列宽动态换算（150px 预算 21；autofit 加宽后完整）', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // Preset 150px → budget floor(150/7)=21 → 20 glyphs + '…' (replaces the fixed 16-char clip)
+    assert(
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      '预设 150px 下应按列宽预算截断为 20 字符+…'
+    )
+    // Double-press the refs column name → autofit override (29-char content → ~219px) → full name
+    const refsName = view.findAll({ type: 'Button', text: 'Refs' })[0]
+    await view.press(refsName)
+    await view.settled()
+    await view.press(refsName)
+    await view.settled()
+    assert(
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-branch-name'),
+      'autofit 加宽后完整分支名应显示（无省略号）'
+    )
+    assert(
+      !view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      '加宽后不应再渲染截断形'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-002 正常+边界+异常：+N 展开列表垂直每行一个、仅额外 ref、条数===N', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const moreButtons = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
+    assert(moreButtons.length > 0, '+N 数字徽章应存在')
+    await view.press(moreButtons[0])
+    await view.settled()
+    assert.deepEqual(view.errors, [], '展开行树校验零错误')
+    // Vertical container: direction column + align start (the old horizontal wrap band is gone)
+    const expanded = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.direction === 'column' && n.props?.background === 'muted' && subtreeText(n).includes('tag: v1')
+    )
+    assert(expanded !== null, '展开容器应为垂直 column 布局')
+    assert.equal(expanded?.props?.align, 'start', '展开容器应 align start')
+    // Item count === extraRefCount (merge row: HEAD->main primary excluded, only 'tag: v1' left)
+    const itemRows = (expanded?.children ?? []).filter((child): child is TreeNode => typeof child !== 'string' && child.type === 'Box')
+    assert.equal(itemRows.length, 1, '展开条数应与 +N 一致（仅额外 ref）')
+    assert.deepEqual(collectTexts(expanded), ['●', 'tag: v1'], '展开项应为 色点+全名（不含主徽章）')
+    assert(!collectTexts(expanded).includes('HEAD -> main'), '不应含主徽章箭头形')
+    // Collapse again (existing single-open behavior unchanged)
+    await view.press(moreButtons[0])
+    await view.settled()
+    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'tag: v1'), '再点应收起展开行')
+    // Rows without extras render no +N (feature row)
+    const featRow = rowOf(view.drawnTree(), '分支提交')
+    assert(featRow !== null, '分支提交行应存在')
+    assert(!collectTexts(featRow).some((value) => /^\+\d+$/.test(value)), '零额外 ref 行不应渲染 +N')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-003 正常+边界+异常：节点三段 Box 几何（上臂 2×8 + 圆点 8×8 + 下臂 2×8 = 24 零间隙）', async () => {
+  await ensureFixture()
+  // Dirty file → WIP row heads the page (hollow ring with a missing up arm)
+  await appendFile(join(root, 'a.txt'), 'dirty\n')
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const boxes = allBoxes(view.drawnTree())
+    // Three-segment node columns: [2×8 arm][8×8 radius-full dot][2×8 arm] stacked in a column,
+    // heights summing to the 24px row with zero gap
+    const nodeColumns = boxes.filter(
+      (box) =>
+        box.props?.direction === 'column' &&
+        boxChildrenOf(box).length === 3 &&
+        boxChildrenOf(box).every((child) => child.type === 'Box')
+    )
+    const isArm = (box: TreeNode, background: unknown): boolean =>
+      box.props?.width === 2 && box.props?.height === 8 && (background === undefined || box.props?.background === background)
+    assert(
+      nodeColumns.some((column) => {
+        const [upper, dot, lower] = boxChildrenOf(column)
+        return (
+          isArm(upper) &&
+          (isSolidNodeBox(dot) || isRingNodeBox(dot)) &&
+          isArm(lower) &&
+          (upper.props?.height as number) + (dot.props?.height as number) + (lower.props?.height as number) === 24
+        )
+      }),
+      '节点槽应渲染 上臂2×8+圆点8×8+下臂2×8 三段（合计 24）'
+    )
+    // Transparent placeholder keeps the geometry when an arm is missing (WIP top row: no up arm)
+    assert(
+      boxes.some((box) => box.props?.width === 2 && box.props?.height === 8 && box.props?.background === 'none'),
+      '缺臂段应以透明占位保持几何'
+    )
+    // No node glyph Text path remains
+    assert(
+      !view.findAll({ type: 'Text' }).some((element) => ['●', '◎', '○'].includes(element.text)),
+      '不应再有节点字形 Text'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+test('TC-004 正常+边界+异常：色板顺序 accent→warning→…，同 lane 点线同色，灰化不回归', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const boxes = allBoxes(view.drawnTree())
+    // lane0 (main): node dot/ring renders accent
+    assert(
+      boxes.some((box) => (isSolidNodeBox(box) || isRingNodeBox(box)) && (box.props?.background === 'accent' || box.props?.border === 'accent')),
+      'lane0 节点应为 accent'
+    )
+    // lane1 (feat branch): warning under the new palette order (was success)
+    assert(
+      boxes.some(
+        (box) =>
+          (box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'warning') ||
+          (isSolidNodeBox(box) && box.props?.background === 'warning')
+      ),
+      'lane1 应为 warning（新色板第二位）'
+    )
+    assert(
+      !boxes.some((box) => box.props?.background === 'success' || box.props?.border === 'success'),
+      '两泳道内不应出现 success（旧色板第二位）'
+    )
+    // Same-lane dot/line tone equality: the lane0 vertical below the merge row is accent like the
+    // lane0 node dot above it
+    assert(
+      boxes.some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'accent'),
+      'lane0 竖线应与节点同为 accent'
+    )
+    // Dim: press the feature badge → lane emphasis dims lane0 elements to neutral
+    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
+    await view.press(featBadge)
+    await view.settled()
+    assert.deepEqual(view.errors, [], 'lane 灰化下树校验零错误')
+    assert(
+      allBoxes(view.drawnTree()).some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'neutral'),
+      '非目标 lane 竖线应变灰（neutral）'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-005 正常+边界+异常：message 列按压选行并切换下区变更', async () => {
+  await ensureFixture()
+  // Dirty file brings the WIP row (message press must select it too)
+  await appendFile(join(root, 'a.txt'), 'dirty\n')
+  try {
+    const { view, stop, router } = await mountPanel()
+    await view.settled()
+    // TC-005-1: press the message Button → row selected + lower region fetches that commit's files
+    const filesCallsBefore = router.calls.filter((call) => call.name === 'commit.files').length
+    const msgButton = view.findAll({ type: 'Button' }).find((b) => b.text === '初始提交')
+    assert(msgButton !== undefined, 'message 应为可按压 Button 载体')
+    assert.equal(msgButton.props.variant, 'ghost', 'message Button 应为 ghost')
+    await view.press(msgButton)
+    await view.settled()
+    assert(boxWithBackgroundContains(view.drawnTree(), 'accent', '初始提交'), '点 message 后该行应选中（accent 背景）')
+    const filesCalls = router.calls.filter((call) => call.name === 'commit.files')
+    assert.equal(filesCalls.length, filesCallsBefore + 1, '下区应发起该提交的 files 请求')
+    const input = filesCalls[filesCalls.length - 1].input as { sha?: string }
+    assert.equal(typeof input?.sha === 'string' && (input.sha as string).length >= 7, true, 'files 请求应携带该提交 sha')
+    // The lower region lists the initial commit's file (a.txt) as a pressable row
+    assert(view.findAll({ type: 'Button', text: 'a.txt' }).length > 0, '下区应列出该提交的文件 a.txt')
+    // Switch to another row → the lower region follows
+    const otherMsg = view.findAll({ type: 'Button' }).find((b) => b.text === '主线提交二')
+    await view.press(otherMsg!)
+    await view.settled()
+    assert(boxWithBackgroundContains(view.drawnTree(), 'accent', '主线提交二'), '再点他行应切换选中')
+    // TC-005-3: pressing the same row again does not re-trigger the lower-region fetch
+    const countAfterSwitch = router.calls.filter((call) => call.name === 'commit.files').length
+    await view.press(otherMsg!)
+    await view.settled()
+    assert.equal(
+      router.calls.filter((call) => call.name === 'commit.files').length,
+      countAfterSwitch,
+      '重复点同一行不应重复触发下区刷新'
+    )
+    // TC-005-2: WIP row message press selects it (no commit.files call — wip.status is reused)
+    const wipMsg = view.findAll({ type: 'Button' }).find((b) => String(b.text).includes('Working changes'))
+    assert(wipMsg !== undefined, 'WIP 行 message 应为 Button')
+    await view.press(wipMsg)
+    await view.settled()
+    assert(boxWithBackgroundContains(view.drawnTree(), 'accent', 'Working changes'), 'WIP 行 message 按压应选中')
+    assert.equal(
+      router.calls.filter((call) => call.name === 'commit.files').length,
+      countAfterSwitch,
+      'WIP 选行不应发起 commit.files'
+    )
+    // SHA column behavior unchanged: press a short SHA → selection + full SHA revealed in a Callout
+    const shaButton = view.findAll({ type: 'Button' }).filter((b) => /^[0-9a-f]{7}$/.test(String(b.text)))[0]
+    assert(shaButton !== undefined, 'SHA 短码按钮应存在')
+    await view.press(shaButton)
+    await view.settled()
+    assert(
+      view.findAll({ type: 'Callout' }).some((element) => String(element.text).includes(String(shaButton.text))),
+      'SHA 按压应显示完整 SHA'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'checkout', '--', 'a.txt').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+test('TC-006 正常+边界+异常：徽章/message tooltip 携带完整值（超长按 1024 预省略）', async () => {
+  await ensureFixture()
+  // Long-message commit (1030 chars) created before mounting so the page renders it
+  await git(root, 'commit', '--allow-empty', '-m', '长'.repeat(1030))
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // Truncated badge tooltip = the full ref name
+    const badge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
+    assert(badge !== undefined, '截断徽章应存在')
+    assert.equal(badge.props.tooltip, 'feature/very-long-branch-name', '被截断徽章 tooltip 应为完整 ref 名')
+    // Untruncated badge tooltip equals its label (no anomaly)
+    const mainBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'main')[0]
+    assert(mainBadge !== undefined, '未截断主徽章应存在')
+    assert.equal(mainBadge.props.tooltip, 'main', '未截断徽章 tooltip 应同值')
+    // Message tooltip = the full message
+    const msgButton = view.findAll({ type: 'Button' }).find((b) => b.text === '合并分支')
+    assert(msgButton !== undefined, '消息 Button 应存在')
+    assert.equal(msgButton.props.tooltip, '合并分支', '消息 tooltip 应为完整 message')
+    // Over-cap message: tooltip pre-ellipsized to the host 1024-char label limit
+    const longMsg = '长'.repeat(1030)
+    const longButton = view.findAll({ type: 'Button' }).find((b) => b.text === longMsg)
+    assert(longButton !== undefined, '超长消息行应渲染')
+    const tooltip = String(longButton.props.tooltip)
+    assert.equal(Array.from(tooltip).length, 1024, '超长 tooltip 应按 1024 预省略')
+    assert.ok(tooltip.endsWith('…'), '超长 tooltip 应以省略号结尾')
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'reset', '--hard', 'HEAD~1').catch(() => undefined)
     await cleanup()
     ready = false
   }

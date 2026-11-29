@@ -75,11 +75,19 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     const { view, stop } = await mountPanel()
     await view.settled()
     assert.deepEqual(view.errors, [], '树校验零错误')
-    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    // Commit messages render as pressable Buttons since DP-07 REQ-005 — collect both carriers
+    const texts = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
     assert(texts.some((value) => value.includes('合并分支')), '合并提交信息应渲染')
     assert(texts.some((value) => value.includes('分支提交')), '分支提交信息应渲染')
     assert(texts.some((value) => value.includes('初始提交')), '初始提交信息应渲染')
-    assert(texts.some((value) => value === '●'), '节点圆点应渲染')
+    // Node dots are geometric since DP-07 REQ-003: solid 8×8 radius-full Box with a tone background
+    assert(
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 8 && element.props.height === 8 && element.props.radius === 'full'),
+      '节点圆点应渲染为 8×8 几何圆点'
+    )
     // REQ-008 (table redesign D-002): lane lines render as 2px solid Box segments (verticals 2×24
     // through rows, elbow 2×10/2×12 bands + 6×2 half-slot horizontal stubs), no box-drawing Text glyphs
     assert(
@@ -104,14 +112,21 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     )
     // -- WIP virtual row --
     assert(texts.some((value) => value.includes('Working changes')), 'WIP virtual row should render on top')
-    assert(texts.some((value) => value === '○'), 'WIP 虚线节点应渲染')
+    // WIP hollow node: geometric warning ring since DP-07 REQ-003
+    assert(
+      view.findAll({ type: 'Box' }).some((element) => element.props.width === 8 && element.props.height === 8 && element.props.radius === 'full' && element.props.border === 'warning'),
+      'WIP 虚线节点应渲染为 warning 空心环'
+    )
     // -- branch switch locate-and-highlight --
     const selects = view.findAll({ type: 'Select' })
     assert.equal(selects.length, 3, '工具栏应有仓库/分支/列宽三个下拉')
     await view.select(selects[1], 'feat')
     await view.settled()
     assert.deepEqual(view.errors, [])
-    const textsAfterSwitch = view.findAll({ type: 'Text' }).map((element) => element.text)
+    const textsAfterSwitch = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
     assert(textsAfterSwitch.some((value) => value.includes('分支提交')), '分支 tip 提交应在锚定页首行')
     // Locate highlight: some Box subtree with background=warning contains the branch tip short SHA
     // (findAll returns only innermost elements; row containers carry Box children, so walk the tree)
@@ -143,7 +158,10 @@ test('TC-009-1 上区主路径：载图/字形/WIP/切分支高亮/行选中/推
     await view.post('graph.changed', { repoKey: root, revision: 'r2' })
     await view.settled()
     assert.deepEqual(view.errors, [])
-    const textsAfterPush = view.findAll({ type: 'Text' }).map((element) => element.text)
+    const textsAfterPush = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
     assert(textsAfterPush.some((value) => value.includes('分支提交')), '推送后提交图仍在渲染')
     await view.unmount()
     stop()
@@ -240,8 +258,11 @@ test('TC-009-3 异常：worker 报错错误态与重试', async () => {
     await view.press(retryButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
-    const texts = view.findAll({ type: 'Text' }).map((element) => element.text)
-    assert(texts.some((value) => value.includes('合并分支')), '重试后提交图应渲染')
+    const retryTexts = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
+    assert(retryTexts.some((value) => value.includes('合并分支')), '重试后提交图应渲染')
     await view.unmount()
     stop()
   } finally {
@@ -273,7 +294,11 @@ test('TC-102 locale: zh-CN pack / en default / fr fallback, no mixing, error tex
     )
     assert(!zhTexts.includes('Message'), 'zh mount must not mix the English column header in')
     assert(zhTexts.some((value) => value.includes('个文件变更')), 'zh mount shows the Chinese stat line')
-    assert(zhTexts.some((value) => value.includes('合并分支')), 'fixture commit messages still render')
+    // Fixture commit messages ride on message Buttons since DP-07 REQ-005
+    assert(
+      zh.view.findAll({ type: 'Button' }).some((element) => String(element.text).includes('合并分支')),
+      'zh mount shows the fixture commit messages'
+    )
     await zh.view.unmount()
     zh.stop()
 
@@ -463,7 +488,7 @@ test('TC-001-3 异常：空仓进入 EmptyState 不渲染表头', async () => {
   }
 })
 
-test('TC-003-1 正常：消息列 Box grow 弹性占满；TC-003-2 长消息保留 truncate', async () => {
+test('TC-003-1 正常：消息列 Box grow 弹性占满；TC-003-2 message 为按压载体携带完整值 tooltip', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
@@ -473,10 +498,11 @@ test('TC-003-1 正常：消息列 Box grow 弹性占满；TC-003-2 长消息保�
       (n) => n.type === 'Box' && n.props?.grow === true && n.props?.minWidth === 72 && subtreeText(n).includes('合并分支')
     )
     assert(growBox !== null, '消息列应 grow 弹性占满剩余宽（minWidth 72 收缩地板）')
-    // Truncate stays on the message Text nodes (narrow-panel degradation, REQ-003)
-    const messageText = view.findAll({ type: 'Text' }).find((element) => element.text === '合并分支')
-    assert(messageText !== undefined, '合并提交消息应渲染')
-    assert.equal(messageText.props.truncate, true, '消息 Text 应带 truncate')
+    // The message cell is a pressable ghost Button since DP-07 REQ-005; its tooltip carries the
+    // full message (REQ-006), replacing the CSS truncate
+    const messageButton = view.findAll({ type: 'Button' }).find((element) => element.text === '合并分支')
+    assert(messageButton !== undefined, '合并提交消息应渲染为 Button')
+    assert.equal(messageButton.props.tooltip, '合并分支', '消息 Button tooltip 应携带完整消息')
     await view.unmount()
     stop()
   } finally {
@@ -533,14 +559,20 @@ test('TC-006-1 正常：标题行「提交历史 · 仓库名」渲染且点击�
     await view.press(collapseButton)
     await view.settled()
     assert.deepEqual(view.errors, [])
-    const collapsedTexts = view.findAll({ type: 'Text' }).map((element) => element.text)
+    const collapsedTexts = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
     assert(!collapsedTexts.includes('Message'), '折叠后表格（表头）应隐藏')
     assert(!collapsedTexts.some((value) => value.includes('合并分支')), '折叠后提交行应隐藏')
     assert.equal(view.persisted.storage['layout.upperCollapsed'], true, '折叠应写入 storage')
     const expandButton = view.findAll({ type: 'IconButton', label: 'Expand commit history' })[0]
     await view.press(expandButton)
     await view.settled()
-    const reopened = view.findAll({ type: 'Text' }).map((element) => element.text)
+    const reopened = [
+      ...view.findAll({ type: 'Text' }).map((element) => element.text),
+      ...view.findAll({ type: 'Button' }).map((element) => String(element.text))
+    ]
     assert(reopened.some((value) => value.includes('合并分支')), '展开后提交行应恢复')
     await view.unmount()
     stop()
