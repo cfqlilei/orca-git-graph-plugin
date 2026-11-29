@@ -14,7 +14,7 @@ import { join } from 'node:path'
 let root = ''
 let ready = false
 
-/** Idempotent fixture: two commits on main + one feat commit + no-ff merge. */
+/** Idempotent fixture: two commits on main + one long-named feat commit + no-ff merge + a tag. */
 async function ensureFixture(): Promise<void> {
   if (ready) {
     return
@@ -24,8 +24,10 @@ async function ensureFixture(): Promise<void> {
   await git(root, 'commit', '--allow-empty', '-m', '主线提交二')
   await git(root, 'checkout', '-b', 'feat')
   await git(root, 'commit', '--allow-empty', '-m', '分支提交')
+  await git(root, 'branch', '-m', 'feature/very-long-branch-name')
   await git(root, 'checkout', 'main')
-  await git(root, 'merge', '--no-ff', 'feat', '-m', '合并分支')
+  await git(root, 'merge', '--no-ff', 'feature/very-long-branch-name', '-m', '合并分支')
+  await git(root, 'tag', 'v1')
   ready = true
 }
 
@@ -389,4 +391,155 @@ function collectTextNodes(node: TreeNode | null | undefined): Array<{ text: stri
     }
   }
   return out
+}
+
+// ---- UI layout revamp 2 — P3: refs single badge, +N expansion, highlight and lane emphasis ----
+
+test('TC-004-1 集成：refs 列单主徽章（预截断 16 字符），无多余 Badge', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    // Merge row: refs = HEAD -> main + main + tag: v1 → single pressable 'main' + '+2'
+    const mergeRow = findNode(
+      view.drawnTree(),
+      (n) => n.type === 'Box' && n.props?.height === 24 && subtreeText(n).includes('合并分支')
+    )
+    assert(mergeRow !== null, '合并提交行应存在')
+    const mergeButtons = view.findAll({ type: 'Button' }).filter((b) => b.text === 'main')
+    assert(mergeButtons.length > 0, '主徽章 main 应为可按压载体')
+    assert.equal(mergeButtons[0].props.variant, 'ghost', '主徽章应为 ghost Button')
+    // No second Badge in the merge row's refs cell (the old two-badge render is gone)
+    const mergeRowTexts = collectTexts(mergeRow)
+    assert(!mergeRowTexts.includes('HEAD'), '不应再渲染第二个 HEAD Badge')
+    // Long branch name pre-ellipsized to 15 chars + …
+    assert(
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-lo…'),
+      '超长分支名应预截断为 15 字符+…'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-004-3 集成：点 +N 展开行内全名列表，再点收起，点新行自动收旧行', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // Merge row carries HEAD->main + tag v1 beyond the primary → '+2'
+    const moreButtons = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
+    assert(moreButtons.length > 0, '+N 数字徽章应存在')
+    await view.press(moreButtons[0])
+    await view.settled()
+    assert.deepEqual(view.errors, [], '展开行树校验零错误')
+    // Expanded row lists full ref names as ghost buttons ('HEAD -> main', 'tag: v1'; bare 'main' deduped)
+    assert(view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '展开行应列全名 HEAD -> main')
+    assert(view.findAll({ type: 'Button' }).some((b) => b.text === 'tag: v1'), '展开行应列全名 tag: v1')
+    // Press again → collapsed
+    await view.press(moreButtons[0])
+    await view.settled()
+    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '再点应收起展开行')
+    // Reopen, then open another row's list → the old one collapses (single open)
+    await view.press(moreButtons[0])
+    await view.settled()
+    const otherMore = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
+    const other = otherMore.find((b) => b !== moreButtons[0])
+    if (other !== undefined) {
+      await view.press(other)
+      await view.settled()
+      assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '点新行应自动收旧行')
+    }
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-005-1 集成：点击主徽章高亮该行且其余 lane 变灰，再点取消', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    // Baseline: no neutral (dimmed) node glyphs and no warning row
+    assert(
+      view.findAll({ type: 'Text' }).every((element) => element.text !== '●' || element.props.tone !== 'neutral'),
+      '初始状态不应有变灰节点'
+    )
+    // Press the 'main' primary badge (merge row) → highlight + lane emphasis
+    const mainBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'main')[0]
+    assert(mainBadge !== undefined, '主徽章应存在')
+    await view.press(mainBadge)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '高亮后树校验零错误')
+    // Highlighted row: warning background containing the merge message
+    const tree = view.drawnTree()
+    assert(boxWithBackgroundContains(tree, 'warning', '合并分支'), '点击徽章后该行应高亮（warning 背景）')
+    // Lane emphasis: some non-target node dimmed to neutral
+    const neutralNodes = view.findAll({ type: 'Text' }).filter((element) => element.text === '●' && element.props.tone === 'neutral')
+    assert(neutralNodes.length > 0, '非目标 lane 节点应变灰（neutral）')
+    // Press the same badge again → cancel
+    await view.press(mainBadge)
+    await view.settled()
+    assert(!boxWithBackgroundContains(view.drawnTree(), 'warning', '合并分支'), '再点同目标应取消高亮')
+    assert(
+      view.findAll({ type: 'Text' }).every((element) => element.text !== '●' || element.props.tone !== 'neutral'),
+      '取消后不应再有变灰节点'
+    )
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+test('TC-005-3 集成：点列表项高亮并收起展开行', async () => {
+  await ensureFixture()
+  try {
+    const { view, stop } = await mountPanel()
+    await view.settled()
+    const moreButtons = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
+    await view.press(moreButtons[0])
+    await view.settled()
+    const listItem = view.findAll({ type: 'Button' }).find((b) => b.text === 'tag: v1')
+    assert(listItem !== undefined, '展开行列表项应存在')
+    await view.press(listItem)
+    await view.settled()
+    assert.deepEqual(view.errors, [], '点击列表项后树校验零错误')
+    assert(boxWithBackgroundContains(view.drawnTree(), 'warning', '合并分支'), '点列表项应高亮所在行')
+    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '点列表项应收起展开行')
+    await view.unmount()
+    stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
+  }
+})
+
+/** Whether a Box with the given background exists whose subtree text contains needle. */
+function boxWithBackgroundContains(root: TreeNode | null, background: string, needle: string): boolean {
+  if (!root || typeof root === 'string') {
+    return false
+  }
+  if (root.type === 'Box' && root.props?.background === background && subtreeText(root).includes(needle)) {
+    return true
+  }
+  return (root.children ?? []).some(
+    (child) => typeof child !== 'string' && boxWithBackgroundContains(child, background, needle)
+  )
 }
