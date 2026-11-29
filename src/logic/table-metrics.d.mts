@@ -15,8 +15,12 @@ export declare const WIDTH_PRESETS: Record<WidthPreset, number>
 export declare const HANDLE_SLOT_PX: number
 /** Approximate per-character width (px) of the refs badge text (acceptance fixes REQ-001). */
 export declare const CHAR_PX: number
-/** Character budget for the refs badge at a given effective column width (REQ-001, DP-07). */
+/** Badge budget in width units at a given effective column width (REQ-001, DP-07). */
 export declare function badgeCharBudget(widthPx: number): number
+/** Width reserved by the refs cell auxiliary elements (px, DP-20261129-09 REQ-004). */
+export declare const REFS_AUX_PX: { more: number; worktree: number; aheadBehind: number; gap: number }
+/** Badge budget after the auxiliary reservation, clamped at zero (DP-20261129-09 REQ-004). */
+export declare function refsBadgeBudget(widthPx: number, auxPx: number): number
 /** Conservative message button text cap while the message column grows (R-104 fix, DP-07). */
 export declare const MESSAGE_CHAR_MAX: number
 export declare function scalePx(base: number, scale: number, min?: number): number

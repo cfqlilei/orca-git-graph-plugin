@@ -43,13 +43,32 @@ export const HANDLE_SLOT_PX = 20
 export const CHAR_PX = 8
 
 /**
- * Character budget for the refs badge at a given effective column width (REQ-001, DP-07): the
- * caller passes the current colW('refs') so preset scaling and autofit overrides both re-derive
- * the truncation limit.
+ * Badge budget at a given effective column width, in width units (REQ-001, DP-07; DP-20261129-09
+ * aligns the scale with autofit unitsOf: one unit is CHAR_PX px and CJK counts two units, so the
+ * caller passes the current colW('refs') and the truncation limit matches the fitted width).
  * @param {number} widthPx effective refs column width (px)
  */
 export function badgeCharBudget(widthPx) {
   return Math.floor(widthPx / CHAR_PX)
+}
+
+/**
+ * Width reserved by the refs cell's auxiliary elements (px), estimated from the xs control sizes:
+ * the '+N' ghost Button (px-2 + two digits), the worktree xs IconButton, the ahead/behind Text
+ * ('↑12 ↓12'), and one gap token (xs = 4px) per auxiliary element (the cell gap) — so badge +
+ * '+N' + icon + counts stay inside the refs column (DP-20261129-09 REQ-004).
+ */
+export const REFS_AUX_PX = { more: 28, worktree: 24, aheadBehind: 48, gap: 4 }
+
+/**
+ * Badge budget after subtracting the row's auxiliary element reservation (DP-20261129-09
+ * REQ-004): a negative remainder clamps to zero — no readable-unit floor, because a floor would
+ * spend width the auxiliary elements already own and break the zero-overflow guarantee.
+ * @param {number} widthPx effective refs column width (px)
+ * @param {number} auxPx reserved width of the row's auxiliary elements (px)
+ */
+export function refsBadgeBudget(widthPx, auxPx) {
+  return Math.max(0, badgeCharBudget(widthPx - auxPx))
 }
 
 /**

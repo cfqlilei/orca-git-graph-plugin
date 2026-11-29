@@ -38,11 +38,10 @@ async function ensureFixture(): Promise<void> {
 }
 
 /** Mount the panel against a fixture root (same routing shape as the panel suite). */
-async function mountPanelAt(
-  workspaceRoot: string,
-  options: { persisted?: { plugin?: Record<string, unknown> } } = {}
-) {
+async function mountPanelAt(workspaceRoot: string, options: { storage?: Record<string, unknown> } = {}) {
   const host = mockHost({
+    // Seed the plugin storage as an earlier run left it (persist: 'storage' atoms read it)
+    storage: options.storage,
     results: {
       'workspace.readContext': {
         workspaceId: 'ws-test',
@@ -58,12 +57,12 @@ async function mountPanelAt(
   }
   const router = createWorkerRouter(workspaceRoot)
   const stop = bridge.routeRequests(async (name, input) => router.handler(name, input))
-  const view = await mount(panel, { host, ...options })
+  const view = await mount(panel, { host })
   return { view, stop, router }
 }
 
 /** Mount the panel against the shared fixture (persisted layout values overridable). */
-async function mountPanel(options: { persisted?: { plugin?: Record<string, unknown> } } = {}) {
+async function mountPanel(options: { storage?: Record<string, unknown> } = {}) {
   return mountPanelAt(root, options)
 }
 
@@ -1551,5 +1550,83 @@ test('TEST-02 正常+边界+异常：泳道色板 success/warning/danger/accent�
     stop()
   } finally {
     await cleanup()
+  }
+})
+
+// ---- Budget scale unification (DP-20261129-09): fit-mode message truncation counts CJK as two
+// units (same scale as autofit unitsOf), ASCII keeps the legacy cut point (REQ-003 / REG-03) ----
+
+test('TEST-03 正常+边界+异常：fit 列宽下消息按单位口径截断，tooltip 保留全文', async () => {
+  await ensureFixture()
+  // 20 CJK chars = 40 units; 30 ASCII chars = 30 units
+  const zhMessage = '中文提交信息'.repeat(3) + '中文'
+  const asciiMessage = 'x'.repeat(30)
+  await git(root, 'commit', '--allow-empty', '-m', zhMessage)
+  await git(root, 'commit', '--allow-empty', '-m', asciiMessage)
+  try {
+    // Restore a pinned 200px message fit override (budget floor(200/8) = 25 units)
+    const { view, stop } = await mountPanel({ storage: { 'layout.colWidths': { message: 200 } } })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    const zhButton = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === zhMessage)
+    assert(zhButton !== undefined, '中文消息按钮应渲染')
+    // Content limit 24 units → 12 CJK chars + '…' (the old char budget showed all 20 and overflowed)
+    assert.equal(String(zhButton.text), '中文提交信息中文提交信息…', '中文消息应按单位口径截为 12 字+…')
+    const asciiButton = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === asciiMessage)
+    assert(asciiButton !== undefined, 'ASCII 消息按钮应渲染')
+    // ASCII: 24 chars + '…' — byte-identical to the legacy per-character cut (REG-03)
+    assert.equal(String(asciiButton.text), `${'x'.repeat(24)}…`, 'ASCII 截断点应与旧口径逐字节一致')
+    await view.unmount()
+    stop()
+  } finally {
+    await git(root, 'reset', '--hard', 'HEAD~2').catch(() => undefined)
+    await cleanup()
+    ready = false
+  }
+})
+
+// ---- Refs cell total-width budget (DP-20261129-09): the badge budget subtracts the auxiliary
+// element reservation, so badge + '+N' + worktree + ahead/behind stay inside the column ----
+
+test('TEST-04 正常+边界+异常：refs badge 预算扣除辅助元素预留宽', async () => {
+  await ensureFixture()
+  try {
+    // Narrow pinned refs width (80px) makes the aux deduction observable. The HEAD row carries
+    // three auxiliaries: the '+1' extra-ref Button (28), the worktree icon (24 — the main branch is
+    // checked out in the current worktree) and two cell gaps (8) = 60px of reservation
+    const { view, stop } = await mountPanel({ storage: { 'layout.colWidths': { refs: 80 } } })
+    await view.settled()
+    assert.deepEqual(view.errors, [], '树校验零错误')
+    assert(
+      view.findAll({ type: 'IconButton', label: 'Checked out in worktree' }).length > 0,
+      'HEAD 行应有工作树图标（辅助元素之一）'
+    )
+    // Merge row: budget floor((80-60)/8) = 2 units → 1 char + '…'
+    const mergeBadge = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'main')
+    assert(mergeBadge !== undefined, '合并行主徽章应渲染')
+    assert.equal(String(mergeBadge.text), 'm…', '有辅助元素时 badge 预算应扣预留（2 单位）')
+    // Feature row: no auxiliary elements → full budget floor(80/8) = 10 units → 9 chars + '…'
+    const featBadge = view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'feature/very-long-branch-name')
+    assert(featBadge !== undefined, '分支行主徽章应渲染')
+    assert.equal(String(featBadge.text), 'feature/v…', '无辅助元素时 badge 取全额预算（10 单位）')
+    // Tooltip keeps the full name (the truncated badge loses no information)
+    assert.equal(String(featBadge.props.tooltip), 'feature/very-long-branch-name', '截断徽章 tooltip 应为完整 ref 名')
+    await view.unmount()
+    stop()
+    // Zero clamp: at 48px the 60px reservation exceeds the column → budget 0 (no floor), the badge
+    // text is empty while the tooltip still carries the name
+    const narrow = await mountPanel({ storage: { 'layout.colWidths': { refs: 48 } } })
+    await narrow.view.settled()
+    assert.deepEqual(narrow.view.errors, [], '窄列树校验零错误')
+    const zeroBadge = narrow.view.findAll({ type: 'Button' }).find((b) => b.props.tooltip === 'main')
+    assert(zeroBadge !== undefined, '窄列主徽章仍应渲染（tooltip 可及）')
+    assert.equal(String(zeroBadge.text), '', '预留超出列宽时预算归零（无保底）')
+    await narrow.view.unmount()
+    narrow.stop()
+  } finally {
+    if (ready) {
+      await cleanup()
+      ready = false
+    }
   }
 })

@@ -20,6 +20,9 @@
 // the badge's (REQ-005/006). R-104 fix (verifier follow-up): the host Button never truncates its
 // text, so the message button text is budgeted — the pinned autofit width drives the cap, and the
 // grow mode falls back to a conservative constant — while the tooltip keeps the full value.
+// DP-20261129-09: the graph column name joins the double-press system as the lane-density tier
+// cycle (REQ-001/002); fit-mode message truncation shares the autofit unit scale (CJK = 2 units,
+// REQ-003) and the refs badge budget subtracts the row's auxiliary element reservation (REQ-004).
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
@@ -28,9 +31,9 @@ import type { GlyphLine } from '../logic/lane-layout.mjs'
 import { laneTierGeometry } from '../logic/lane-layout.mjs'
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
-import { aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
+import { clipTextByUnits, aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MESSAGE_CHAR_MAX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MESSAGE_CHAR_MAX, MIN_WIDTHS, REFS_AUX_PX, refsBadgeBudget, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LaneGlyph } from './LaneGlyph'
 
@@ -347,6 +350,15 @@ export function GraphTable(props: GraphTableProps) {
         const highlighted = props.highlightSha === row.sha
         const primary = row.kind === 'wip' ? null : primaryRefOf(row.refs)
         const extra = row.kind === 'wip' ? 0 : extraRefCount(row.refs)
+        // Auxiliary elements rendered after the primary badge (DP-20261129-09 REQ-004): the '+N'
+        // Button, the worktree icon and the ahead/behind text each reserve width, and every
+        // present one adds a cell gap — the badge budget is what remains of the refs column
+        const auxCount = (extra > 0 ? 1 : 0) + (row.worktree !== null ? 1 : 0) + (row.ahead !== null || row.behind !== null ? 1 : 0)
+        const auxPx =
+          (extra > 0 ? REFS_AUX_PX.more : 0) +
+          (row.worktree !== null ? REFS_AUX_PX.worktree : 0) +
+          (row.ahead !== null || row.behind !== null ? REFS_AUX_PX.aheadBehind : 0) +
+          auxCount * REFS_AUX_PX.gap
         const expanded = props.expandedRefsSha === row.sha
         return (
           <Box key={`row-${row.sha}`} direction="column" shrink={false}>
@@ -366,9 +378,10 @@ export function GraphTable(props: GraphTableProps) {
                   {row.kind === 'wip' ? <Badge tone="warning">{t.ui.wipBadge}</Badge> : null}
                   {/* Primary ref: one pressable badge (ghost Button — the host Badge takes no
                       onPress); press highlights the row and emphasizes its lane (REQ-003). The
-                      truncation budget derives from the effective column width so a wide enough
-                      column shows the full name (REQ-001, DP-07), and the tooltip carries the
-                      untruncated value (REQ-006) */}
+                      truncation budget derives from the effective column width minus the row's
+                      auxiliary element reservation (DP-20261129-09 REQ-004) so a wide enough column
+                      shows the full name (REQ-001, DP-07), and the tooltip carries the untruncated
+                      value (REQ-006) */}
                   {primary !== null ? (
                     <Button
                       variant="ghost"
@@ -378,7 +391,7 @@ export function GraphTable(props: GraphTableProps) {
                       tooltip={primary.label}
                       onPress={() => props.onRefHighlight(row.sha)}
                     >
-                      {ellipsizeRef(primary.label, badgeCharBudget(colW('refs')))}
+                      {ellipsizeRef(primary.label, refsBadgeBudget(colW('refs'), auxPx))}
                     </Button>
                   ) : null}
                   {/* '+N' counter beyond the primary: expands the row's full ref list (single open) */}
@@ -423,12 +436,9 @@ export function GraphTable(props: GraphTableProps) {
                     tooltip={ellipsizeLabel(row.message)}
                     onPress={() => props.onRowSelect(row.sha)}
                   >
-                    {ellipsizeLabel(
-                      row.message,
-                      props.colWidths.message !== undefined
-                        ? badgeCharBudget(props.colWidths.message)
-                        : MESSAGE_CHAR_MAX
-                    )}
+                    {props.colWidths.message !== undefined
+                      ? clipTextByUnits(row.message, badgeCharBudget(props.colWidths.message))
+                      : ellipsizeLabel(row.message, MESSAGE_CHAR_MAX)}
                   </Button>
                 )}
                 {slot()}

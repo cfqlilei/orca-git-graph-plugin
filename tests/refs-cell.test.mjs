@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   aheadBehindText,
+  clipTextByUnits,
   ellipsizeLabel,
   ellipsizeRef,
   extraRefCount,
@@ -97,4 +98,36 @@ test('TC-006-3 单元：超长 tooltip 文本按宿主 label 上限 1024 预省�
   // Exactly 1024 chars and short texts stay unclipped
   assert.equal(ellipsizeLabel('x'.repeat(1024)), 'x'.repeat(1024))
   assert.equal(ellipsizeLabel('short'), 'short')
+})
+
+// ---- DP-20261129-09 (REQ-003): unit-scale truncation — CJK counts 2 units, exactly the scale
+// autofit unitsOf uses, so the budget and the fitted width agree; ASCII is byte-identical to the
+// legacy per-character cut (REG-03) ----
+
+test('TC-003 正常：clipTextByUnits 中文按 2 单位截断（25 单位预算 → 12 字+…）', () => {
+  const text = '中文'.repeat(10) // 20 chars = 40 units
+  assert.equal(clipTextByUnits(text, 25), '中文'.repeat(6) + '…')
+  // 20 units → content limit 19 → 9 CJK chars (18 units) + '…'
+  assert.equal(clipTextByUnits(text, 20), '中文中文中文中文中…')
+})
+
+test('TC-003 边界：纯 ASCII 截断结果与旧字符口径逐字节一致', () => {
+  const filenameLike = '0123456789abcdefg' // 17 chars
+  assert.equal(clipTextByUnits(filenameLike, 8), '0123456…')
+  assert.equal(clipTextByUnits('0123456789abcdef', 16), '0123456789abcdef', '恰好放满不截')
+  assert.equal(clipTextByUnits('short', 16), 'short')
+  assert.equal(clipTextByUnits('', 5), '')
+})
+
+test('TC-003 边界：混合中英文按单位累计（ASCII 1 单位、中文 2 单位）', () => {
+  // 'ab中文cd' = 2 + 4 + 2 = 8 units
+  assert.equal(clipTextByUnits('ab中文cd', 8), 'ab中文cd')
+  // 7 units → content limit 6 → 'ab中文' (6 units) + '…'
+  assert.equal(clipTextByUnits('ab中文cd', 7), 'ab中文…')
+})
+
+test('TC-003 异常：预算 0/负数返回空串，预算 1 只留省略号', () => {
+  assert.equal(clipTextByUnits('中文', 0), '')
+  assert.equal(clipTextByUnits('中文', -3), '')
+  assert.equal(clipTextByUnits('中文', 1), '…')
 })
