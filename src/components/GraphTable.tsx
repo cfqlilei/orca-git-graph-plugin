@@ -14,6 +14,10 @@
 // the header slots (REQ-002, D-001), datetime/sha/changes and the graph column center their
 // content (REQ-003), the refs cell order is primary → +N → worktree icon → ahead/behind (REQ-004),
 // and the row separators are gone (ruling 1A / REQ-005).
+// Acceptance fixes (DP-20261129-07): the primary badge truncates against the effective refs
+// column width (REQ-001), the +N expansion is a vertical list of exactly the extra refs (REQ-002),
+// the message cell is a pressable row-select vehicle whose tooltip carries the full value, like
+// the badge's (REQ-005/006).
 import { Badge, Box, Button, EmptyState, IconButton, Row, Spinner, Text } from 'orca'
 import type { OrcaNode } from 'orca'
 import type { CommitRow } from '../protocol'
@@ -22,9 +26,9 @@ import type { GlyphLine } from '../logic/lane-layout.mjs'
 import { LANE_SLOT_PX } from '../logic/lane-layout.mjs'
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import type { LastPress } from '../logic/col-autofit.mjs'
-import { aheadBehindText, ellipsizeRef, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
+import { aheadBehindText, ellipsizeLabel, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
+import { badgeCharBudget, BASE_WIDTHS, formatDatetime, HANDLE_SLOT_PX, MIN_WIDTHS, scalePx } from '../logic/table-metrics.mjs'
 import type { MetricColId, WidthPreset } from '../logic/table-metrics.mjs'
 import { LaneGlyph } from './LaneGlyph'
 
@@ -115,15 +119,6 @@ export interface GraphTableProps {
  */
 function toneOfFullRef(ref: string): RefEntry['tone'] {
   return primaryRefOf([ref])?.tone ?? 'neutral'
-}
-
-/**
- * Raw refs of a row for the expanded list, arrow-duplicate skipped (the bare branch name the
- * worker lists beside 'HEAD -> x' is not shown twice).
- */
-function fullRefsOf(refs: string[]): string[] {
-  const arrowBranch = refs.find((ref) => ref.startsWith('HEAD -> '))?.slice(8)
-  return refs.filter((ref) => ref !== arrowBranch)
 }
 
 /** CommitRow → row view model (ahead/behind and worktree filled by the caller). */
@@ -342,16 +337,20 @@ export function GraphTable(props: GraphTableProps) {
                 <Box {...colProps('refs')} direction="row" align="center" gap="xs">
                   {row.kind === 'wip' ? <Badge tone="warning">{t.ui.wipBadge}</Badge> : null}
                   {/* Primary ref: one pressable badge (ghost Button — the host Badge takes no
-                      onPress); press highlights the row and emphasizes its lane (REQ-003) */}
+                      onPress); press highlights the row and emphasizes its lane (REQ-003). The
+                      truncation budget derives from the effective column width so a wide enough
+                      column shows the full name (REQ-001, DP-07), and the tooltip carries the
+                      untruncated value (REQ-006) */}
                   {primary !== null ? (
                     <Button
                       variant="ghost"
                       tone={primary.tone}
                       size="xs"
                       disabled={false}
+                      tooltip={primary.label}
                       onPress={() => props.onRefHighlight(row.sha)}
                     >
-                      {ellipsizeRef(primary.label)}
+                      {ellipsizeRef(primary.label, badgeCharBudget(colW('refs')))}
                     </Button>
                   ) : null}
                   {/* '+N' counter beyond the primary: expands the row's full ref list (single open) */}
@@ -388,7 +387,17 @@ export function GraphTable(props: GraphTableProps) {
                 <Box width={graphWidth} shrink={false} justify="center">
                   <LaneGlyph slots={line.slots} dimExceptLane={props.emphasizeLane ?? undefined} />
                 </Box>
-                {messageBox(<Text size="xs" weight={row.isHead ? 'semibold' : 'regular'} truncate>{row.message}</Text>)}
+                {messageBox(
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={false}
+                    tooltip={ellipsizeLabel(row.message)}
+                    onPress={() => props.onRowSelect(row.sha)}
+                  >
+                    {row.message}
+                  </Button>
+                )}
                 {slot()}
                 <Box {...colProps('author')}>
                   <Text size="xs" muted truncate>{row.author}</Text>
@@ -413,10 +422,11 @@ export function GraphTable(props: GraphTableProps) {
                 </Box>
               </Box>
             </Box>
-            {/* Refs expansion row (single open, session state): full ref names as ghost buttons
-                with a tone dot; a list-item press highlights the row and collapses the list */}
+            {/* Refs expansion row (single open, session state): full ref names beyond the primary
+                badge, one per line (vertical column, REQ-002 DP-07 — the item count equals '+N'
+                exactly); a list-item press highlights the row and collapses the list */}
             {expanded ? (
-              <Box direction="row" align="center" gap="sm" wrap background="muted" paddingX="sm" shrink={false}>
+              <Box direction="column" align="start" gap="xs" background="muted" paddingX="sm" shrink={false}>
                 {fullRefsOf(row.refs).map((full) => (
                   <Box key={`ref-${full}`} direction="row" align="center" gap="none" shrink={false}>
                     <Text size="xs" tone={toneOfFullRef(full)}>{'●'}</Text>
@@ -424,6 +434,7 @@ export function GraphTable(props: GraphTableProps) {
                       variant="ghost"
                       size="xs"
                       disabled={false}
+                      tooltip={full}
                       onPress={() => {
                         props.onRefHighlight(row.sha)
                         props.onToggleRefsExpand(row.sha)

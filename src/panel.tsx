@@ -705,7 +705,14 @@ export default function Panel() {
               laneCount={read(glyph).laneCount}
               selectedSha={read(selectedSha)}
               highlightSha={read(highlightSha)}
-              onRowSelect={(sha) => set(selectedSha, sha)}
+              // Message-cell row select (REQ-005, DP-07): selection supersedes nothing standing
+              // (refs/locate highlight stays), drives the linked lower-region load, and a repeat
+              // press on the already-selected row does not re-fetch (TC-005-3)
+              onRowSelect={(sha) => {
+                if (read(selectedSha) !== sha) {
+                  selectCommit(sha)
+                }
+              }}
               onShaPress={(sha) => {
                 // Short-SHA press = select the row + reveal the full SHA + link the lower region (E-05 no clipboard / E-07 Button takes text-only children);
                 // selection supersedes any standing (refs / locate) highlight

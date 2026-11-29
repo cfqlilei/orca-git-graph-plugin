@@ -1,8 +1,11 @@
 // Refs-cell pure functions (revamp 2 plan §6.2.3 refs column, REQ-003): classify the row's ref
-// decoration into one primary badge plus an extra count, with display helpers — the 16-char
-// pre-ellipsis (the host Badge cannot truncate, F-006) and the ahead/behind text.
+// decoration into one primary badge plus an extra count, with display helpers — the width-driven
+// pre-ellipsis (the host Badge cannot truncate, F-006; the budget comes from the caller's
+// effective column width, DP-20261129-07 REQ-001) and the ahead/behind text.
 // The worker expands 'HEAD -> x' into the whole plus the bare branch name; the bare name
 // duplicating the arrow form is skipped (the classifyRefs dedup rule, carried over unchanged).
+// Acceptance fixes (DP-20261129-07): fullRefsOf lists exactly the refs beyond the primary badge
+// (REQ-002) and ellipsizeLabel caps tooltip strings at the host label limit (REQ-006).
 
 /** 'HEAD -> ' arrow prefix length. */
 const ARROW = 'HEAD -> '
@@ -69,17 +72,57 @@ export function extraRefCount(refs) {
 }
 
 /**
- * Pre-ellipsis a ref name for the non-truncating host Badge: over-long names cut to the first
- * max-1 characters plus an ellipsis.
+ * Raw ref strings of the expanded list: everything except the primary badge's own ref form, with
+ * the arrow-duplicate bare branch skipped (REQ-002, DP-07) — the same exclusion rule as
+ * extraRefCount, so the expanded list length always equals '+N'.
+ * @param {string[]} refs raw refs decoration
+ * @returns {string[]}
+ */
+export function fullRefsOf(refs) {
+  const primary = primaryRefOf(refs)
+  const arrowBranch = refs.find((ref) => ref.startsWith(ARROW))?.slice(ARROW.length)
+  return refs.filter((ref) => {
+    if (ref === arrowBranch) {
+      return false
+    }
+    if (primary === null) {
+      return true
+    }
+    const entry = classifyEntries([ref])[0]
+    return entry.kind !== primary.kind || entry.label !== primary.label
+  })
+}
+
+/** Shared clip core: over-long text cuts to the first max-1 characters plus an ellipsis. */
+function clipText(text, max) {
+  const chars = Array.from(text)
+  if (chars.length <= max) {
+    return text
+  }
+  return chars.slice(0, max - 1).join('') + '…'
+}
+
+/**
+ * Pre-ellipsis a ref name for the non-truncating host Badge: the max comes from the caller's
+ * width-driven budget (badgeCharBudget, REQ-001 DP-07; default keeps the legacy 16).
  * @param {string} name ref display name
  * @param {number} [max] maximum character count (default 16)
  */
 export function ellipsizeRef(name, max = 16) {
-  const chars = Array.from(name)
-  if (chars.length <= max) {
-    return name
-  }
-  return chars.slice(0, max - 1).join('') + '…'
+  return clipText(name, max)
+}
+
+/** Host label prop hard cap (characters) — tooltips beyond it are rejected by the tree validator. */
+export const LABEL_MAX_CHARS = 1024
+
+/**
+ * Clip a tooltip string to the host label cap (REQ-006, DP-07): full values stay intact up to the
+ * limit, longer ones pre-ellipsize.
+ * @param {string} text tooltip value
+ * @param {number} [max] maximum character count (default the host label cap)
+ */
+export function ellipsizeLabel(text, max = LABEL_MAX_CHARS) {
+  return clipText(text, max)
 }
 
 /**

@@ -13,5 +13,9 @@ export declare const BASE_WIDTHS: Record<Exclude<MetricColId, 'message'>, number
 export declare const WIDTH_PRESETS: Record<WidthPreset, number>
 /** Handle-slot width (px): first-class grid cell shared by all three row skeletons. */
 export declare const HANDLE_SLOT_PX: number
+/** Approximate per-character width (px) of the refs badge text (acceptance fixes REQ-001). */
+export declare const CHAR_PX: number
+/** Character budget for the refs badge at a given effective column width (REQ-001, DP-07). */
+export declare function badgeCharBudget(widthPx: number): number
 export declare function scalePx(base: number, scale: number, min?: number): number
 export declare function formatDatetime(iso: string): string

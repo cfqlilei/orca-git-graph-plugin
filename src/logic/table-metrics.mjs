@@ -35,6 +35,23 @@ export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }
 export const HANDLE_SLOT_PX = 20
 
 /**
+ * Approximate per-character width (px) of the refs badge text (text-xs 12px average; acceptance
+ * fixes REQ-001, DP-20261129-07). Calibrated against real renders — a drift only moves the cut
+ * point, the Button cell still clips via its own layout.
+ */
+export const CHAR_PX = 7
+
+/**
+ * Character budget for the refs badge at a given effective column width (REQ-001, DP-07): the
+ * caller passes the current colW('refs') so preset scaling and autofit overrides both re-derive
+ * the truncation limit.
+ * @param {number} widthPx effective refs column width (px)
+ */
+export function badgeCharBudget(widthPx) {
+  return Math.floor(widthPx / CHAR_PX)
+}
+
+/**
  * Base width × preset scale, rounded and clamped to the column minimum.
  * @param {number} base base width (px)
  * @param {number} scale preset scale factor
