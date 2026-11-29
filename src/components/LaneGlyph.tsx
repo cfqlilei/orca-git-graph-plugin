@@ -1,9 +1,9 @@
-// CMP-003 LaneGlyph: single-row lane glyph rendered as solid Box segments (REQ-008 revamp 2).
-// Full-height 3px verticals pass through rows seamlessly (the old box-drawing Text glyphs left
-// font-metric gaps between rows); elbow rows compose 10/11px vertical bands + half-slot
-// horizontal stubs from the arm mask (10 + 3 + 11 = 24 row px); nodes stay tinted Text ●/○
-// glyphs (F-16: node on the line). Geometry constants live in ./logic/lane-layout.mjs
-// (node --test covers the relations directly).
+// CMP-003 LaneGlyph: single-row lane glyph rendered as solid Box segments (table redesign REQ-006).
+// Full-height 2px verticals pass through rows seamlessly (the old box-drawing Text glyphs left
+// font-metric gaps between rows); elbow rows compose 10/12px vertical bands + half-slot
+// horizontal stubs from the arm mask (10 + 2 + 12 = 24 row px); nodes stay tinted Text glyphs —
+// ● plain, ◎ merge/fork junction, ○ WIP (F-16: node on the line). Geometry constants live in
+// ./logic/lane-layout.mjs (node --test covers the relations directly).
 import { Box, Text } from 'orca'
 import type { GlyphSlot } from '../logic/lane-layout.mjs'
 import {
@@ -48,7 +48,7 @@ function LaneSlot(props: { slot: GlyphSlot; laneIndex: number; dimExceptLane?: n
   const dimmed = props.dimExceptLane !== undefined && props.laneIndex !== props.dimExceptLane
   const tone = dimmed ? 'neutral' : toneOf(slot)
   if (slot.mask === undefined) {
-    // Node glyph (● commit / ○ WIP): tinted Text, kept as the row's own lane content
+    // Node glyph (● plain / ◎ merge-fork junction / ○ WIP): tinted Text, the row's own lane content
     return <Text size="xs" tone={tone}>{slot.char}</Text>
   }
   const up = (slot.mask & ARM_UP) !== 0
@@ -59,7 +59,7 @@ function LaneSlot(props: { slot: GlyphSlot; laneIndex: number; dimExceptLane?: n
     // Pure vertical: one full-height solid Box — adjacent rows' verticals tile without gaps
     return <Box width={VERT_W_PX} height={LANE_ROW_PX} background={tone} shrink={false} />
   }
-  // Corner / tee / cross: [upper band][horizontal stub row][lower band], 10 + 3 + 11 = 24px
+  // Corner / tee / cross: [upper band][horizontal stub row][lower band], 10 + 2 + 12 = 24px
   return (
     <Box direction="column" align="center" shrink={false}>
       <Box width={VERT_W_PX} height={ELBOW_TOP_PX} background={up ? tone : 'none'} shrink={false} />

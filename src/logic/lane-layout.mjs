@@ -4,7 +4,8 @@
 // Layout rules: a fork (the extra parents of a multi-parent commit) takes a fresh high lane; a
 // slot whose expectation is consumed by a merge is recycled, later commits take the lowest free
 // lane. Rendering rules (after E-04 the glyph layer is a fixed-width lane column + Unicode
-// box-drawing characters): one slot per lane per row, nodes ●/○, vertical │; a lane-shifting
+// box-drawing characters): one slot per lane per row, nodes ●/○ plus the junction ring ◎ for
+// merges and fork points (REQ-006 table redesign), vertical │; a lane-shifting
 // edge inserts an elbow line below the child row, slots map to box characters by their
 // up/down/left/right arm combination.
 
@@ -14,7 +15,8 @@ export const ARM_DOWN = 2
 export const ARM_LEFT = 4
 export const ARM_RIGHT = 8
 
-// ---- Lane glyph geometry (revamp 2 REQ-008): 3px lines tiling the 24px row ----
+// ---- Lane glyph geometry (table redesign REQ-006 / D-02): thin 2px lines tiling the 24px row,
+// in the VS Code Git Graph-like style (revamp 2's 3px reverted) ----
 
 /** Single lane column width (px). */
 export const LANE_SLOT_PX = 12
@@ -23,16 +25,16 @@ export const LANE_SLOT_PX = 12
 export const LANE_ROW_PX = 24
 
 /** Solid vertical segment width (px). */
-export const VERT_W_PX = 3
+export const VERT_W_PX = 2
 
 /** Solid horizontal segment thickness (px). */
-export const HORZ_H_PX = 3
+export const HORZ_H_PX = 2
 
-/** Elbow upper vertical band (10 + 3 + 11 = 24 row px). */
+/** Elbow upper vertical band (10 + 2 + 12 = 24 row px). */
 export const ELBOW_TOP_PX = 10
 
-/** Elbow lower vertical band (10 + 3 + 11 = 24 row px). */
-export const ELBOW_BOTTOM_PX = 11
+/** Elbow lower vertical band (10 + 2 + 12 = 24 row px). */
+export const ELBOW_BOTTOM_PX = 12
 
 /** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
@@ -232,7 +234,11 @@ export function buildGlyphLines(commits, layout, opts = {}) {
         }
       }
     }
-    rowSlots[nodeLane] = { char: isWip ? '○' : '●', colorIndex: items[r].colorIndex }
+    // Node class (REQ-006): merges (≥2 parents) and fork points (≥2 in-page children) render the
+    // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first)
+    const isJunction = commits[r].parents.length >= 2 || items[r].upEdges.length >= 2
+    const nodeChar = isWip ? '○' : isJunction ? '◎' : '●'
+    rowSlots[nodeLane] = { char: nodeChar, colorIndex: items[r].colorIndex }
     lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
     // Elbow line: inserted only when a lane-shifting edge exists in this region
     if (hasShift(edges, r)) {

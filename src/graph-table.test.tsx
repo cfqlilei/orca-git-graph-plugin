@@ -878,19 +878,22 @@ test('TC-006 正常+边界+异常：2px 细线与节点分级（◎ merge/分叉
     // TC-006-1: lane verticals render as 2px solid Box segments (3px is gone)
     assert(boxes.some((box) => box.props?.width === 2 && box.props?.height === 24), 'lane 竖线应渲染为 2×24 实线 Box')
     assert(!boxes.some((box) => box.props?.width === 3 && box.props?.height === 24), '不应再有 3px 竖线')
-    // TC-006-2: node classes — merge (≥2 parents) and fork (≥2 children) '◎', plain '●', WIP '○'
+    // TC-006-2: node classes — merge (≥2 parents) and fork (≥2 children) '◎', plain '●', WIP '○'.
+    // Fixture topology (git log order): the second mainline commit is the fork base (the branch
+    // and the merge both descend from it), the root commit is the plain dot, and the dirty
+    // worktree's WIP row heads the page
     const texts = view.findAll({ type: 'Text' })
     assert(texts.some((element) => element.text === '◎'), 'merge/分叉节点应渲染 ◎')
     assert(texts.some((element) => element.text === '●'), '普通节点应渲染 ●')
     assert(texts.some((element) => element.text === '○'), 'WIP 节点应渲染 ○')
     const mergeRow = rowOf(view.drawnTree(), '合并分支')
-    assert(mergeRow !== null && collectTexts(mergeRow).includes('◎'), 'merge 行节点应为 ◎')
-    const forkRow = rowOf(view.drawnTree(), '初始提交')
+    assert(mergeRow !== null && collectTexts(mergeRow).includes('◎'), 'merge 行（≥2 父）节点应为 ◎')
+    const forkRow = rowOf(view.drawnTree(), '主线提交二')
     assert(forkRow !== null && collectTexts(forkRow).includes('◎'), '分叉点（children≥2）节点应为 ◎')
-    const plainRow = rowOf(view.drawnTree(), '主线提交二')
+    const plainRow = rowOf(view.drawnTree(), '初始提交')
     assert(
       plainRow !== null && collectTexts(plainRow).includes('●') && !collectTexts(plainRow).includes('◎'),
-      '普通行节点应为 ●'
+      '根提交行（普通）节点应为 ●'
     )
     // TC-006-3: dimExceptLane keeps non-target lanes neutral without errors (◎ included)
     const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-lo…')[0]

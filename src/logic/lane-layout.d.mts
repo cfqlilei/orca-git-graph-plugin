@@ -43,7 +43,7 @@ export declare const ARM_DOWN: number
 export declare const ARM_LEFT: number
 export declare const ARM_RIGHT: number
 
-/** Lane glyph geometry (revamp 2 REQ-008): 3px lines over the 24px row. */
+/** Lane glyph geometry (table redesign REQ-006 / D-02): thin 2px lines over the 24px row. */
 export declare const LANE_SLOT_PX: number
 export declare const LANE_ROW_PX: number
 export declare const VERT_W_PX: number
