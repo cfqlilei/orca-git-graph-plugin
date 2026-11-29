@@ -17,24 +17,17 @@ function keyList(dict) {
   return Object.keys(dict).sort().join(',')
 }
 
-/** The ui key set is equivalent to the v0.1.0 UI_TEXT key set. */
-const V010_UI_KEYS = [
-  'aheadPrefix',
-  'behindPrefix',
+/** The ui key set of both packs (one shared shape after the html-carrier cleanup). */
+const UI_KEYS = [
   'branchAll',
   'branchCurrent',
   'branchSelectLabel',
   'caseToggle',
   'caseToggleLabel',
   'colFitLabel',
-  'copyUnavailableHint',
-  'detachedBranch',
   'diffLoadFailed',
   'diffModeInline',
-  'diffModeLabel',
   'diffModeSideBySide',
-  'dirCollapseLabel',
-  'dirExpandLabel',
   'emptyCommitsDesc',
   'emptyCommitsTitle',
   'fileBinary',
@@ -43,13 +36,11 @@ const V010_UI_KEYS = [
   'fileViewTree',
   'filesChangedUnit',
   'filesLoadFailed',
-  'headBadge',
   'hostTooOldDesc',
   'hostTooOldTitle',
   'hostUnavailableDesc',
   'hostUnavailableTitle',
   'laneTierLabel',
-  'loadFailed',
   'loadMoreHunks',
   'loadNewer',
   'loadOlder',
@@ -61,19 +52,15 @@ const V010_UI_KEYS = [
   'noDiffDesc',
   'noDiffTitle',
   'noFilesDesc',
-  'noFilesTitle',
   'noReposDesc',
   'noReposTitle',
   'noSearchResultDesc',
   'noSearchResultTitle',
-  'pageWindow',
   'panelTitle',
   'prefReadFailed',
-  'prefSaveWarningDesc',
   'prefSaveWarningTitle',
   'readFailedTitle',
   'refreshLabel',
-  'refreshTooltip',
   'refsMoreLabel',
   'regexToggle',
   'regexToggleLabel',
@@ -86,8 +73,6 @@ const V010_UI_KEYS = [
   'selectFileHint',
   'selectedCommitLabel',
   'shaRevealLabel',
-  'showMoreFiles',
-  'showMoreRows',
   'truncatedDesc',
   'truncatedTitle',
   'upperCollapseLabel',
@@ -137,11 +122,11 @@ test('TC-101-1 both packs are complete: no empty values, ZH carries Chinese, EN 
   assert.deepEqual(enOffenders, [], `EN ui values should carry no Chinese (offenders: ${enOffenders.join(', ')})`)
 })
 
-test('TC-101-1 key-set equivalence: both packs match the v0.1.0 UI_TEXT key set', () => {
+test('TC-101-1 key-set equivalence: both packs share one ui key set', () => {
   const en = stringsFor('en')
   const zh = stringsFor('zh-CN')
-  assert.equal(keyList(en.ui), V010_UI_KEYS, 'EN ui key set should equal the v0.1.0 UI_TEXT key set')
-  assert.equal(keyList(zh.ui), V010_UI_KEYS, 'ZH ui key set should equal the v0.1.0 UI_TEXT key set')
+  assert.equal(keyList(en.ui), UI_KEYS, 'EN ui key set should equal the shared key set')
+  assert.equal(keyList(zh.ui), UI_KEYS, 'ZH ui key set should equal the shared key set')
   assert.equal(keyList(en.columns), 'author,changes,datetime,graph,message,refs,sha', 'EN columns key set')
   assert.equal(keyList(zh.columns), 'author,changes,datetime,graph,message,refs,sha', 'ZH columns key set')
 })

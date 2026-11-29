@@ -32,16 +32,16 @@ function stripStrings(line) {
     .replace(/\/(?:[^\/\\\n]|\\.)+\/[a-z]*/g, '//')
 }
 
-/** Production set: src/ and worker/ code, minus the ZH pack module and panel test suites. */
+/** Production set: src/ and worker/ code, minus the ZH pack module. */
 function productionFiles() {
   return [...walk(join(repoRoot, 'src')), ...walk(join(repoRoot, 'worker'))].filter(
-    (file) => !file.endsWith('src/i18n.mjs') && !file.endsWith('.test.tsx')
+    (file) => !file.endsWith('src/i18n.mjs')
   )
 }
 
-/** Test set: tests/ plus the TSX suites; only Chinese outside string literals is flagged. */
+/** Test set: tests/ only; Chinese outside string literals is flagged there. */
 function testFiles() {
-  return [...walk(join(repoRoot, 'tests')), ...walk(join(repoRoot, 'src')).filter((f) => f.endsWith('.test.tsx'))]
+  return walk(join(repoRoot, 'tests'))
 }
 
 test('TC-104-1 production code and README carry no Chinese', () => {

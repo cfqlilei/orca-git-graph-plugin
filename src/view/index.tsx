@@ -68,7 +68,8 @@ async function boot(): Promise<void> {
     const settings = await api.settingsGet()
     controller.setDiffMode(settings.diffMode === 'inline' ? 'inline' : 'side-by-side')
   } catch {
-    // A failed settings read keeps the default mode; the panel notices nothing user-actionable
+    // A failed preference read keeps the default mode but surfaces the notice (never silent)
+    store.dispatch({ type: 'prefWarning', message: stringsFor(orca.locale).ui.prefReadFailed })
   }
   createRoot(root as HTMLElement).render(<Root />)
   void controller.loadAll()

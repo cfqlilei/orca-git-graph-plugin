@@ -21,6 +21,7 @@ export interface RepoBarProps {
     branchAll: string
     branchCurrent: string
     refresh: string
+    searchLabel: string
     searchPlaceholder: string
     caseToggle: string
     caseToggleLabel: string
@@ -87,7 +88,7 @@ export function RepoBar(props: RepoBarProps) {
       <input
         type="search"
         className={props.searchInvalid ? 'search invalid' : 'search'}
-        aria-label={props.labels.searchPlaceholder}
+        aria-label={props.labels.searchLabel}
         placeholder={props.labels.searchPlaceholder}
         value={props.search}
         onChange={(event: ChangeEvent<HTMLInputElement>) => props.onSearchChange(event.target.value)}

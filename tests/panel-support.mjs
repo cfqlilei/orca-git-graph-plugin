@@ -1,8 +1,7 @@
-// Panel e2e shared support: plugin.request → the real worker module (worker/main.mjs) over a host
-// git fixture (tests/host-fixture.mjs). The worker itself runs no git and watches no files since
-// P4, so answers come from the fixture host exactly as they would from Orca.
-// Referenced only by *.test.tsx (transpiled by orca plugin test); holds no cases itself and does
-// not depend on 'orca/testing'.
+// Shared test support: plugin.request → the real worker module (worker/main.mjs) over a host git
+// fixture (tests/host-fixture.mjs). The worker itself runs no git and watches no files, so answers
+// come from the fixture host exactly as they would from Orca. The controller and visual-smoke
+// suites reuse it; it holds no cases itself.
 import activate from '../worker/main.mjs'
 import { createGitBackedHost } from './host-fixture.mjs'
 

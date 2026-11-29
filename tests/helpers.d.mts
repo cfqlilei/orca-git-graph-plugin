@@ -1,4 +1,4 @@
-// TS-side declarations for tests/helpers.mjs (panel.test.tsx reuses the fixtures; for tsc -p .).
+// TS-side declarations for tests/helpers.mjs (used by tsc -p .).
 export declare function tmpRoot(): Promise<string>
 export declare function cleanup(): Promise<void>
 export declare const GIT_ENV: Record<string, string>

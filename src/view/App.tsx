@@ -136,6 +136,7 @@ export function App(props: AppProps) {
           branchAll: t.ui.branchAll,
           branchCurrent: t.ui.branchCurrent,
           refresh: t.ui.refreshLabel,
+          searchLabel: t.ui.searchLabel,
           searchPlaceholder: t.ui.searchPlaceholder,
           caseToggle: t.ui.caseToggle,
           caseToggleLabel: t.ui.caseToggleLabel,

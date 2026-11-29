@@ -8,7 +8,6 @@ export interface Strings {
     branchAll: string
     branchCurrent: string
     refreshLabel: string
-    refreshTooltip: string
     searchLabel: string
     searchPlaceholder: string
     caseToggle: string
@@ -23,7 +22,6 @@ export interface Strings {
     emptyCommitsDesc: string
     noSearchResultTitle: string
     noSearchResultDesc: string
-    loadFailed: string
     readFailedTitle: string
     hostUnavailableTitle: string
     hostUnavailableDesc: string
@@ -32,19 +30,13 @@ export interface Strings {
     retry: string
     loadOlder: string
     loadNewer: string
-    pageWindow: string
     noContext: string
     wipRowMessage: string
     wipBadge: string
-    headBadge: string
-    aheadPrefix: string
-    behindPrefix: string
-    detachedBranch: string
     worktreeLabel: string
     rootRepoSuffix: string
     workspaceLoaded: string
     shaRevealLabel: string
-    copyUnavailableHint: string
     lowerRegionTitle: string
     upperRegionTitle: string
     upperCollapseLabel: string
@@ -55,15 +47,10 @@ export interface Strings {
     lowerCollapseLabel: string
     lowerExpandLabel: string
     filesChangedUnit: string
-    noFilesTitle: string
     noFilesDesc: string
     filesLoadFailed: string
     fileBinary: string
     selectFileHint: string
-    dirExpandLabel: string
-    dirCollapseLabel: string
-    showMoreFiles: string
-    diffModeLabel: string
     selectedCommitLabel: string
     fileViewLabel: string
     fileViewTree: string
@@ -76,13 +63,11 @@ export interface Strings {
     loadMoreHunks: string
     truncatedTitle: string
     truncatedDesc: string
-    showMoreRows: string
     widthPresetLabel: string
     widthCompact: string
     widthNormal: string
     widthWide: string
     prefSaveWarningTitle: string
-    prefSaveWarningDesc: string
     prefReadFailed: string
   }
   columns: {
