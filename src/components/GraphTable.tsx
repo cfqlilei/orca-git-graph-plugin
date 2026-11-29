@@ -219,7 +219,9 @@ export function GraphTable(props: GraphTableProps) {
       return
     }
     lastFitPress = { colId: 'graph', time: now }
-  }  /**
+  }
+
+  /**
    * Header handle slot: a 2×16 muted gray line centered inside the 20px slot (REQ-002, D-001 —
    * the declarative Button cannot gray its text, so the separator is a pure-visual Box; the fit
    * gesture moved onto the column-name button).
