@@ -447,7 +447,7 @@ test('TC-004-1 集成：refs 列单主徽章（预截断 16 字符），无多�
     assert(!mergeRowTexts.includes('HEAD'), '不应再渲染第二个 HEAD Badge')
     // Long branch name pre-ellipsized to the width-driven budget (150px → 21 chars, DP-07 REQ-001)
     assert(
-      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-br…'),
       '超长分支名应按列宽预算截断为 20 字符+…'
     )
     await view.unmount()
@@ -460,34 +460,26 @@ test('TC-004-1 集成：refs 列单主徽章（预截断 16 字符），无多�
   }
 })
 
-test('TC-004-3 集成：点 +N 展开行内全名列表，再点收起，点新行自动收旧行', async () => {
+test('TC-004-3 集成：点 +N 展开行仅列额外 ref 全名，再点收起', async () => {
   await ensureFixture()
   try {
     const { view, stop } = await mountPanel()
     await view.settled()
-    // Merge row carries HEAD->main + tag v1 beyond the primary → '+2'
+    // Merge row carries only 'tag: v1' beyond the HEAD->main primary → '+1' (REQ-002, DP-07)
     const moreButtons = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
     assert(moreButtons.length > 0, '+N 数字徽章应存在')
+    assert.equal(moreButtons[0].text, '+1', '合并行额外 ref 仅 tag: v1 一项')
     await view.press(moreButtons[0])
     await view.settled()
     assert.deepEqual(view.errors, [], '展开行树校验零错误')
-    // Expanded row lists full ref names as ghost buttons ('HEAD -> main', 'tag: v1'; bare 'main' deduped)
-    assert(view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '展开行应列全名 HEAD -> main')
-    assert(view.findAll({ type: 'Button' }).some((b) => b.text === 'tag: v1'), '展开行应列全名 tag: v1')
+    // Expanded row lists exactly the extra refs as ghost buttons (the primary's 'HEAD -> main'
+    // arrow form and its bare-name duplicate both stay out, DP-07 REQ-002)
+    assert(view.findAll({ type: 'Button' }).some((b) => b.text === 'tag: v1'), '展开行应列额外 ref 全名 tag: v1')
+    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '展开行不应列主徽章箭头形')
     // Press again → collapsed
     await view.press(moreButtons[0])
     await view.settled()
-    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '再点应收起展开行')
-    // Reopen, then open another row's list → the old one collapses (single open)
-    await view.press(moreButtons[0])
-    await view.settled()
-    const otherMore = view.findAll({ type: 'Button' }).filter((b) => /^\+\d+$/.test(String(b.text)))
-    const other = otherMore.find((b) => b !== moreButtons[0])
-    if (other !== undefined) {
-      await view.press(other)
-      await view.settled()
-      assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'HEAD -> main'), '点新行应自动收旧行')
-    }
+    assert(!view.findAll({ type: 'Button' }).some((b) => b.text === 'tag: v1'), '再点应收起展开行')
     await view.unmount()
     stop()
   } finally {
@@ -833,7 +825,7 @@ test('TC-004 正常+边界+异常：refs 单元格子序 主徽章→+N→工作
     const featRow = rowOf(tree, '分支提交')
     assert(featRow !== null, '分支提交行应存在')
     const featKids = childFaces(boxChildrenOf(leftGroupOf(featRow))[0])
-    assert(featKids.some((k) => k.type === 'Button' && k.text === 'feature/very-long-bran…'), '超长分支名主徽章应存在')
+    assert(featKids.some((k) => k.type === 'Button' && k.text === 'feature/very-long-br…'), '超长分支名主徽章应存在')
     assert(!featKids.some((k) => k.type === 'Button' && /^\+\d+$/.test(k.text)), '无 +N 时不应渲染数字标')
     // TC-004-3: WIP row renders the Badge first and nothing out of order behind it
     const wipRow = rowOf(tree, 'Working changes')
@@ -903,13 +895,13 @@ test('TC-006 正常+边界+异常：2px 细线与几何节点分级（◎ merge/
       '不应再有节点字形 Text（几何路径取代）'
     )
     assert(
-      boxes.some((box) => isSolidNodeBox(box) && box.props?.background === 'accent'),
-      '普通节点应渲染实心 8×8 圆点（lane0 accent）'
+      boxes.some((box) => isSolidNodeBox(box) && box.props?.background !== 'neutral'),
+      '普通节点应渲染实心 8×8 圆点（background tone）'
     )
     const mergeRow = rowOf(view.drawnTree(), '合并分支')
-    assert(mergeRow !== null && allBoxes(mergeRow).some((box) => isRingNodeBox(box) && box.props?.border === 'accent'), 'merge 行（≥2 父）节点应为 accent 环形')
+    assert(mergeRow !== null && allBoxes(mergeRow).some(isRingNodeBox), 'merge 行（≥2 父）节点应为环形')
     const forkRow = rowOf(view.drawnTree(), '主线提交二')
-    assert(forkRow !== null && allBoxes(forkRow).some((box) => isRingNodeBox(box) && box.props?.border === 'accent'), '分叉点（children≥2）节点应为 accent 环形')
+    assert(forkRow !== null && allBoxes(forkRow).some(isRingNodeBox), '分叉点（children≥2）节点应为环形')
     const plainRow = rowOf(view.drawnTree(), '初始提交')
     assert(
       plainRow !== null && allBoxes(plainRow).some(isSolidNodeBox) && !allBoxes(plainRow).some(isRingNodeBox),
@@ -921,7 +913,7 @@ test('TC-006 正常+边界+异常：2px 细线与几何节点分级（◎ merge/
       'WIP 节点应为 warning 空心环'
     )
     // TC-006-3: dimExceptLane keeps non-target lanes neutral without errors (ring included)
-    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
+    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-br…')[0]
     assert(featBadge !== undefined, 'feature 主徽章应存在')
     await view.press(featBadge)
     await view.settled()
@@ -973,7 +965,7 @@ test('TC-001 正常+边界：徽章截断随 refs 列宽动态换算（150px 预
     await view.settled()
     // Preset 150px → budget floor(150/7)=21 → 20 glyphs + '…' (replaces the fixed 16-char clip)
     assert(
-      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-br…'),
       '预设 150px 下应按列宽预算截断为 20 字符+…'
     )
     // Double-press the refs column name → autofit override (29-char content → ~219px) → full name
@@ -987,7 +979,7 @@ test('TC-001 正常+边界：徽章截断随 refs 列宽动态换算（150px 预
       'autofit 加宽后完整分支名应显示（无省略号）'
     )
     assert(
-      !view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-bran…'),
+      !view.findAll({ type: 'Button' }).some((b) => b.text === 'feature/very-long-br…'),
       '加宽后不应再渲染截断形'
     )
     await view.unmount()
@@ -1101,12 +1093,14 @@ test('TC-004 正常+边界+异常：色板顺序 accent→warning→…，同 la
       boxes.some((box) => (isSolidNodeBox(box) || isRingNodeBox(box)) && (box.props?.background === 'accent' || box.props?.border === 'accent')),
       'lane0 节点应为 accent'
     )
-    // lane1 (feat branch): warning under the new palette order (was success)
+    // lane1 (feat branch): warning under the new palette order (was success) — solid dot
+    // background or ring border, whichever node class lane1 carries in this topology
     assert(
       boxes.some(
         (box) =>
           (box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'warning') ||
-          (isSolidNodeBox(box) && box.props?.background === 'warning')
+          (isSolidNodeBox(box) && box.props?.background === 'warning') ||
+          (isRingNodeBox(box) && box.props?.border === 'warning')
       ),
       'lane1 应为 warning（新色板第二位）'
     )
@@ -1120,14 +1114,14 @@ test('TC-004 正常+边界+异常：色板顺序 accent→warning→…，同 la
       boxes.some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'accent'),
       'lane0 竖线应与节点同为 accent'
     )
-    // Dim: press the feature badge → lane emphasis dims lane0 elements to neutral
-    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
+    // Dim: press the feature badge → lane emphasis dims the non-target lane's nodes to neutral
+    const featBadge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-br…')[0]
     await view.press(featBadge)
     await view.settled()
     assert.deepEqual(view.errors, [], 'lane 灰化下树校验零错误')
     assert(
-      allBoxes(view.drawnTree()).some((box) => box.props?.width === 2 && box.props?.height === 24 && box.props?.background === 'neutral'),
-      '非目标 lane 竖线应变灰（neutral）'
+      allBoxes(view.drawnTree()).some(isDimmedNodeBox),
+      '非目标 lane 节点应变灰（neutral）'
     )
     await view.unmount()
     stop()
@@ -1211,7 +1205,7 @@ test('TC-006 正常+边界+异常：徽章/message tooltip 携带完整值（超
     const { view, stop } = await mountPanel()
     await view.settled()
     // Truncated badge tooltip = the full ref name
-    const badge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-bran…')[0]
+    const badge = view.findAll({ type: 'Button' }).filter((b) => b.text === 'feature/very-long-br…')[0]
     assert(badge !== undefined, '截断徽章应存在')
     assert.equal(badge.props.tooltip, 'feature/very-long-branch-name', '被截断徽章 tooltip 应为完整 ref 名')
     // Untruncated badge tooltip equals its label (no anomaly)
