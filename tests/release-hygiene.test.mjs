@@ -13,6 +13,9 @@ import { fileURLToPath } from 'node:url'
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP_DIRS = new Set(['.git', '.orca', '.tmp', 'node_modules'])
 
+/** Transient probe fixtures written by the concurrent TC-104 suite (never working-tree content). */
+const PROBE_PREFIX = /^__/
+
 /** Five pattern groups; sensitive words are concatenated so this file never self-matches. */
 const GROUPS = [
   {
@@ -49,9 +52,11 @@ function walk(dir) {
     const full = join(dir, entry)
     if (statSync(full).isDirectory()) {
       if (!SKIP_DIRS.has(entry)) out.push(...walk(full))
-    } else if (entry !== '.git') {
+    } else if (entry !== '.git' && !PROBE_PREFIX.test(entry)) {
       // A linked-worktree checkout carries .git as a gitfile pointing at the host-local main
       // gitdir: same repo metadata as the skipped .git directory, never working-tree content.
+      // `__`-prefixed files are transient probes written by the concurrent TC-104 suite: they can
+      // vanish between this walk and the read, so they are never working-tree content.
       out.push(full)
     }
   }

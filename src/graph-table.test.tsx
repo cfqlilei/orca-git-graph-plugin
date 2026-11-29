@@ -1031,7 +1031,7 @@ test('TC-002 正常+边界+异常：+N 展开列表垂直每行一个、仅额�
   }
 })
 
-test('TC-003 正常+边界+异常：节点槽三段几何（上臂 2×8 Box + 圆点 Text 字形 + 下臂 2×8 Box）', async () => {
+test('TC-003 正常+边界+异常：节点槽三段几何（上臂 3×9 Box + 圆点 Text 字形带 + 下臂 3×9 Box）', async () => {
   await ensureFixture()
   // Dirty file → WIP row heads the page (hollow ○ glyph with a missing up arm)
   await appendFile(join(root, 'a.txt'), 'dirty\n')
@@ -1041,33 +1041,36 @@ test('TC-003 正常+边界+异常：节点槽三段几何（上臂 2×8 Box + �
     assert.deepEqual(view.errors, [], '树校验零错误')
     const tree = view.drawnTree()
     const boxes = allBoxes(tree)
-    // Node slot columns since D-203: [linePx×8 arm Box][dot Text glyph][linePx×8 arm Box] stacked
-    // in a column — arms stay Box geometry at the tier line width (3px on the default tier)
+    // Node slot columns since D-203: [linePx×9 arm Box][dot Text glyph in a 6px band][linePx×9 arm
+    // Box] stacked in a column — arms stay Box geometry at the tier line width (3px on the default
+    // tier) and the glyph band overflows so the arms meet the ink (DP-20261129-11)
     const nodeColumns = boxes.filter(
       (box) =>
         box.props?.direction === 'column' &&
         (box.children ?? []).length === 3 &&
-        (box.children ?? []).filter((child) => typeof child !== 'string' && child.type === 'Box').length === 2
+        (box.children ?? []).every((child) => typeof child !== 'string' && child.type === 'Box')
     )
     const isArm = (box: TreeNode, background: unknown): boolean =>
-      box.type === 'Box' && box.props?.width === 3 && box.props?.height === 8 && (background === undefined || box.props?.background === background)
+      box.type === 'Box' && box.props?.width === 3 && box.props?.height === 9 && (background === undefined || box.props?.background === background)
+    /** Glyph band: the fixed 6px box that carries the Text glyph and overflows it symmetrically. */
+    const isGlyphBand = (box: TreeNode): boolean =>
+      box.type === 'Box' &&
+      box.props?.height === 6 &&
+      box.props?.justify === 'center' &&
+      NODE_GLYPHS.includes(subtreeText(box))
     assert(
       nodeColumns.some((column) => {
         const children = (column.children ?? []).filter((child): child is TreeNode => typeof child !== 'string')
-        const [upper, dot, lower] = children
-        return (
-          isArm(upper, undefined) &&
-          dot.type === 'Text' &&
-          NODE_GLYPHS.includes(subtreeText(dot)) &&
-          typeof dot.props?.tone === 'string' &&
-          isArm(lower, undefined)
-        )
+        const [upper, band, lower] = children
+        return isArm(upper, undefined) && isGlyphBand(band) && isArm(lower, undefined)
       }),
-      '节点槽应渲染 上臂2×8 Box + 圆点 Text 字形 + 下臂2×8 Box（D-203 口径 A）'
+      '节点槽应渲染 上臂3×9 Box + 圆点 Text 字形带 + 下臂3×9 Box（DP-20261129-11）'
     )
+    // The arms and the band tile the 24px row exactly (no 4px node gap)
+    assert.equal(9 + 6 + 9, 24, '节点三段几何应铺满 24px 行高')
     // Transparent placeholder keeps the geometry when an arm is missing (WIP top row: no up arm)
     assert(
-      boxes.some((box) => box.props?.width === 3 && box.props?.height === 8 && box.props?.background === 'none'),
+      boxes.some((box) => box.props?.width === 3 && box.props?.height === 9 && box.props?.background === 'none'),
       '缺臂段应以透明占位保持几何'
     )
     // The node glyph Text path exists with a solid tone (never the washed Box background)
@@ -1650,7 +1653,7 @@ test('TEST-05 正常+边界+异常：可见线段 border 与 background 同色�
       if (typeof w !== 'number' || typeof h !== 'number') {
         return false
       }
-      const vertical = (w === 3 || w === 4) && (h === 8 || h === 24 || h === 10 || h === 12)
+      const vertical = (w === 3 || w === 4) && (h === 9 || h === 24 || h === 10 || h === 12)
       const horizontal = (w === 6 || w === 8) && (h === 3 || h === 4)
       return vertical || horizontal
     }

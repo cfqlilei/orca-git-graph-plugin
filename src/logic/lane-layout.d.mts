@@ -58,6 +58,7 @@ export interface LaneTierGeometry extends LaneTier {
 export declare const LANE_TIERS: LaneTier[]
 export declare const LANE_ROW_PX: number
 export declare const NODE_ARM_PX: number
+export declare const NODE_DOT_BOX_PX: number
 export declare function laneTierGeometry(tier: number): LaneTierGeometry
 
 /** Single-slot glyph (null = empty slot). */

@@ -10,7 +10,7 @@
 // source: ./logic/lane-layout.mjs laneTierGeometry, passed in as the geo prop.
 import { Box, Text } from 'orca'
 import type { GlyphSlot, LaneTierGeometry } from '../logic/lane-layout.mjs'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, LANE_ROW_PX, NODE_ARM_PX } from '../logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, LANE_ROW_PX, NODE_ARM_PX, NODE_DOT_BOX_PX } from '../logic/lane-layout.mjs'
 
 /** colorIndex → semantic Tone palette (the host Tone vocabulary has 5 colors; replaces the
  *  8-color wheel after E-04). Distinction order (DP-20261129-09 REQ-002): lane0 green, lane1
@@ -61,11 +61,13 @@ function LineBox(props: { width: number; height: number; visible: boolean; tone:
 }
 
 /**
- * Node glyph row (REQ-003, DP-07; D-203 option A): upper arm linePx×8 Box + dot Text glyph +
- * lower arm linePx×8 Box stacked in a zero-gap column — the verticals tile straight through the
- * glyph slot. Plain commits render '●' (lane tone), merge/fork junctions '◎' (lane tone), the WIP
- * hollow node '○' (warning hue; neutral when dimmed). Text tone is solid and theme-adaptive
- * (F-203); the glyph is independent, no cross-row continuity requirement. A missing arm renders
+ * Node glyph row (REQ-003, DP-07; D-203 option A; DP-20261129-11 continuity): upper arm
+ * linePx×NODE_ARM_PX Box + dot Text glyph + lower arm Box stacked in a zero-gap column. The glyph
+ * keeps the solid Text tone (F-203), but a text-xs line box is 16px — taller than the arm budget —
+ * so the glyph is anchored in a NODE_DOT_BOX_PX band and overflows it symmetrically: the arms then
+ * reach into the glyph ink instead of stopping 4px short, and the lane reads as one continuous
+ * line through every commit row. Plain commits render '●' (lane tone), merge/fork junctions '◎'
+ * (lane tone), the WIP hollow node '○' (warning hue; neutral when dimmed). A missing arm renders
  * its segment transparent so the 24px row geometry never collapses.
  */
 function NodeGlyph(props: { slot: GlyphSlot; tone: DimmedTone; dimmed: boolean; geo: LaneTierGeometry }) {
@@ -76,7 +78,12 @@ function NodeGlyph(props: { slot: GlyphSlot; tone: DimmedTone; dimmed: boolean; 
   return (
     <Box direction="column" align="center" shrink={false}>
       <LineBox width={geo.linePx} height={NODE_ARM_PX} visible={up} tone={tone} />
-      <Text size="xs" tone={glyphTone}>{slot.char}</Text>
+      {/* Fixed-height band: the 16px Text line box overflows it (overflow stays visible), which is
+          what makes the arms and the glyph ink meet. No width here — a fixed 3px width would let
+          the host's `[&>*]:min-w-0` squeeze the glyph and lose its horizontal centring */}
+      <Box direction="column" align="center" justify="center" height={NODE_DOT_BOX_PX} shrink={false}>
+        <Text size="xs" tone={glyphTone}>{slot.char}</Text>
+      </Box>
       <LineBox width={geo.linePx} height={NODE_ARM_PX} visible={down} tone={tone} />
     </Box>
   )

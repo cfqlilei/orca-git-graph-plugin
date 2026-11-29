@@ -51,12 +51,17 @@ export function laneTierGeometry(tier) {
   }
 }
 
-// ---- Node-row geometry (REQ-003, DP-07; DP-08 D-203): the node slot is arm Box + Text glyph +
-// arm Box — the middle dot is a Text glyph with a solid tone (option A), the arms stay Box
-// segments so the verticals still tile across rows. ----
+// ---- Node-row geometry (REQ-003, DP-07; DP-08 D-203; DP-20261129-11): the node slot is arm Box
+// + Text glyph + arm Box. The glyph keeps the solid Text tone (F-203), but its 16px text-xs line
+// box must not push the arms apart: the glyph sits in a fixed NODE_DOT_BOX_PX band and overflows it
+// symmetrically, so the arms reach into the ink and the vertical reads as one continuous line.
+// NODE_ARM_PX*2 + NODE_DOT_BOX_PX === LANE_ROW_PX keeps the 24px row exact. ----
 
 /** Node upper/lower vertical arm height (px); a missing arm renders its segment transparent. */
-export const NODE_ARM_PX = 8
+export const NODE_ARM_PX = 9
+
+/** Glyph band height (px) occupied in the row layout; the Text line box overflows it by design. */
+export const NODE_DOT_BOX_PX = 6
 
 /** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
 const ARM_CHARS = {
