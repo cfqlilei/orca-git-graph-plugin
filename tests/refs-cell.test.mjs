@@ -1,12 +1,10 @@
-// TC-004 unit half (REQ-003): refs-cell pure functions — primary-ref priority, 16-char
-// pre-ellipsis, extra-count dedup and the ahead/behind text. Targets src/logic/refs-cell.mjs.
+// TC-004 unit half (REQ-003): refs-cell pure functions — primary-ref priority, extra-count dedup
+// and expanded-list parity. Targets src/logic/refs-cell.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  aheadBehindText,
   clipTextByUnits,
   ellipsizeLabel,
-  ellipsizeRef,
   extraRefCount,
   fullRefsOf,
   LABEL_MAX_CHARS,
@@ -34,27 +32,12 @@ test('TC-004-1 正常：primaryRefOf 优先级 HEAD->分支 > 本地分支 > tag
   assert.deepEqual(primaryRefOf(['HEAD']), { kind: 'head', label: 'HEAD', tone: 'warning' })
 })
 
-test('TC-004-2 边界：ellipsizeRef 16 字符截断（15+…），恰好 16 不截', () => {
-  assert.equal(ellipsizeRef('feature/very-long-name', 16), 'feature/very-lo…')
-  assert.equal(ellipsizeRef('0123456789abcdef', 16), '0123456789abcdef')
-  assert.equal(ellipsizeRef('short', 16), 'short')
-  assert.equal(ellipsizeRef('0123456789abcdefg', 8), '0123456…')
-})
-
 test('TC-004-2 边界：extraRefCount 去重 HEAD 箭头拆出的裸分支名', () => {
   // The bare 'main' duplicating 'HEAD -> main' is not counted again
   assert.equal(extraRefCount(['HEAD -> main', 'main', 'origin/main']), 1)
   assert.equal(extraRefCount(['HEAD -> main', 'main']), 0)
   assert.equal(extraRefCount(['develop', 'origin/develop', 'tag: v1', 'origin/HEAD']), 3)
   assert.equal(extraRefCount(['main']), 0)
-})
-
-test('TC-004-2 边界：aheadBehindText 输出 ↑n ↓n 形态，无值输出空串', () => {
-  assert.equal(aheadBehindText(2, 1), '↑2 ↓1')
-  assert.equal(aheadBehindText(3, null), '↑3')
-  assert.equal(aheadBehindText(null, 4), '↓4')
-  assert.equal(aheadBehindText(null, null), '')
-  assert.equal(aheadBehindText(0, 0), '')
 })
 
 test('TC-004-3 异常：空 refs 无主徽章且额外计数为 0', () => {
@@ -83,11 +66,6 @@ test('TC-002-3 异常：单额外 ref 与零额外 ref 行为正确', () => {
   assert.deepEqual(fullRefsOf(['develop', 'origin/develop']), ['origin/develop'])
   assert.deepEqual(fullRefsOf(['main']), [])
   assert.deepEqual(fullRefsOf([]), [])
-})
-
-test('TC-001 单元：ellipsizeRef 截断上限随列宽预算变化（21 截断 / 31 完整）', () => {
-  assert.equal(ellipsizeRef('feature/very-long-branch-name', 21), 'feature/very-long-br…')
-  assert.equal(ellipsizeRef('feature/very-long-branch-name', 31), 'feature/very-long-branch-name')
 })
 
 test('TC-006-3 单元：超长 tooltip 文本按宿主 label 上限 1024 预省略', () => {

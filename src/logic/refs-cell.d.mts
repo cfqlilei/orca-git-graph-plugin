@@ -18,7 +18,5 @@ export declare function extraRefCount(refs: string[]): number
 export declare function fullRefsOf(refs: string[]): string[]
 /** Width-budget truncation in width units (CJK = 2), shared with the autofit scale. */
 export declare function clipTextByUnits(text: string, maxUnits: number): string
-export declare function ellipsizeRef(name: string, max?: number): string
 export declare const LABEL_MAX_CHARS: number
 export declare function ellipsizeLabel(text: string, max?: number): string
-export declare function aheadBehindText(ahead: number | null, behind: number | null): string

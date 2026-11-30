@@ -1,16 +1,15 @@
 // Panel selectors (REQ-005 / REQ-007 / REQ-009, plan §6.2.3 table and search sections): the
-// decisions the components panel made inside JSX (effective column widths, refs-badge budget
-// inputs, message truncation, search parameter mapping, WIP row visibility) as pure functions, so
-// the html view stays a thin shell around the renderer.
+// decisions the components panel made inside JSX (effective column widths, refs cell model,
+// message truncation, search parameter mapping, WIP row visibility) as pure functions, so the html
+// view stays a thin shell around the renderer.
 import {
   BASE_WIDTHS,
   badgeCharBudget,
   MESSAGE_CHAR_MAX,
   MIN_WIDTHS,
-  REFS_AUX_PX,
   scalePx
 } from '../logic/table-metrics.mjs'
-import { clipTextByUnits, ellipsizeLabel } from '../logic/refs-cell.mjs'
+import { clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
 import { changesTextOf } from '../logic/changes-cell.mjs'
 import { workerSearchFields } from '../logic/search-matcher.mjs'
 
@@ -51,6 +50,32 @@ export function graphWidthOf(laneCount, slotPx, overridePx) {
 }
 
 /**
+ * refs cell view model: the single primary badge plus the folded count. The label is not
+ * pre-truncated — the cell flexes the badge and CSS ellipsizes what does not fit.
+ * @param {{kind: 'commit' | 'wip', refs: string[]}} row table row view model
+ * @returns {{primary: object | null, extra: number}} primary ref entry (null without refs) and '+N'
+ */
+export function refsCellOf(row) {
+  return { primary: primaryRefOf(row.refs), extra: extraRefCount(row.refs) }
+}
+
+/** refs column autofit text: exactly what the cell renders (WIP mark + primary badge + count). */
+function refsMeasureTextOf(row) {
+  const { primary, extra } = refsCellOf(row)
+  const parts = []
+  if (row.kind === 'wip') {
+    parts.push('WIP')
+  }
+  if (primary !== null) {
+    parts.push(primary.label)
+  }
+  if (extra > 0) {
+    parts.push(`+${extra}`)
+  }
+  return parts.join(' ')
+}
+
+/**
  * Rows the double-press autofit measures: one string per column id, changes included (the
  * changes-cell formatter is the single text source the cell render also uses).
  * @param {Array<object>} rows table row view models
@@ -58,31 +83,13 @@ export function graphWidthOf(laneCount, slotPx, overridePx) {
  */
 export function autofitRowsOf(rows) {
   return rows.map((row) => ({
-    refs: row.refs.join(' '),
+    refs: refsMeasureTextOf(row),
     message: row.message,
     author: row.author,
     datetime: row.datetime,
     sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7),
     changes: changesTextOf(row)
   }))
-}
-
-/**
- * Width the refs cell's auxiliary elements reserve after the primary badge: '+N' button, worktree
- * icon and ahead/behind text each add their own px plus one gap token.
- * @param {{ahead: number | null, behind: number | null, worktree: string | null, extra?: number}} row table row
- * @returns {number} reserved width (px)
- */
-export function refsAuxPx(row) {
-  const extra = row.extra ?? 0
-  const hasCounts = row.ahead !== null || row.behind !== null
-  const count = (extra > 0 ? 1 : 0) + (row.worktree !== null ? 1 : 0) + (hasCounts ? 1 : 0)
-  return (
-    (extra > 0 ? REFS_AUX_PX.more : 0) +
-    (row.worktree !== null ? REFS_AUX_PX.worktree : 0) +
-    (hasCounts ? REFS_AUX_PX.aheadBehind : 0) +
-    count * REFS_AUX_PX.gap
-  )
 }
 
 /**

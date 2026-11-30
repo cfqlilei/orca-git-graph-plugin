@@ -15,34 +15,21 @@ function run(actions, state = initialPanelState()) {
   return actions.reduce((current, action) => reduce(current, action), state)
 }
 
-test('TC-008-1 正常：selectRow 更新 selectedSha 并清空 highlightSha；refHighlight 指向该行泳道', () => {
+test('TC-008-1 正常：selectRow 更新 selectedSha，状态不再含高亮/泳道强调字段', () => {
   const selected = run([
     { type: 'repoLoaded', repoKey: '', branchList: [] },
     { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null },
-    { type: 'refHighlight', sha: 'tip', lane: 0 },
     { type: 'selectRow', sha: 'abc' }
   ])
   assert.equal(selected.selectedSha, 'abc')
-  assert.equal(selected.highlightSha, null, '行选中清空定位高亮')
-  assert.equal(selected.emphasizeLane, null)
-
-  const highlighted = reduce(
-    { ...selected, layoutLaneOf: { abc: 2 } },
-    { type: 'refHighlight', sha: 'abc', lane: 2 }
-  )
-  assert.equal(highlighted.highlightSha, 'abc')
-  assert.equal(highlighted.emphasizeLane, 2)
-  // Pressing the same target again cancels both
-  const cancelled = reduce(highlighted, { type: 'refHighlight', sha: 'abc' })
-  assert.equal(cancelled.highlightSha, null)
-  assert.equal(cancelled.emphasizeLane, null)
+  assert.equal('highlightSha' in selected, false, '定位高亮状态已删除')
+  assert.equal('emphasizeLane' in selected, false, '泳道强调状态已删除')
 })
 
-test('TC-008-1 附：shaPress 揭示全 SHA 并清空高亮；WIP 行显示工作区变更文案', () => {
+test('TC-008-1 附：shaPress 揭示全 SHA；WIP 行显示工作区变更文案', () => {
   const pressed = run([{ type: 'selectRow', sha: 'abc' }, { type: 'shaPress', sha: 'abc', wipSha: 'WIP', wipLabel: 'Working changes' }])
   assert.equal(pressed.revealedSha, 'abc')
   assert.equal(pressed.selectedSha, 'abc')
-  assert.equal(pressed.highlightSha, null)
   const wip = run([{ type: 'shaPress', sha: 'WIP', wipSha: 'WIP', wipLabel: 'Working changes' }])
   assert.equal(wip.revealedSha, 'Working changes')
 })
@@ -80,7 +67,6 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   const blockA = { start: 0, raw: 200, commits: [{ sha: 'h2', parents: [] }, { sha: 'h1', parents: [] }] }
   const loaded = run([
     { type: 'windowLoading', direction: 'older' },
-    { type: 'refHighlight', sha: 'h2', lane: 0 },
     {
       type: 'windowLoaded',
       blocks: [blockA],
@@ -95,10 +81,9 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.equal(loaded.hasMoreOlder, true)
   assert.equal(loaded.windowSeed, null)
   assert.equal(loaded.loadingKind, null, '落地复位加载种类')
-  assert.equal(loaded.highlightSha, null, 'windowLoaded 不再写一次性高亮（聚焦由 branchFilter 派生）')
+  assert.equal('highlightSha' in loaded, false, '状态里不再有一次性高亮')
 
-  const highlighted = reduce(loaded, { type: 'refHighlight', sha: 'h1', lane: 1 })
-  const expanded = reduce(highlighted, { type: 'toggleRefsExpand', sha: 'h1' })
+  const expanded = reduce(loaded, { type: 'toggleRefsExpand', sha: 'h1' })
   const appended = reduce(expanded, {
     type: 'windowLoaded',
     blocks: [...loaded.blocks, { start: 200, raw: 200, commits: [] }],
@@ -109,9 +94,8 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.equal(appended.blocks.length, 2)
   assert.deepEqual(appended.windowSeed, { active: ['x'], upEdges: [], laneCount: 1 })
   assert.equal(appended.hasMoreOlder, false)
-  assert.equal(appended.highlightSha, 'h1', '追加保留 refs 高亮（REQ-013）')
   assert.equal(appended.expandedRefsSha, 'h1', '追加保留展开行')
-  assert.equal(appended.emphasizeLane, 1, '追加保留泳道强调')
+  assert.equal('emphasizeLane' in appended, false, '泳道强调状态已删除')
 })
 
 test('TC-008-1 附：搜索状态（输入/大小写/正则开关/非法正则不发请求）', () => {
@@ -158,21 +142,20 @@ test('TC-008-1 附：错误分级（noContext / hostTooOld 无重试 / hostUnava
 
 test('TC-008-1 附：仓库/分支切换重置会话状态', () => {
   const dirty = run([
-    { type: 'selectRow', sha: 'abc' },
-    { type: 'refHighlight', sha: 'abc', lane: 1 }
+    { type: 'selectRow', sha: 'abc' }
   ])
   const switched = reduce(dirty, { type: 'repoSwitch', repoKey: 'sub' })
   assert.equal(switched.repoKey, 'sub')
   assert.equal(switched.selectedSha, null)
-  assert.equal(switched.highlightSha, null)
+  assert.equal('highlightSha' in switched, false)
   assert.equal(switched.search, '')
   assert.equal(switched.files.status, 'idle')
 })
 
 test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留分支列表与布局', () => {
   const branchList = [
-    { name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null },
-    { name: 'feature', sha: 'f1', isHead: false, ahead: 0, behind: 0, worktree: null }
+    { name: 'main', sha: 'h1', isHead: true },
+    { name: 'feature', sha: 'f1', isHead: false }
   ]
   const dirty = run([
     { type: 'repoLoaded', repoKey: '', branchList },
@@ -182,7 +165,6 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
     { type: 'searchInput', value: 'abc' },
     { type: 'searchInvalid', error: 'bad regex' },
     { type: 'selectRow', sha: 'h1' },
-    { type: 'refHighlight', sha: 'h1', lane: 0 },
     { type: 'toggleRefsExpand', sha: 'h1' },
     { type: 'shaPress', sha: 'h1', wipSha: 'WIP', wipLabel: 'Working changes' },
     { type: 'filesLoaded', files: [{ path: 'a.txt', status: 'M' }], summary: null },
@@ -196,8 +178,8 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   assert.equal(next.searchInvalid, false, '非法搜索标记清空')
   assert.equal(next.searchError, '', '搜索错误清空')
   assert.equal(next.selectedSha, null, '旧选中清空（默认选中由控制器重新落位）')
-  assert.equal(next.highlightSha, null, '临时高亮清空')
-  assert.equal(next.emphasizeLane, null, '泳道强调清空')
+  assert.equal('highlightSha' in next, false, '临时高亮状态已删除')
+  assert.equal('emphasizeLane' in next, false, '泳道强调状态已删除')
   assert.equal(next.expandedRefsSha, null, '展开行清空')
   assert.equal(next.revealedSha, null, 'SHA 提示清空')
   assert.equal(next.files.status, 'idle', '下区文件清空')
@@ -335,7 +317,7 @@ function dirtySession() {
     { type: 'workspace', workspaceId: 'ws-1' },
     { type: 'reposLoaded', repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }] },
     { type: 'repoSelected', repoKey: '' },
-    { type: 'repoLoaded', repoKey: '', branchList: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }] },
+    { type: 'repoLoaded', repoKey: '', branchList: [{ name: 'main', sha: 'h1', isHead: true }] },
     {
       type: 'windowLoaded',
       blocks: [
@@ -347,10 +329,9 @@ function dirtySession() {
       ],
       commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '', statistics: null }],
       hasMoreOlder: true,
-      windowSeed: { active: ['gone'], upEdges: [], laneCount: 1 },
-      highlightSha: 'h1'
+      windowSeed: { active: ['gone'], upEdges: [], laneCount: 1 }
     },
-    { type: 'wipLoaded', wip: { files: [{ path: 'w.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 }, branchInfo: null } },
+    { type: 'wipLoaded', wip: { files: [{ path: 'w.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 } } },
     { type: 'branchSwitch', branch: 'main' },
     { type: 'searchInput', value: 'abc' },
     { type: 'windowLoading', direction: 'older' },
@@ -379,8 +360,8 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.equal(reset.error, null)
   assert.equal(reset.search, '')
   assert.equal(reset.selectedSha, null)
-  assert.equal(reset.highlightSha, null)
-  assert.equal(reset.emphasizeLane, null)
+  assert.equal('highlightSha' in reset, false, '已删除的高亮字段不再出现')
+  assert.equal('emphasizeLane' in reset, false, '已删除的泳道强调字段不再出现')
   assert.equal(reset.expandedRefsSha, null)
   assert.equal(reset.revealedSha, null)
   assert.equal(reset.files.status, 'idle')
@@ -502,7 +483,7 @@ test('TC-001 边界：workspaceReset 清空路径、远端地址与远端仓库�
 
 // ---- DP-20261130-06 (REQ-013): window snapshots keep the view references inside the window ----
 
-/** A loaded window whose refs highlight, expanded refs row, lane emphasis and selection are set. */
+/** A loaded window whose expanded refs row and selection are set. */
 function viewStateWithWindow() {
   return run([
     {
@@ -513,7 +494,6 @@ function viewStateWithWindow() {
       windowSeed: null
     },
     { type: 'selectRow', sha: 'h1' },
-    { type: 'refHighlight', sha: 'h1', lane: 0 },
     { type: 'toggleRefsExpand', sha: 'h1' }
   ])
 }
@@ -529,43 +509,61 @@ function snapshotAction(blocks) {
   }
 }
 
-test('TC-013-1 正常：追加一块后 refs 高亮、展开行、泳道强调与选中行保持不变', () => {
+test('TC-013-1 正常：追加一块后展开行与选中行保持不变', () => {
   const before = viewStateWithWindow()
-  assert.equal(before.highlightSha, 'h1', '前置：高亮已设置')
-  assert.equal(before.emphasizeLane, 0)
   assert.equal(before.expandedRefsSha, 'h1')
   assert.equal(before.selectedSha, 'h1')
   const appended = reduce(before, snapshotAction([...before.blocks, { start: 200, raw: 200, commits: [] }]))
   assert.equal(appended.blocks.length, 2, '前置：块已追加')
-  assert.equal(appended.highlightSha, 'h1', 'refs 高亮保留')
-  assert.equal(appended.emphasizeLane, 0, '泳道强调保留')
   assert.equal(appended.expandedRefsSha, 'h1', '展开行保留')
   assert.equal(appended.selectedSha, 'h1', '选中行保留')
+  assert.equal('highlightSha' in appended, false)
+  assert.equal('emphasizeLane' in appended, false)
 })
 
-test('TC-013-2 边界：前插与统计重拉（同一 windowLoaded 形状）同样保留三者', () => {
+test('TC-013-2 边界：前插与统计重拉（同一 windowLoaded 形状）同样保留', () => {
   const before = viewStateWithWindow()
   const prepended = reduce(before, snapshotAction([{ start: 0, raw: 200, commits: [] }, ...before.blocks]))
-  assert.equal(prepended.highlightSha, 'h1')
-  assert.equal(prepended.emphasizeLane, 0)
   assert.equal(prepended.expandedRefsSha, 'h1')
   const refetched = reduce(prepended, snapshotAction(prepended.blocks))
-  assert.equal(refetched.highlightSha, 'h1')
-  assert.equal(refetched.emphasizeLane, 0)
   assert.equal(refetched.expandedRefsSha, 'h1')
+  assert.equal(refetched.selectedSha, 'h1')
 })
 
-test('TC-013-3 异常：resetView 的首载清空临时高亮三者（锚点高亮改由 branchFilter 派生）', () => {
+test('TC-013-3 异常：resetView 的首载清空展开行，动作里的旧锚点字段被忽略', () => {
   const before = viewStateWithWindow()
   const reset = reduce(before, {
     ...snapshotAction([{ start: 0, raw: 200, commits: [] }]),
     resetView: true,
     highlightSha: 'anchor'
   })
-  assert.equal(reset.highlightSha, null, '重置路径清空临时高亮，动作里的旧锚点字段被忽略')
   assert.equal(reset.expandedRefsSha, null, '展开行清空')
-  assert.equal(reset.emphasizeLane, null, '泳道强调清空')
+  assert.equal('highlightSha' in reset, false, '旧锚点字段不写回状态')
   assert.equal(reset.selectedSha, 'h1', '选中不在 reducer 内清除（由重置路径 selectRow/clearSelection 处理）')
-  const plain = reduce(before, { ...snapshotAction(before.blocks), resetView: true })
-  assert.equal(plain.highlightSha, null, '无锚点时同样清空')
+})
+
+// ---- DP-20261201-04 (REQ-001): the worktree press state is gone with its entry point ----
+
+test('TC-007 存储-1 正常：初始状态与行选中结果不含 highlightSha/emphasizeLane', () => {
+  const state = initialPanelState()
+  assert.equal('highlightSha' in state, false)
+  assert.equal('emphasizeLane' in state, false)
+  const selected = reduce(state, { type: 'selectRow', sha: 'abc' })
+  assert.equal('highlightSha' in selected, false)
+  assert.equal('emphasizeLane' in selected, false)
+})
+
+test('TC-007 存储-2 边界：窗口追加/前插不产生泳道强调', () => {
+  const before = viewStateWithWindow()
+  const appended = reduce(before, snapshotAction([...before.blocks, { start: 200, raw: 200, commits: [] }]))
+  const prepended = reduce(before, snapshotAction([{ start: 0, raw: 200, commits: [] }, ...before.blocks]))
+  for (const state of [appended, prepended]) {
+    assert.equal('emphasizeLane' in state, false)
+    assert.equal('highlightSha' in state, false)
+  }
+})
+
+test('TC-007 存储-3 异常：已删除的 refHighlight 动作走默认分支返回原状态', () => {
+  const state = initialPanelState()
+  assert.equal(reduce(state, { type: 'refHighlight', sha: 'abc', lane: 1 }), state)
 })

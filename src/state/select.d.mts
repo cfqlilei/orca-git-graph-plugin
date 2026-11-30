@@ -1,10 +1,16 @@
 // TS-side declarations for state/select.mjs (panel selectors, REQ-005 / REQ-007 / REQ-009).
+import type { RefEntry } from '../logic/refs-cell.mjs'
 
 export declare function colWidthOf(colWidths: Record<string, number>, colId: string, widthScale: number): number
 
 export declare function graphColumnWidth(laneCount: number, slotPx: number): number
 
 export declare function graphWidthOf(laneCount: number, slotPx: number, overridePx: number | null | undefined): number
+
+export declare function refsCellOf(row: { kind: 'commit' | 'wip'; refs: string[] }): {
+  primary: RefEntry | null
+  extra: number
+}
 
 export declare function autofitRowsOf(rows: Array<{
   kind: 'commit' | 'wip'
@@ -17,13 +23,6 @@ export declare function autofitRowsOf(rows: Array<{
   insertions: number | null
   deletions: number | null
 }>): Array<Record<string, string>>
-
-export declare function refsAuxPx(row: {
-  ahead: number | null
-  behind: number | null
-  worktree: string | null
-  extra?: number
-}): number
 
 export declare function searchParamOf(
   compiled: { ok: boolean; text?: string; field?: string },

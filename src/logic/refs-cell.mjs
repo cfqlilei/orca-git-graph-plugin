@@ -1,13 +1,13 @@
 // Refs-cell pure functions (revamp 2 plan §6.2.3 refs column, REQ-003): classify the row's ref
-// decoration into one primary badge plus an extra count, with display helpers — the width-driven
-// pre-ellipsis (the host Badge cannot truncate, F-006; the budget comes from the caller's
-// effective column width minus the auxiliary element reservation, DP-20261129-09 REQ-004) and the
-// ahead/behind text. DP-20261129-09 REQ-003: the clip works in width units (CJK = 2), the same
-// scale autofit uses, so a fitted column width and its truncation budget agree.
+// decoration into one primary badge plus an extra count, and the shared text helpers — the unit
+// clip the message column budgets with (DP-20261129-09 REQ-003: CJK = 2 units, the same scale
+// autofit uses) and the tooltip label cap (REQ-006).
 // The worker expands 'HEAD -> x' into the whole plus the bare branch name; the bare name
 // duplicating the arrow form is skipped (the classifyRefs dedup rule, carried over unchanged).
 // Acceptance fixes (DP-20261129-07): fullRefsOf lists exactly the refs beyond the primary badge
-// (REQ-002) and ellipsizeLabel caps tooltip strings at the host label limit (REQ-006).
+// (REQ-002).
+// DP-20261201-04: the refs pre-ellipsis and the ahead/behind text are gone — the badge takes its
+// width from the column and CSS ellipsizes the overflow.
 
 /** 'HEAD -> ' arrow prefix length. */
 const ARROW = 'HEAD -> '
@@ -144,42 +144,15 @@ export function clipTextByUnits(text, maxUnits) {
   return out.join('') + '…'
 }
 
-/**
- * Pre-ellipsis a ref name for the non-truncating host Badge: the max comes from the caller's
- * width-driven budget in width units (refsBadgeBudget, REQ-001 DP-07; default keeps the legacy 16).
- * @param {string} name ref display name
- * @param {number} [max] maximum width-unit count (default 16)
- */
-export function ellipsizeRef(name, max = 16) {
-  return clipTextByUnits(name, max)
-}
-
 /** Host label prop hard cap (characters) — tooltips beyond it are rejected by the tree validator. */
 export const LABEL_MAX_CHARS = 1024
 
 /**
- * Clip a tooltip string to the host label cap (REQ-006, DP-07): full values stay intact up to the
- * limit, longer ones pre-ellipsize.
+ * Pre-ellipsis a tooltip string for the host label cap: full values stay intact up to the limit,
+ * longer ones pre-ellipsize.
  * @param {string} text tooltip value
  * @param {number} [max] maximum character count (default the host label cap)
  */
 export function ellipsizeLabel(text, max = LABEL_MAX_CHARS) {
   return clipText(text, max)
-}
-
-/**
- * Ahead/behind display text: '↑2 ↓1' with only positive parts, '' when neither side has a count.
- * @param {number | null} ahead commits ahead of upstream (null without an upstream)
- * @param {number | null} behind commits behind upstream
- * @returns {string}
- */
-export function aheadBehindText(ahead, behind) {
-  const parts = []
-  if (ahead !== null && ahead > 0) {
-    parts.push(`↑${ahead}`)
-  }
-  if (behind !== null && behind > 0) {
-    parts.push(`↓${behind}`)
-  }
-  return parts.join(' ')
 }
