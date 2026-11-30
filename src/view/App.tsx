@@ -28,6 +28,7 @@ import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
 import { ColumnsMenu } from './ColumnsMenu'
 import { LowerRegion } from './LowerRegion'
+import { WorkspaceLocation } from './WorkspaceLocation'
 
 /** App props: one state snapshot plus the controller actions. */
 export interface AppProps {
@@ -340,7 +341,22 @@ export function App(props: AppProps) {
           />
         ) : null}
       </main>
-      <footer className="status-line muted">{state.workspaceId !== null ? t.ui.workspaceLoaded : t.ui.loading}</footer>
+      <WorkspaceLocation
+        path={state.workspacePath}
+        remoteUrl={state.remoteUrl}
+        // A folder project workspace has a path but no frame workspace id, so the path itself says
+        // whether the footer has something to show.
+        loading={state.workspacePath === null}
+        labels={{
+          loading: t.ui.loading,
+          copyPath: t.ui.copyPathLabel,
+          copyRemote: t.ui.copyRemoteLabel,
+          expand: t.ui.expandRemoteLabel,
+          collapse: t.ui.collapseRemoteLabel,
+          copied: t.ui.copiedLabel,
+          copyFailed: t.ui.copyFailed
+        }}
+      />
     </div>
   )
 }

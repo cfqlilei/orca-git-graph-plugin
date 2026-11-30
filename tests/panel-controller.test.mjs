@@ -50,6 +50,8 @@ function contextOf(workspaceId, extra = {}) {
  */
 function workspaceAnswers() {
   return {
+    'workspace.location': () => ({ path: '/ws/focused' }),
+    'repo.remote': (input) => ({ remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }),
     'repos.scan': (input) => ({
       repos: [{ key: '', name: `repo-${input.workspaceId}`, relPath: '', branch: 'main', head: `head-${input.workspaceId}`, isSubmodule: false }],
       revision: 'r'
@@ -177,6 +179,8 @@ function require_state_reducer(state, action) {
 function baseAnswers(overrides = {}) {
   return {
     ping: { ok: true },
+    'workspace.location': () => ({ path: '/ws/focused' }),
+    'repo.remote': (input) => ({ remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }),
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }], revision: 'r' },
     'branches.list': {
       branches: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }],
@@ -199,7 +203,7 @@ test('TC-008-1 正常：loadAll 读上下文 → ping → 扫仓 → 默认根�
   assert.equal(state.commits.length, 1)
   assert.equal(state.selectedSha, 'h1', '默认选中 HEAD 行')
   const names = h.api.calls.map((call) => call.name)
-  assert.deepEqual(names.slice(0, 5), ['ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'])
+  assert.deepEqual(names.slice(0, 6), ['workspace.location', 'ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'])
   const files = h.api.calls.find((call) => call.name === 'commit.files')
   assert.deepEqual(files.input, { workspaceId: 'ws-1', repoKey: '', sha: 'h1' })
   assert.equal(h.getState().files.status, 'ready')
@@ -673,13 +677,14 @@ test('TC-201-1 正常：切换工作区自动跟随并重载新工作区的根�
   assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '下区来自新工作区')
   const switched = h.api.calls.slice(before)
   assert.deepEqual(
-    switched.map((call) => call.name).slice(0, 5),
-    ['ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'],
-    '切换后从能力探针开始重载'
+    switched.map((call) => call.name).slice(0, 6),
+    ['workspace.location', 'ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'],
+    '切换后从工作区路径与能力探针开始重载'
   )
-  for (const call of switched) {
+  for (const call of switched.filter((item) => item.name !== 'workspace.location')) {
     assert.equal(call.input.workspaceId, 'ws-2', `${call.name} 一律带新工作区`)
   }
+  assert.deepEqual(switched.find((item) => item.name === 'workspace.location').input, {}, '路径由 worker 自行解析，不带面板侧 id')
 })
 
 test('TC-201-2 边界：新工作区无根仓时选中第一条仓库', async () => {
@@ -741,10 +746,11 @@ test('TC-202-1 正常：同一工作区的事件（终端变动/订阅重放）�
   assert.equal(h.getState(), before, '状态对象引用不变（零动作）')
 })
 
-test('TC-202-2 边界：无 workspaceId 的旧上下文只在分支或显示名变化时视为切换', async () => {
+test('TC-202-2 边界：无 workspaceId 的上下文只在分支或显示名变化时视为切换', async () => {
   const h = harness({ readContext: { branch: 'main', displayName: 'Main' }, answers: baseAnswers() })
   await h.controller.loadAll()
-  assert.equal(h.getState().error.kind, 'noContext', '前置：面板拿不到工作区 id')
+  assert.equal(h.getState().folderWorkspace, true, '前置：无 id 的上下文按文件夹项目工作区处理')
+  const calls = h.api.calls.length
   const dispatches = h.dispatches.length
   h.controller.onWorkspaceChanged({ context: { branch: 'main', displayName: 'Main', terminals: [{ id: 't1' }] } })
   await flush()
@@ -752,7 +758,11 @@ test('TC-202-2 边界：无 workspaceId 的旧上下文只在分支或显示名�
   h.controller.onWorkspaceChanged({ context: { branch: 'main', displayName: 'Renamed' } })
   await flush()
   assert.ok(h.dispatches.length > dispatches, '显示名变化 → 视为切换')
-  assert.equal(h.api.calls.length, 0, '无 workspaceId 的上下文不发数据请求')
+  assert.deepEqual(
+    h.api.calls.slice(calls).map((call) => call.name),
+    ['workspace.location'],
+    '无 id 的上下文只读取路径，不发 git 请求'
+  )
 })
 
 test('TC-202-3 异常：空载荷按无上下文处理且不抛错', async () => {
@@ -783,7 +793,11 @@ test('TC-203-1 正常：切到文件夹工作区显示空态且不发 git 请求
   assert.deepEqual(state.repos, [])
   assert.deepEqual(state.commits, [])
   assert.equal(state.loading, false)
-  assert.equal(h.api.calls.length, calls, '文件夹工作区不发 ping / repos.scan / graph.load')
+  assert.equal(state.remoteUrl, null, '切换清空旧工作区远端')
+  const switched = h.api.calls.slice(calls)
+  assert.deepEqual(switched.map((call) => call.name), ['workspace.location'], '文件夹工作区只读取路径，不发 git 请求')
+  assert.deepEqual(switched[0].input, {}, '路径由 worker 自行解析，不带面板侧 id')
+  assert.equal(state.workspacePath, '/ws/focused', '文件夹工作区同样显示路径')
 })
 
 test('TC-203-2 边界：首次加载即文件夹工作区得到同一空态并保留 workspaceId', async () => {
@@ -794,7 +808,9 @@ test('TC-203-2 边界：首次加载即文件夹工作区得到同一空态并�
   assert.equal(state.workspaceId, 'folder:ws-1')
   assert.equal(state.repoKey, null)
   assert.equal(state.loading, false)
-  assert.equal(h.api.calls.length, 0)
+  assert.deepEqual(h.api.calls.map((call) => call.name), ['workspace.location'], '只读取路径，不发 git 请求')
+  assert.deepEqual(h.api.calls[0].input, {}, '路径由 worker 自行解析，不带面板侧 id')
+  assert.equal(state.workspacePath, '/ws/focused')
 })
 
 test('TC-203-3 异常：文件夹态切回 Git 工作区恢复加载并清空空态', async () => {
@@ -832,7 +848,50 @@ test('TC-203-4 边界：已加载 Git 工作区后仅靠刷新进入文件夹工
   assert.equal(state.selectedSha, null)
   assert.equal(state.files.status, 'idle')
   assert.deepEqual(state.files.files, [])
-  assert.equal(h.api.calls.length, calls, '文件夹工作区不发 git 请求')
+  const switched = h.api.calls.slice(calls)
+  assert.deepEqual(switched.map((call) => call.name), ['workspace.location'], '文件夹工作区不发 git 请求')
+  assert.equal(state.workspacePath, '/ws/focused')
+  assert.equal(state.remoteUrl, null, '旧工作区远端不残留')
+})
+
+test('TC-203-5 正常：帧上下文缺 workspaceId（文件夹项目工作区）显示文件夹空态并显示路径', async () => {
+  const h = harness({
+    readContext: { branch: null, displayName: 'project', terminals: [] },
+    answers: baseAnswers()
+  })
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, true, '无帧 id 的上下文按文件夹项目工作区处理')
+  assert.equal(state.workspaceId, null, '帧投影剥离了路径型 raw id')
+  assert.equal(state.repoKey, null)
+  assert.deepEqual(state.repos, [])
+  assert.deepEqual(state.commits, [])
+  assert.equal(state.loading, false)
+  assert.equal(state.workspacePath, '/ws/focused', '路径由 worker 自行解析')
+  assert.deepEqual(h.api.calls.map((call) => call.name), ['workspace.location'], '只读取路径，不发 ping/git 请求')
+  assert.deepEqual(h.api.calls[0].input, {})
+})
+
+test('TC-203-6 边界：刷新进入无 id 的文件夹项目工作区，旧会话与远端清空', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().repoKey, '', '前置：旧工作区已加载根仓库')
+  assert.equal(h.getState().files.status, 'ready', '前置：旧下区已就绪')
+  const calls = h.api.calls.length
+  context = { branch: null, displayName: 'project' }
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, true)
+  assert.equal(state.workspaceId, null)
+  assert.equal(state.repoKey, null)
+  assert.deepEqual(state.repos, [])
+  assert.deepEqual(state.commits, [])
+  assert.equal(state.selectedSha, null)
+  assert.equal(state.files.status, 'idle')
+  assert.equal(state.remoteUrl, null, '旧远端不残留')
+  assert.equal(state.workspacePath, '/ws/focused', '重置后仍写入路径')
+  assert.deepEqual(h.api.calls.slice(calls).map((call) => call.name), ['workspace.location'])
 })
 
 test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重置', async () => {
@@ -1111,5 +1170,155 @@ test('TC-207-3 异常：空上下文后切回 Git 工作区清掉提示并正常
   assert.equal(state.error, null)
   assert.equal(state.workspaceId, 'ws-2')
   assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'])
+})
+
+// ---- DP-20261201-01 (REQ-001 / REQ-004 / REQ-005 / REQ-006 / REQ-007): footer path and remote ----
+
+test('TC-001-1 正常：loadAll 请求工作区路径并写入状态', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const call = h.api.calls.find((item) => item.name === 'workspace.location')
+  assert.deepEqual(call.input, {}, '路径由 worker 自行解析，不带面板侧 id')
+  assert.equal(h.getState().workspacePath, '/ws/focused')
+})
+
+test('TC-001-3 异常：路径请求失败令 workspacePath 为 null 且不阻断图数据加载', async () => {
+  const h = harness({ answers: baseAnswers({ 'workspace.location': new Error('workspace.list failed') }) })
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.workspacePath, null)
+  assert.equal(state.error, null, '展示元数据失败不进入错误态')
+  assert.equal(state.commits.length, 1)
+  assert.equal(state.selectedSha, 'h1', '默认选中照常完成')
+  assert.equal(state.files.status, 'ready')
+})
+
+test('TC-004-1 正常：仓库加载后按 key 请求远端并写入 origin 地址', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'repo.remote': {
+        remotes: [
+          { name: 'upstream', url: 'git@example.com:team/up.git' },
+          { name: 'origin', url: 'git@example.com:me/fork.git' }
+        ]
+      }
+    })
+  })
+  await h.controller.loadAll()
+  const call = h.api.calls.find((item) => item.name === 'repo.remote')
+  assert.deepEqual(call.input, { workspaceId: 'ws-1', repoKey: '' })
+  assert.equal(h.getState().remoteUrl, 'git@example.com:me/fork.git', 'origin 优先')
+  assert.equal(h.getState().remoteRepoKey, '')
+})
+
+test('TC-004-2 边界：切分支不重复请求 repo.remote，工具栏刷新（再次 loadAll）重新请求', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const before = h.api.calls.filter((item) => item.name === 'repo.remote').length
+  assert.equal(before, 1, '前置：仓库首次选中取一次远端')
+  await h.controller.switchBranch('feature')
+  assert.equal(h.api.calls.filter((item) => item.name === 'repo.remote').length, before, '分支切换与远端无关')
+  // The toolbar refresh is the manual path to a changed remote config (plan §6.3.3 refresh table)
+  await h.controller.loadAll()
+  assert.equal(h.api.calls.filter((item) => item.name === 'repo.remote').length, before + 1, '刷新重新读取远端')
+})
+
+test('TC-004-3 异常：repo.remote 失败令 remoteUrl 为 null 且图数据仍就绪', async () => {
+  const h = harness({ answers: baseAnswers({ 'repo.remote': new Error('git.remotes failed') }) })
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.remoteUrl, null)
+  assert.equal(state.remoteRepoKey, '', '失败也记录仓库键，避免重复请求')
+  assert.equal(state.error, null)
+  assert.equal(state.commits.length, 1)
+  assert.equal(state.selectedSha, 'h1')
+})
+
+test('TC-006-2 边界：文件夹工作区不请求 repo.remote', async () => {
+  const h = harness({ readContext: contextOf('folder:notes'), answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.getState().folderWorkspace, true)
+  assert.equal(h.api.calls.some((item) => item.name === 'repo.remote'), false)
+  assert.equal(h.getState().remoteUrl, null)
+})
+
+test('TC-008-1 正常：切换工作区先清空旧路径与远端，再由新工作区重新载入', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({ 'workspace.location': () => ({ path: `/ws/${context.workspaceId}` }) })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspacePath, '/ws/ws-1', '前置：旧路径已载入')
+  assert.equal(h.getState().remoteUrl, 'git@ws-1', '前置：旧远端已载入')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspacePath, '/ws/ws-2', '新工作区路径')
+  assert.equal(state.remoteUrl, 'git@ws-2', '新工作区远端')
+  assert.equal(state.remoteRepoKey, '')
+  assert.equal(
+    h.api.calls.filter((item) => item.name === 'repo.remote' && item.input.workspaceId === 'ws-2').length,
+    1,
+    '新工作区重新取远端'
+  )
+})
+
+test('TC-008-2 边界：切换仓库保持路径并更新远端', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'repos.scan': {
+        repos: [
+          { key: '', name: 'root', relPath: '', branch: 'main', head: 'h1', isSubmodule: false },
+          { key: 'sub', name: 'sub', relPath: 'sub', branch: 'main', head: 'h2', isSubmodule: false }
+        ],
+        revision: 'r'
+      },
+      'repo.remote': (input) => ({
+        remotes: [{ name: 'origin', url: `git@${input.repoKey === '' ? 'root' : input.repoKey}` }]
+      })
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().remoteUrl, 'git@root')
+  await h.controller.switchRepo('sub')
+  const state = h.getState()
+  assert.equal(state.workspacePath, '/ws/focused', '路径不随仓库切换变化')
+  assert.equal(state.remoteUrl, 'git@sub')
+  assert.equal(state.remoteRepoKey, 'sub')
+})
+
+test('TC-008-3 异常：旧工作区迟到的远端响应不覆盖新工作区', async () => {
+  let releaseRemote
+  const gateRemote = new Promise((resolve) => {
+    releaseRemote = resolve
+  })
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({
+      'repo.remote': async (input) => {
+        if (input.workspaceId === 'ws-1') {
+          await gateRemote
+          return { remotes: [{ name: 'origin', url: 'git@stale' }] }
+        }
+        return { remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }
+      }
+    })
+  })
+  const first = h.controller.loadAll()
+  await flush()
+  assert.equal(h.getState().selectedSha, 'h1', '前置：旧工作区页面与默认选中已就绪')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  releaseRemote()
+  await first
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.equal(state.remoteUrl, 'git@ws-2', '旧远端响应被代次丢弃')
+  assert.equal(state.remoteRepoKey, '')
 })
 

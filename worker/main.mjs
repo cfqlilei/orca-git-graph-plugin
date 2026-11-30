@@ -1,10 +1,12 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
 // over the host's read-only git methods plus the editor diff action (host API minor 13, plan
-// DP-20261130-04 §6.3.3). Command surface: ping / repos.scan / branches.list / graph.load /
-// commit.files / file.openDiff / wip.status.
-// The worker runs no git and watches no files: repositories, history, refs and status come from
-// `host.call('git.*', { workspaceId, repo })`, and file diffs open through the host's editor action,
-// so local, SSH and paired workspaces share one path.
+// DP-20261130-04 §6.3.3) and the footer metadata reads (plan DP-20261201-01 §6.3.3). Command
+// surface: ping / repos.scan / branches.list / graph.load / commit.files / file.openDiff /
+// wip.status / workspace.location / repo.remote.
+// The worker runs no git and watches no files: repositories, history, refs, status and remotes come
+// from `host.call('git.*', { workspaceId, repo })`, the focused workspace path from the worker's own
+// `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's editor
+// action, so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -153,5 +155,35 @@ export default async function activate(orca) {
   // Working-tree status: rows carry the staged/unstaged sides, the summary the file counts.
   orca.panels.handle('wip.status', async (input) => {
     return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
+  })
+
+  // Focused workspace path for the footer. The worker resolves the focus itself: the frame
+  // projection strips raw workspace ids (folder project workspaces, whose id embeds the path), so
+  // only the worker sees them. `workspace.readContext` and `workspace.list` agree on that id, and
+  // the row whose id matches exactly supplies the path; no focused workspace or no matching row is
+  // an error.
+  orca.panels.handle('workspace.location', async () => {
+    const context = await orca.host.call('workspace.readContext')
+    if (!context || typeof context.workspaceId !== 'string') {
+      throw new Error('no focused workspace')
+    }
+    const list = await orca.host.call('workspace.list', {})
+    const row = list.workspaces.find((item) => item.id === context.workspaceId)
+    if (!row) {
+      throw new Error(`workspace not listed: ${context.workspaceId}`)
+    }
+    return { path: row.path }
+  })
+
+  // Selected repository's remotes for the footer: a host without `git.remotes` (pre-1.14) answers
+  // an empty list, which hides the expand toggle instead of failing the panel.
+  orca.panels.handle('repo.remote', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    if (!orca.host.has('git.remotes')) {
+      return { remotes: [] }
+    }
+    const answer = await orca.host.call('git.remotes', { workspaceId, repo })
+    return { remotes: answer.remotes }
   })
 }

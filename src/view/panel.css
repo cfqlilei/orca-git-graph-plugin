@@ -575,3 +575,52 @@ body.col-resizing * {
   flex: 0 0 auto;
   font-size: 10px;
 }
+
+/* Footer identity strip (DP-20261201-01): the path row keeps the last segment pinned while the
+   leading text ellipsizes, and the remote row is appended only while expanded. */
+.workspace-location {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.location-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.location-path,
+.location-remote {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.location-head {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.location-tail {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.location-copy,
+.location-toggle {
+  display: inline-flex;
+  align-items: center;
+}
+
+.location-copy svg {
+  width: 12px;
+  height: 12px;
+}
+
+.location-feedback {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}

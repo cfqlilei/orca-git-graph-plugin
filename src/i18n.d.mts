@@ -38,7 +38,12 @@ export interface Strings {
     wipBadge: string
     worktreeLabel: string
     rootRepoSuffix: string
-    workspaceLoaded: string
+    copyPathLabel: string
+    copyRemoteLabel: string
+    expandRemoteLabel: string
+    collapseRemoteLabel: string
+    copiedLabel: string
+    copyFailed: string
     shaRevealLabel: string
     dismiss: string
     lowerRegionTitle: string

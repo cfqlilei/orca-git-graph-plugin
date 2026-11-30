@@ -98,9 +98,19 @@ async function activated(options = {}) {
   return orca
 }
 
-test('TC-004-1 正常：七个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/file.openDiff/wip.status）', async () => {
+test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/file.openDiff/wip.status/workspace.location/repo.remote）', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'file.openDiff', 'wip.status']) {
+  for (const name of [
+    'ping',
+    'repos.scan',
+    'branches.list',
+    'graph.load',
+    'commit.files',
+    'file.openDiff',
+    'wip.status',
+    'workspace.location',
+    'repo.remote'
+  ]) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
 })
@@ -246,6 +256,101 @@ test('TC-004-1 正常：wip.status 走 git.status，投影出文件行与汇总'
   assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
 })
 
+// ---- DP-20261201-01 (REQ-001 / REQ-005 / REQ-006): footer workspace path and repository remotes ----
+
+/** Raw id of a folder project workspace (the frame projection strips it; the worker sees it). */
+const FOLDER_PROJECT_ID = 'repo-1::/work/project'
+
+/** Host workspaces answer: two git workspaces and two folder workspaces. */
+function workspaceListAnswer() {
+  return {
+    workspaces: [
+      { id: 'ws-1', kind: 'git', path: '/work/repo', branch: 'main' },
+      { id: 'ws-2', kind: 'git', path: '/work/other', branch: 'main' },
+      { id: 'folder:notes', kind: 'folder', path: '/work/notes', branch: null },
+      { id: FOLDER_PROJECT_ID, kind: 'folder', path: '/work/project', branch: null }
+    ]
+  }
+}
+
+test('TC-001-1 正常：workspace.location 由 worker 解析聚焦 id，再从 workspace.list 精确取路径', async () => {
+  const orca = await activated({
+    answers: baseAnswers({
+      'workspace.readContext': { workspaceId: 'ws-2', branch: 'main', displayName: 'other', terminals: [] },
+      'workspace.list': workspaceListAnswer()
+    })
+  })
+  const result = await orca.handlers.get('workspace.location')({}, ctx)
+  assert.deepEqual(result, { path: '/work/other' })
+  assert.deepEqual(orca.hostCalls.map((call) => call.method), ['workspace.readContext', 'workspace.list'])
+  assert.deepEqual(orca.hostCalls[1].params, {})
+})
+
+test('TC-001-2 边界：文件夹工作区同样返回路径', async () => {
+  const orca = await activated({
+    answers: baseAnswers({
+      'workspace.readContext': { workspaceId: 'folder:notes', branch: null, displayName: 'notes', terminals: [] },
+      'workspace.list': workspaceListAnswer()
+    })
+  })
+  const result = await orca.handlers.get('workspace.location')({}, ctx)
+  assert.deepEqual(result, { path: '/work/notes' })
+})
+
+test('TC-001-4 边界：文件夹项目工作区的 raw id 被帧投影剥离，worker 仍按聚焦 id 匹配', async () => {
+  const orca = await activated({
+    answers: baseAnswers({
+      'workspace.readContext': { workspaceId: FOLDER_PROJECT_ID, branch: null, displayName: 'project', terminals: [] },
+      'workspace.list': workspaceListAnswer()
+    })
+  })
+  const result = await orca.handlers.get('workspace.location')({}, ctx)
+  assert.deepEqual(result, { path: '/work/project' })
+})
+
+test('TC-001-3 异常：workspace.list 未返回聚焦 id 时抛错（不猜路径）', async () => {
+  const orca = await activated({
+    answers: baseAnswers({
+      'workspace.readContext': { workspaceId: 'ws-9', branch: 'main', displayName: 'gone', terminals: [] },
+      'workspace.list': workspaceListAnswer()
+    })
+  })
+  await assert.rejects(() => orca.handlers.get('workspace.location')({}, ctx), /workspace not listed: ws-9/)
+})
+
+test('TC-001 异常：无聚焦工作区时抛错且不调用 workspace.list', async () => {
+  const orca = await activated({
+    answers: baseAnswers({ 'workspace.readContext': null, 'workspace.list': workspaceListAnswer() })
+  })
+  await assert.rejects(() => orca.handlers.get('workspace.location')({}, ctx), /no focused workspace/)
+  assert.deepEqual(orca.hostCalls.map((call) => call.method), ['workspace.readContext'])
+})
+
+test('TC-004-1 正常：repo.remote 把 workspaceId/repo 转发给 git.remotes 并返回远端列表', async () => {
+  const remotes = [
+    { name: 'origin', url: 'git@example.com:me/repo.git' },
+    { name: 'upstream', url: 'https://example.com/team/repo.git' }
+  ]
+  const orca = await activated({ answers: baseAnswers({ 'git.remotes': { remotes } }) })
+  const result = await orca.handlers.get('repo.remote')({ workspaceId: 'ws-1', repoKey: 'pkg/sub' }, ctx)
+  assert.deepEqual(result, { remotes })
+  assert.deepEqual(orca.hostCalls, [{ method: 'git.remotes', params: { workspaceId: 'ws-1', repo: 'pkg/sub' } }])
+})
+
+test('TC-006-1 正常：宿主无 git.remotes 能力时返回空列表且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const result = await orca.handlers.get('repo.remote')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(result, { remotes: [] })
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-006-3 异常：repo.remote 缺 workspaceId/repoKey 时抛错且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'git.remotes': { remotes: [] } }) })
+  await assert.rejects(() => orca.handlers.get('repo.remote')({ repoKey: '' }, ctx), /workspaceId/)
+  await assert.rejects(() => orca.handlers.get('repo.remote')({ workspaceId: 'ws-1' }, ctx), /repoKey/)
+  assert.deepEqual(orca.hostCalls, [])
+})
+
 test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', async () => {
   const orca = await activated({ answers: baseAnswers() })
   const files = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2 }, ctx)
@@ -276,8 +381,12 @@ test('TC-004-1 正常：worker 不再向面板推送 graph.changed', async () =>
   assert.deepEqual(orca.posted, [])
 })
 
-test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行、fs 监听与 workspace.list 路径解析', () => {
-  const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/, /workspace\.list/]
+test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行与 fs 监听', () => {
+  // Deviation from the old gate (DP-20261201-01 §6.3.3): `workspace.location` must resolve the
+  // focused workspace through the host's `workspace.readContext` and read its path through the
+  // worker-only `workspace.list`, so that specific forbidden pattern is removed. Local git
+  // execution and fs watching stay forbidden.
+  const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/]
   const offenders = []
   /** Every .mjs/.mts/.ts/.tsx file under dir (recursive). */
   const walk = (dir) => {

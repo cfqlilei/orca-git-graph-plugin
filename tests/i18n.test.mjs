@@ -26,10 +26,16 @@ const UI_KEYS = [
   'caseToggleLabel',
   'changesTitleGap',
   'colFitLabel',
+  'collapseRemoteLabel',
   'columnsMenuTitle',
+  'copiedLabel',
+  'copyFailed',
+  'copyPathLabel',
+  'copyRemoteLabel',
   'dismiss',
   'emptyCommitsDesc',
   'emptyCommitsTitle',
+  'expandRemoteLabel',
   'fileBinary',
   'fileViewLabel',
   'fileViewList',
@@ -84,7 +90,6 @@ const UI_KEYS = [
   'widthWide',
   'wipBadge',
   'wipRowMessage',
-  'workspaceLoaded',
   'worktreeLabel'
 ].join(',')
 

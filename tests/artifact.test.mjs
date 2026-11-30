@@ -85,3 +85,17 @@ test('TC-209-3 异常：产物含文件夹空态中英文案，证明视图改�
   assert.equal(html.includes('Not a Git workspace'), true, '产物应含英文空态标题')
   assert.equal(html.includes('不是 Git 工作区'), true, '产物应含中文空态标题')
 })
+
+// ---- DP-20261201-01 (REQ-001 / REQ-004 / REQ-005): the footer path/remote row reached the artifact ----
+
+test('TC-009-1 正常：产物含底部路径与远端新文案，不再含旧状态文案', () => {
+  const html = decodeEscapes(readFileSync(join(repoRoot, 'panel.html'), 'utf8'))
+  for (const copy of ['Copy workspace path', 'Copy remote URL', 'Show remote URL', 'Hide remote URL', 'Copied', 'Copy failed']) {
+    assert.equal(html.includes(copy), true, `产物应含英文文案：${copy}`)
+  }
+  for (const copy of ['复制工作区路径', '复制远端地址', '展开远端地址', '收起远端地址', '已复制', '复制失败']) {
+    assert.equal(html.includes(copy), true, `产物应含中文文案：${copy}`)
+  }
+  assert.equal(html.includes('Workspace loaded'), false, '旧英文状态文案应已移除')
+  assert.equal(html.includes('已加载工作区'), false, '旧中文状态文案应已移除')
+})
