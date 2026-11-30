@@ -54,6 +54,7 @@ export interface Strings {
     noFilesDesc: string
     filesLoadFailed: string
     fileBinary: string
+    openDiffFailed: string
     selectFileHint: string
     selectedCommitLabel: string
     fileViewLabel: string

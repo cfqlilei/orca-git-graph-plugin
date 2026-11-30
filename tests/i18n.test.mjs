@@ -59,6 +59,7 @@ const UI_KEYS = [
   'noReposTitle',
   'noSearchResultDesc',
   'noSearchResultTitle',
+  'openDiffFailed',
   'panelTitle',
   'prefReadFailed',
   'prefSaveWarningTitle',

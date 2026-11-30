@@ -39,10 +39,8 @@ export interface PanelController {
   colFitPress(colId: string): void
   /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */
   fitColumn(colId: string): void
-  selectFile(path: string): Promise<void>
-  setDiffMode(mode: 'side-by-side' | 'inline'): Promise<void>
-  loadMoreHunks(): Promise<void>
-  retryDiff(): Promise<void>
+  /** Open one file's diff in an editor tab (the row highlight marks the last click). */
+  openFileDiff(sha: string, path: string, staged: boolean): Promise<void>
   retryFiles(): Promise<void>
   toggleDir(path: string): void
   setWidthPreset(preset: string): Promise<void>

@@ -124,7 +124,7 @@ function baseAnswers(overrides = {}) {
     'graph.load': { commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', statistics: { files: 1, insertions: 1, deletions: 0 } }], nextCursor: null, revision: 'r' },
     'wip.status': { files: [], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null },
     'commit.files': { files: [{ path: 'a.txt', status: 'M', add: 1, del: 1 }], summary: { add: 1, mod: 1, del: 0 } },
-    'commit.diff': { hunks: [{ header: '@@ -1 +1 @@', lines: ['-a', '+b'] }], hasMore: false, cursor: null, truncated: false },
+    'file.openDiff': { opened: true },
     ...overrides
   }
 }
@@ -312,19 +312,6 @@ test('TC-010 异常：storage 读写失败保留内存值并给出偏好提示�
   assert.equal(h.getState().prefWarning, 'storage down')
 })
 
-test('TC-010 正常：diff 模式切换写回用户设置；读设置失败给出提示', async () => {
-  const h = harness({ answers: baseAnswers() })
-  await h.controller.loadAll()
-  await h.controller.setDiffMode('inline')
-  assert.deepEqual({ ...h.api.settingsWrites.at(-1) }, { key: 'diffMode', value: 'inline' })
-  const failing = harness({ answers: baseAnswers() })
-  failing.api.settingsSet = async () => {
-    throw new Error('settings down')
-  }
-  await failing.controller.setDiffMode('inline')
-  assert.equal(failing.getState().prefWarning, 'settings down')
-})
-
 test('TC-008-1 附：gitChanged 事件按 workspace 匹配后去抖重拉当前页', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
@@ -338,27 +325,67 @@ test('TC-008-1 附：gitChanged 事件按 workspace 匹配后去抖重拉当前�
   assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before + 1)
 })
 
-test('TC-009-1 附：选中行加载文件；选中文件加载首个 diff 分片；续加载追加分片', async () => {
+test('TC-004-1 正常：点文件请求 file.openDiff（sha/path/staged 透传），保留行高亮且清空错误', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.openFileDiff('h1', 'a.txt', false)
+  const call = h.api.calls.filter((item) => item.name === 'file.openDiff').at(-1)
+  assert.deepEqual(call.input, { workspaceId: 'ws-1', repoKey: '', sha: 'h1', path: 'a.txt', staged: false })
+  assert.equal(h.getState().selectedFile, 'a.txt', '保留选中高亮')
+  assert.equal(h.getState().openError, null)
+})
+
+test('TC-004-2 边界：WIP 文件行按已暂存优先携带 staged 标记', async () => {
   const h = harness({
     answers: baseAnswers({
-      'commit.diff': (input) =>
-        input.cursor === 0
-          ? { hunks: [{ header: '@@ -1 +1 @@', lines: ['-a', '+b'] }], hasMore: true, cursor: 1, truncated: false }
-          : { hunks: [{ header: '@@ -9 +9 @@', lines: ['-c', '+d'] }], hasMore: false, cursor: null, truncated: false }
+      'wip.status': {
+        files: [
+          { path: 'staged.txt', staged: 'M', unstaged: null, untracked: false },
+          { path: 'unstaged.txt', staged: null, unstaged: 'M', untracked: false }
+        ],
+        summary: { add: 0, mod: 2, del: 0 },
+        branchInfo: { head: 'h1', ahead: 0, behind: 0 }
+      }
     })
   })
   await h.controller.loadAll()
-  await h.controller.selectRow('h1')
-  assert.equal(h.getState().files.status, 'ready')
-  await h.controller.selectFile('a.txt')
-  assert.equal(h.getState().diff.status, 'ready')
-  assert.equal(h.getState().diff.hunks.length, 1)
-  await h.controller.loadMoreHunks()
-  assert.equal(h.getState().diff.hunks.length, 2)
-  assert.equal(h.getState().diff.hasMore, false)
-  const diffCall = h.api.calls.filter((call) => call.name === 'commit.diff').at(-1)
-  assert.equal(diffCall.input.cursor, 1, '续加载带游标')
-  assert.equal(diffCall.input.path, 'a.txt')
+  assert.equal(h.getState().selectedSha, 'WIP')
+  const files = h.getState().files.files
+  assert.equal(files.find((file) => file.path === 'staged.txt').staged, true, '已暂存非空 → staged')
+  assert.equal(files.find((file) => file.path === 'unstaged.txt').staged, false, '仅未暂存 → unstaged')
+})
+
+test('TC-004-3 异常：宿主拒绝时写 openError，下一次点击清空', async () => {
+  const answers = baseAnswers({ 'file.openDiff': new Error('action_failed: not part of commit') })
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  await h.controller.openFileDiff('h1', 'a.txt', false)
+  assert.equal(h.getState().openError, 'action_failed: not part of commit')
+  answers['file.openDiff'] = { opened: true }
+  await h.controller.openFileDiff('h1', 'a.txt', false)
+  assert.equal(h.getState().openError, null)
+})
+
+test('TC-004-3 异常：过期点击的失败不写到新选中行的错误提示', async () => {
+  let release
+  const gate = new Promise((resolve) => {
+    release = resolve
+  })
+  const h = harness({
+    answers: baseAnswers({
+      'file.openDiff': async () => {
+        await gate
+        throw new Error('stale failure')
+      }
+    })
+  })
+  await h.controller.loadAll()
+  const pending = h.controller.openFileDiff('h1', 'a.txt', false)
+  await h.controller.selectRow('h2')
+  release()
+  await pending
+  assert.equal(h.getState().selectedSha, 'h2')
+  assert.equal(h.getState().openError, null, '过期失败不污染当前行')
 })
 
 test('TC-009-3 异常：过期响应（已切换选中行）丢弃，不覆盖当前下区', async () => {

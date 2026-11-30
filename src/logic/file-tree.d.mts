@@ -6,6 +6,8 @@ export interface FileEntryVM {
   add: number | null
   del: number | null
   noStat?: boolean
+  /** WIP rows only: the file has a staged side (opening prefers the staged diff). */
+  staged?: boolean
 }
 
 export interface FileTreeNode {

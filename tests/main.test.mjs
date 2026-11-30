@@ -27,7 +27,7 @@ function fakeOrca(options = {}) {
     posted,
     logs,
     hostCalls: calls,
-    api: { major: 1, minor: options.apiMinor ?? 12 },
+    api: { major: 1, minor: options.apiMinor ?? 13 },
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -92,6 +92,7 @@ function baseAnswers(overrides = {}) {
       modifiedContent: 'a\nb\n',
       path: 'a.txt'
     },
+    'editor.openDiff': { opened: true },
     ...overrides
   }
 }
@@ -103,9 +104,9 @@ async function activated(options = {}) {
   return orca
 }
 
-test('TC-004-1 正常：七个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/commit.diff/wip.status）', async () => {
+test('TC-004-1 正常：八个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/commit.diff/file.openDiff/wip.status）', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'commit.diff', 'wip.status']) {
+  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'commit.diff', 'file.openDiff', 'wip.status']) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
 })
@@ -117,8 +118,8 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
 })
 
-test('TC-004-1 正常：minor=12 时 ping ok，graph.load 默认不请求统计', async () => {
-  const orca = await activated({ answers: baseAnswers(), apiMinor: 12 })
+test('TC-004-1 正常：minor=13 时 ping ok，graph.load 默认不请求统计', async () => {
+  const orca = await activated({ answers: baseAnswers(), apiMinor: 13 })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')

@@ -64,13 +64,6 @@ async function boot(): Promise<void> {
     document.documentElement.classList.toggle('dark', payload.colorScheme !== 'light')
     controller.setTheme(payload.colorScheme)
   })
-  try {
-    const settings = await api.settingsGet()
-    controller.setDiffMode(settings.diffMode === 'inline' ? 'inline' : 'side-by-side')
-  } catch {
-    // A failed preference read keeps the default mode but surfaces the notice (never silent)
-    store.dispatch({ type: 'prefWarning', message: stringsFor(orca.locale).ui.prefReadFailed })
-  }
   createRoot(root as HTMLElement).render(<Root />)
   void controller.loadAll()
   window.addEventListener('beforeunload', () => controller.dispose())

@@ -32,11 +32,6 @@ function idleFiles() {
   return { status: 'idle', files: [], summary: null, error: null }
 }
 
-/** Idle diff state. */
-function idleDiff() {
-  return { status: 'idle', hunks: [], hasMore: false, cursor: null, truncated: false, error: null }
-}
-
 /**
  * Fresh panel state (persisted fields take the restore values, everything else is idle).
  * @param {object} [persisted] restored layout values (see restorePanelState)
@@ -69,8 +64,7 @@ export function initialPanelState(persisted = {}) {
     revealedSha: null,
     files: idleFiles(),
     selectedFile: null,
-    diff: idleDiff(),
-    diffMode: 'side-by-side',
+    openError: null,
     collapsedDirs: new Set(),
     prefWarning: null,
     widthPreset: persisted.widthPreset ?? 'normal',
@@ -109,7 +103,7 @@ export function reduce(state, action) {
         expandedRefsSha: null,
         files: idleFiles(),
         selectedFile: null,
-        diff: idleDiff(),
+        openError: null,
         collapsedDirs: new Set()
       }
     case 'repoLoaded':
@@ -122,7 +116,7 @@ export function reduce(state, action) {
         selectedSha: null,
         files: idleFiles(),
         selectedFile: null,
-        diff: idleDiff(),
+        openError: null,
         collapsedDirs: new Set()
       }
     case 'rowsLoaded':
@@ -187,7 +181,7 @@ export function reduce(state, action) {
         revealedSha: null,
         files: { status: 'loading', files: [], summary: null, error: null },
         selectedFile: null,
-        diff: idleDiff()
+        openError: null
       }
     case 'shaPress':
       return {
@@ -220,7 +214,7 @@ export function reduce(state, action) {
       return { ...state, searchInvalid: true, searchError: action.error }
     // ---- lower region ----
     case 'filesLoading':
-      return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, diff: idleDiff() }
+      return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, openError: null }
     case 'filesLoaded':
       return {
         ...state,
@@ -229,25 +223,11 @@ export function reduce(state, action) {
     case 'filesError':
       return { ...state, files: { status: 'error', files: [], summary: null, error: action.error } }
     case 'selectFile':
-      return {
-        ...state,
-        selectedFile: action.path,
-        diff: { status: 'loading', hunks: [], hasMore: false, cursor: null, truncated: false, error: null }
-      }
-    case 'diffLoaded':
-      return {
-        ...state,
-        diff: {
-          status: 'ready',
-          hunks: action.append ? [...state.diff.hunks, ...action.hunks] : action.hunks,
-          hasMore: action.hasMore,
-          cursor: action.cursor,
-          truncated: action.append ? state.diff.truncated || action.truncated : action.truncated,
-          error: null
-        }
-      }
-    case 'diffError':
-      return { ...state, diff: { ...state.diff, status: 'error', error: action.error } }
+      return { ...state, selectedFile: action.path }
+    case 'openFileDiffFailed':
+      return { ...state, openError: action.error }
+    case 'openFileDiffCleared':
+      return state.openError === null ? state : { ...state, openError: null }
     case 'toggleDir': {
       const next = new Set(state.collapsedDirs)
       if (next.has(action.path)) {
@@ -257,8 +237,6 @@ export function reduce(state, action) {
       }
       return { ...state, collapsedDirs: next }
     }
-    case 'setDiffMode':
-      return { ...state, diffMode: action.mode }
     case 'prefWarning':
       return { ...state, prefWarning: action.message }
     // ---- layout memory ----

@@ -1,8 +1,9 @@
 // Panel controller (P4/P5 data plane): the async flows the components panel ran from atoms — load
-// all, per-repo load, selection with linked lower-region loads, paging, debounced search, layout
-// persistence and the host git-change event. Everything goes through injected ports (api, state
-// getter, dispatch, timers), so the whole data plane is testable without a frame (F-008).
-// The worker request names and inputs stay the panel's own protocol (REQ-015).
+// all, per-repo load, selection with the linked file list, paging, debounced search, layout
+// persistence, the host git-change event and opening a file diff in the editor. Everything goes
+// through injected ports (api, state getter, dispatch, timers), so the whole data plane is testable
+// without a frame (F-008). The worker request names and inputs stay the panel's own protocol
+// (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import { LANE_TIERS, layoutLanes } from '../logic/lane-layout.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
@@ -103,7 +104,9 @@ export function createController(ports) {
           status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
           add: null,
           del: null,
-          noStat: true
+          noStat: true,
+          // Staged side first: the diff opens the index when the row has one (plan D-02 / 3A)
+          staged: file.staged !== null
         })),
         summary: wip.summary
       })
@@ -123,32 +126,35 @@ export function createController(ports) {
     }
   }
 
-  /** Single-file diff slice; append continues from the stored cursor. */
-  async function loadDiffFor(sha, path, cursor = 0, append = false) {
+  /**
+   * Open one file's diff in an Orca editor tab (REQ-001 / REQ-002). The host owns the commit vs
+   * parent and worktree vs index resolution, so this is one worker request; a failure lands in the
+   * one-line `openError` notice and is replaced by the next click.
+   * @param {string} sha selected row ('WIP' or a full commit sha)
+   * @param {string} path repository-relative file path
+   * @param {boolean} staged WIP rows: whether the row has a staged side
+   */
+  async function openFileDiff(sha, path, staged) {
     const state = getState()
-    if (state.repoKey === null) {
+    if (state.repoKey === null || typeof sha !== 'string' || sha === '') {
       return
     }
+    dispatch({ type: 'selectFile', path })
+    dispatch({ type: 'openFileDiffCleared' })
     try {
-      const result = await api.request('commit.diff', { workspaceId: state.workspaceId, repoKey: state.repoKey, sha, path, cursor })
-      const now = getState()
-      if (now.selectedSha !== sha || now.selectedFile !== path) {
-        return
-      }
-      dispatch({
-        type: 'diffLoaded',
-        hunks: result.hunks,
-        hasMore: result.hasMore,
-        cursor: result.cursor,
-        truncated: result.truncated,
-        append
+      await api.request('file.openDiff', {
+        workspaceId: state.workspaceId,
+        repoKey: state.repoKey,
+        sha,
+        path,
+        staged: staged === true
       })
     } catch (error) {
-      const now = getState()
-      if (now.selectedSha !== sha || now.selectedFile !== path) {
+      // A click that landed after the row switched must not paint its error on the new row
+      if (getState().selectedSha !== sha) {
         return
       }
-      dispatch({ type: 'diffError', error: errorOf(error) })
+      dispatch({ type: 'openFileDiffFailed', error: errorOf(error) })
     }
   }
 
@@ -488,37 +494,8 @@ export function createController(ports) {
     toggleRefsExpand(sha) {
       dispatch({ type: 'toggleRefsExpand', sha })
     },
-    /** File press: loads the first diff slice. */
-    async selectFile(path) {
-      dispatch({ type: 'selectFile', path })
-      const state = getState()
-      if (state.selectedSha !== null) {
-        await loadDiffFor(state.selectedSha, path)
-      }
-    },
-    /** Diff-mode switch: applies immediately and writes back the user setting. */
-    async setDiffMode(mode) {
-      dispatch({ type: 'setDiffMode', mode })
-      try {
-        await api.settingsSet('diffMode', mode)
-      } catch (error) {
-        dispatch({ type: 'prefWarning', message: errorOf(error) })
-      }
-    },
-    /** Continue hunks from the stored slice cursor. */
-    async loadMoreHunks() {
-      const state = getState()
-      if (state.selectedSha !== null && state.selectedFile !== null && state.diff.cursor !== null) {
-        await loadDiffFor(state.selectedSha, state.selectedFile, state.diff.cursor, true)
-      }
-    },
-    /** Retry the selected file's diff from its first slice. */
-    async retryDiff() {
-      const state = getState()
-      if (state.selectedSha !== null && state.selectedFile !== null) {
-        await loadDiffFor(state.selectedSha, state.selectedFile)
-      }
-    },
+    /** File press: opens that file's diff in an editor tab (the row highlight marks the last click). */
+    openFileDiff,
     /** Retry the selected row's file list. */
     async retryFiles() {
       const state = getState()

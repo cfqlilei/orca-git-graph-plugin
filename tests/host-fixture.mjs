@@ -329,7 +329,9 @@ export function createGitBackedHost(root) {
     'git.refs': (params) => refsOf(join(root, params.repo ?? '')),
     'git.status': (params) => statusOf(join(root, params.repo ?? '')),
     'git.commitFiles': (params) => commitFilesOf(join(root, params.repo ?? ''), params.sha),
-    'git.diff': (params) => diffOf(join(root, params.repo ?? ''), params)
+    'git.diff': (params) => diffOf(join(root, params.repo ?? ''), params),
+    // The worker's `file.openDiff` forwards here; the panel suite never opens a real editor tab.
+    'editor.openDiff': () => ({ opened: true })
   }
   return {
     calls,

@@ -1,6 +1,7 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
-// over the host's read-only git methods (host API minor 12, plan DP-20261130-02 §6.3.3 / REQ-004).
-// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status.
+// over the host's read-only git methods (host API minor 13, plan DP-20261130-02 §6.3.3 / REQ-004).
+// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff /
+// file.openDiff / wip.status.
 // The worker runs no git and watches no files: repositories, history, refs, status and diffs all come
 // from `host.call('git.*', { workspaceId, repo })`, so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
@@ -13,8 +14,11 @@ const PAGE_DEFAULT_LIMIT = 50
 /** The one host git method the capability probe tests for (P5/TC-007). */
 export const GIT_CAPABILITY_METHOD = 'git.history'
 
-/** Host API minor carrying the `git.history` statistics parameter (plan §6.3.3 item 1). */
-export const REQUIRED_HOST_API_MINOR = 12
+/** The host method that opens a file diff in an editor tab (DP-20261130-04 REQ-004). */
+export const OPEN_DIFF_CAPABILITY_METHOD = 'editor.openDiff'
+
+/** Host API minor carrying `editor.openDiff` (plan §6.3.3 item 1). */
+export const REQUIRED_HOST_API_MINOR = 13
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -55,10 +59,13 @@ export default async function activate(orca) {
   }
 
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
-  // methods or the history statistics parameter, so the panel shows the "upgrade Orca" state and
-  // sends nothing else (TC-004).
+  // methods or the editor diff method, so the panel shows the "upgrade Orca" state and sends
+  // nothing else (TC-004 / TC-006).
   orca.panels.handle('ping', async () => ({
-    ok: orca.host.has(GIT_CAPABILITY_METHOD) && orca.api.minor >= REQUIRED_HOST_API_MINOR
+    ok:
+      orca.host.has(GIT_CAPABILITY_METHOD) &&
+      orca.host.has(OPEN_DIFF_CAPABILITY_METHOD) &&
+      orca.api.minor >= REQUIRED_HOST_API_MINOR
   }))
 
   // Repository discovery: the host scans the workspace and reports root-relative rows (REQ-005).
@@ -135,6 +142,29 @@ export default async function activate(orca) {
     }
     const cursor = typeof input.cursor === 'number' ? input.cursor : 0
     return sliceHunks(diffText(answer.originalContent, answer.modifiedContent), cursor)
+  })
+
+  // File diff: one host call opens the editor tab; the repository key and the repository-relative
+  // path ride through unchanged, so root and nested repositories share this one path. `staged` is
+  // only meaningful for WIP rows (the host rejects it for commits).
+  orca.panels.handle('file.openDiff', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const path = typeof input.path === 'string' ? input.path : ''
+    if (path === '') {
+      throw new Error('request is missing path')
+    }
+    const sha = typeof input.sha === 'string' ? input.sha : ''
+    if (sha === '') {
+      throw new Error('request is missing sha')
+    }
+    return orca.host.call('editor.openDiff', {
+      workspaceId,
+      repo,
+      path,
+      target: sha,
+      ...(sha === 'WIP' ? { staged: input.staged === true } : {})
+    })
   })
 
   // Working-tree status: rows carry the staged/unstaged sides, the summary the file counts.

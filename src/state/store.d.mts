@@ -6,18 +6,8 @@ export declare const PERSIST_KEYS: string[]
 /** File-list data-plane state. */
 export interface FilesState {
   status: 'idle' | 'loading' | 'error' | 'ready'
-  files: Array<{ path: string; status: string; add: number | null; del: number | null; noStat?: boolean }>
+  files: Array<{ path: string; status: string; add: number | null; del: number | null; noStat?: boolean; staged?: boolean }>
   summary: { add: number; mod: number; del: number } | null
-  error: string | null
-}
-
-/** Diff data-plane state (accumulated hunks + slice cursor). */
-export interface DiffViewState {
-  status: 'idle' | 'loading' | 'error' | 'ready'
-  hunks: Array<{ header: string; lines: string[] }>
-  hasMore: boolean
-  cursor: number | null
-  truncated: boolean
   error: string | null
 }
 
@@ -80,8 +70,8 @@ export interface PanelState {
   revealedSha: string | null
   files: FilesState
   selectedFile: string | null
-  diff: DiffViewState
-  diffMode: 'side-by-side' | 'inline'
+  /** Last failed "open diff in the editor" reason (one line, replaced by the next click). */
+  openError: string | null
   collapsedDirs: Set<string>
   prefWarning: string | null
   widthPreset: string

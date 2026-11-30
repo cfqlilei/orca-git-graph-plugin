@@ -302,8 +302,7 @@ export function App(props: AppProps) {
             collapsedDirs={state.collapsedDirs}
             selectedFile={state.selectedFile}
             fileView={state.fileView}
-            diff={state.diff}
-            diffMode={state.diffMode}
+            openError={state.openError}
             statLine={stats}
             labels={{
               title: t.ui.lowerRegionTitle,
@@ -319,24 +318,18 @@ export function App(props: AppProps) {
               fileViewTree: t.ui.fileViewTree,
               fileViewList: t.ui.fileViewList,
               binary: t.ui.fileBinary,
-              selectFileHint: t.ui.selectFileHint,
-              diffLoadFailed: t.ui.diffLoadFailed,
-              sideBySide: t.ui.diffModeSideBySide,
-              inline: t.ui.diffModeInline,
-              noDiffTitle: t.ui.noDiffTitle,
-              noDiffDesc: t.ui.noDiffDesc,
-              truncatedTitle: t.ui.truncatedTitle,
-              truncatedDesc: t.ui.truncatedDesc,
-              loadMoreHunks: t.ui.loadMoreHunks
+              openDiffFailed: t.ui.openDiffFailed
             }}
             onToggleCollapsed={() => void controller.toggleLowerCollapsed()}
             onViewChange={(view) => void controller.setFileView(view)}
             onToggleDir={(path) => controller.toggleDir(path)}
-            onSelectFile={(path) => void controller.selectFile(path)}
+            onOpenFile={(file) => {
+              const sha = state.selectedSha
+              if (sha !== null) {
+                void controller.openFileDiff(sha, file.path, file.staged === true)
+              }
+            }}
             onRetryFiles={() => void controller.retryFiles()}
-            onModeChange={(mode) => void controller.setDiffMode(mode)}
-            onLoadMoreHunks={() => void controller.loadMoreHunks()}
-            onRetryDiff={() => void controller.retryDiff()}
           />
         ) : null}
       </main>

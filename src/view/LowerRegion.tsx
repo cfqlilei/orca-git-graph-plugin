@@ -1,12 +1,10 @@
-// CMP-006 LowerRegion (html carrier): collapse header + stat line + file view switch + file tree +
-// diff viewer. The components panel split the height with a draggable splitter it could not have;
-// here both regions are plain flexible panes with the remembered collapse flags deciding the split.
-import type { FileTreeNode } from '../logic/file-tree.mjs'
-import type { DiffMode, DiffViewState } from './DiffViewer'
-import { DiffViewer } from './DiffViewer'
+// CMP-006 LowerRegion (html carrier): collapse header + stat line + file view switch + file tree.
+// The components panel split the height with a draggable splitter it could not have; here both
+// regions are plain flexible panes with the remembered collapse flags deciding the split. Clicking
+// a file opens its diff in an editor tab; a failed click shows one error line.
+import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
 import { FileTree } from './FileTree'
 import type { FilesState } from '../state/store.mjs'
-import { diffHintVisibleOf } from '../state/select.mjs'
 
 /** LowerRegion props. */
 export interface LowerRegionProps {
@@ -17,8 +15,8 @@ export interface LowerRegionProps {
   collapsedDirs: Set<string>
   selectedFile: string | null
   fileView: 'tree' | 'list'
-  diff: DiffViewState
-  diffMode: DiffMode
+  /** Last failed "open diff" reason (one line, replaced by the next click). */
+  openError: string | null
   /** Stat line of the selected commit ('' while not ready). */
   statLine: string
   labels: {
@@ -35,29 +33,18 @@ export interface LowerRegionProps {
     fileViewTree: string
     fileViewList: string
     binary: string
-    selectFileHint: string
-    diffLoadFailed: string
-    sideBySide: string
-    inline: string
-    noDiffTitle: string
-    noDiffDesc: string
-    truncatedTitle: string
-    truncatedDesc: string
-    loadMoreHunks: string
+    openDiffFailed: string
   }
   onToggleCollapsed: () => void
   onViewChange: (view: 'tree' | 'list') => void
   onToggleDir: (path: string) => void
-  onSelectFile: (path: string) => void
+  onOpenFile: (file: FileEntryVM) => void
   onRetryFiles: () => void
-  onModeChange: (mode: DiffMode) => void
-  onLoadMoreHunks: () => void
-  onRetryDiff: () => void
 }
 
 /**
- * Lower change region: header (collapse, title, stat line), selected-commit row, file view tabs,
- * file tree and the diff of the selected file.
+ * Lower change region: header (collapse, title, stat line), selected-commit row, file view tabs
+ * and the changed-file tree.
  */
 export function LowerRegion(props: LowerRegionProps) {
   const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? props.labels.wipRow : props.selectedSha.slice(0, 7)
@@ -119,31 +106,13 @@ export function LowerRegion(props: LowerRegionProps) {
                 selectedFile={props.selectedFile}
                 binaryLabel={props.labels.binary}
                 onToggleDir={props.onToggleDir}
-                onSelectFile={props.onSelectFile}
+                onOpenFile={props.onOpenFile}
               />
             </div>
           )}
-          <DiffViewer
-            state={props.diff}
-            mode={props.diffMode}
-            showIdleHint={diffHintVisibleOf(props.files, props.diff.status)}
-            labels={{
-              selectFileHint: props.labels.selectFileHint,
-              loading: props.labels.loading,
-              diffLoadFailed: props.labels.diffLoadFailed,
-              retry: props.labels.retry,
-              sideBySide: props.labels.sideBySide,
-              inline: props.labels.inline,
-              noDiffTitle: props.labels.noDiffTitle,
-              noDiffDesc: props.labels.noDiffDesc,
-              truncatedTitle: props.labels.truncatedTitle,
-              truncatedDesc: props.labels.truncatedDesc,
-              loadMoreHunks: props.labels.loadMoreHunks
-            }}
-            onModeChange={props.onModeChange}
-            onLoadMoreHunks={props.onLoadMoreHunks}
-            onRetry={props.onRetryDiff}
-          />
+          {props.openError !== null ? (
+            <div className="diff-state error">{`${props.labels.openDiffFailed}${props.openError}`}</div>
+          ) : null}
         </div>
       )}
     </section>

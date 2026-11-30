@@ -94,7 +94,7 @@ test('TC-008-1 附：搜索状态（输入/大小写/正则开关/非法正则�
   assert.equal(regex.regexOn, true)
 })
 
-test('TC-008-1 附：下区状态（文件列表/选中文件/diff/模式/折叠目录）', () => {
+test('TC-008-1 附：下区状态（文件列表/选中文件/打开差异错误/折叠目录）', () => {
   const loaded = run([
     { type: 'filesLoading' },
     { type: 'filesLoaded', files: [{ path: 'a', status: 'M' }], summary: { add: 1, mod: 1, del: 0 } }
@@ -102,11 +102,13 @@ test('TC-008-1 附：下区状态（文件列表/选中文件/diff/模式/折叠
   assert.equal(loaded.files.status, 'ready')
   const file = reduce(loaded, { type: 'selectFile', path: 'a' })
   assert.equal(file.selectedFile, 'a')
-  assert.equal(file.diff.status, 'loading')
-  const dir = reduce(file, { type: 'toggleDir', path: 'src' })
+  const failed = reduce(file, { type: 'openFileDiffFailed', error: 'boom' })
+  assert.equal(failed.openError, 'boom')
+  const cleared = reduce(failed, { type: 'openFileDiffCleared' })
+  assert.equal(cleared.openError, null)
+  assert.equal(reduce(cleared, { type: 'openFileDiffCleared' }), cleared, '无错误时清空为空操作')
+  const dir = reduce(cleared, { type: 'toggleDir', path: 'src' })
   assert.equal(dir.collapsedDirs.has('src'), true)
-  const mode = reduce(dir, { type: 'setDiffMode', mode: 'inline' })
-  assert.equal(mode.diffMode, 'inline')
 })
 
 test('TC-008-1 附：错误分级（noContext / hostTooOld 无重试 / hostUnavailable / readFailed）', () => {
