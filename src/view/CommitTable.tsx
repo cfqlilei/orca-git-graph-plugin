@@ -1,11 +1,12 @@
 // CMP-002 CommitTable: the commit table (refs → graph → message → author → datetime → sha →
-// changes), a per-row SVG graph cell, refs expansion rows and the older/newer paging footer.
-// Column widths come from the selectors (preset scaling + drag overrides + per-column floors); each
-// header cell carries a pointer/keyboard resize handle, and the paired double press on a column name
-// still toggles its fit (the graph name cycles the lane tier). A handle double press fits the
-// column on its left at once, and the header context menu asks the caller to open the columns menu
-// (DP-20261130-03 REQ-002 / REQ-004). The changes column is the one toggleable column, so every
-// grid (header, row, elbow) renders from the same visible-column list.
+// changes), a per-row SVG graph cell, refs expansion rows and the scroll-window status footer
+// (loading older / all loaded — no paging buttons). Column widths come from the selectors (preset
+// scaling + drag overrides + per-column floors); each header cell carries a pointer/keyboard resize
+// handle, and the paired double press on a column name still toggles its fit (the graph name cycles
+// the lane tier). A handle double press fits the column on its left at once, and the header context
+// menu asks the caller to open the columns menu (DP-20261130-03 REQ-002 / REQ-004). The changes
+// column is the one toggleable column, so every grid (header, row, elbow) renders from the same
+// visible-column list.
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
@@ -14,6 +15,7 @@ import type { TableRowVM } from '../state/rows.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
+import { pagingLabel } from '../logic/scroll-window.mjs'
 import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
@@ -46,12 +48,13 @@ export interface CommitTableProps {
   emphasizeLane: number | null
   expandedRefsSha: string | null
   loading: boolean
-  loadingMore: boolean
+  /** Direction of the block load in flight ('older' | 'newer'), null while idle. */
+  loadingDirection: 'older' | 'newer' | null
+  /** Whether rows older than the window still exist (the footer shows the end notice when false). */
+  hasMoreOlder: boolean
   empty: boolean
   emptyTitle: string
   emptyDesc: string
-  hasMore: boolean
-  hasNewer: boolean
   /** Visibility of the toggleable columns (the changes column defaults to hidden). */
   visibleColumns: { changes: boolean }
   /** Changes-cell tooltip words (localized 'files changed' unit and separator). */
@@ -66,8 +69,7 @@ export interface CommitTableProps {
     worktree: string
     wipBadge: string
     loading: string
-    loadOlder: string
-    loadNewer: string
+    allLoaded: string
   }
   /** refs-cell presentation per row (already truncated by the caller's budget). */
   refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; label: string; extra: number; aheadBehind: string }
@@ -88,8 +90,6 @@ export interface CommitTableProps {
   onOpenColumnsMenu: (x: number, y: number) => void
   /** Commit one resized column width (px); the controller persists the layout map. */
   onColResize: (colId: HeadColId, width: number) => void
-  onLoadOlder: () => void
-  onLoadNewer: () => void
 }
 
 /**
@@ -113,7 +113,7 @@ function sceneRowOf(scene: Scene, index: number): SceneRow {
 }
 
 /**
- * Commit table: header (fit gestures + resize handles) + glyph lines + paging footer.
+ * Commit table: header (fit gestures + resize handles) + glyph lines + scroll-window status footer.
  */
 export function CommitTable(props: CommitTableProps) {
   /** Active resize gesture: column, pointer origin, starting width and the column floor. */
@@ -221,6 +221,13 @@ export function CommitTable(props: CommitTableProps) {
       </div>
     )
   }
+  /** Footer status of the scroll window (older load in flight / end of history / nothing). */
+  const footerText = pagingLabel({
+    loadingDirection: props.loadingDirection,
+    hasMoreOlder: props.hasMoreOlder,
+    loadingLabel: props.labels.loading,
+    allLoadedLabel: props.labels.allLoaded
+  })
   return (
     <div className="commit-table">
       <div
@@ -374,21 +381,11 @@ export function CommitTable(props: CommitTableProps) {
           </div>
         )
       })}
-      {props.hasNewer || props.hasMore ? (
+      {footerText === null ? null : (
         <div className="paging">
-          {props.hasNewer ? (
-            <button type="button" disabled={props.loadingMore} onClick={props.onLoadNewer}>
-              {props.labels.loadNewer}
-            </button>
-          ) : null}
-          {props.hasMore ? (
-            <button type="button" disabled={props.loadingMore} onClick={props.onLoadOlder}>
-              {props.labels.loadOlder}
-            </button>
-          ) : null}
-          {props.loadingMore ? <span className="muted">{props.labels.loading}</span> : null}
+          <span className="muted">{footerText}</span>
         </div>
-      ) : null}
+      )}
     </div>
   )
 }

@@ -31,8 +31,8 @@ export interface Strings {
     hostTooOldTitle: string
     hostTooOldDesc: string
     retry: string
-    loadOlder: string
-    loadNewer: string
+    /** Footer status once the window reaches the end of the history. */
+    allLoaded: string
     noContext: string
     wipRowMessage: string
     wipBadge: string

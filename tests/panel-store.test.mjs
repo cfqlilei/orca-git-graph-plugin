@@ -83,7 +83,8 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
       commits: blockA.commits,
       hasMoreOlder: true,
       windowSeed: null,
-      highlightSha: 'h2'
+      highlightSha: 'h2',
+      resetView: true
     }
   ])
   assert.deepEqual(loaded.blocks, [blockA])
@@ -94,7 +95,8 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.equal(loaded.highlightSha, 'h2')
 
   const highlighted = reduce(loaded, { type: 'refHighlight', sha: 'h1', lane: 1 })
-  const appended = reduce(highlighted, {
+  const expanded = reduce(highlighted, { type: 'toggleRefsExpand', sha: 'h1' })
+  const appended = reduce(expanded, {
     type: 'windowLoaded',
     blocks: [...loaded.blocks, { start: 200, raw: 200, commits: [] }],
     commits: loaded.commits,
@@ -104,9 +106,9 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.equal(appended.blocks.length, 2)
   assert.deepEqual(appended.windowSeed, { active: ['x'], upEdges: [], laneCount: 1 })
   assert.equal(appended.hasMoreOlder, false)
-  assert.equal(appended.highlightSha, null, '未显式给高亮时清空')
-  assert.equal(appended.expandedRefsSha, null)
-  assert.equal(appended.emphasizeLane, null, '落地清空定位高亮')
+  assert.equal(appended.highlightSha, 'h1', '追加保留 refs 高亮（REQ-013）')
+  assert.equal(appended.expandedRefsSha, 'h1', '追加保留展开行')
+  assert.equal(appended.emphasizeLane, 1, '追加保留泳道强调')
 })
 
 test('TC-008-1 附：搜索状态（输入/大小写/正则开关/非法正则不发请求）', () => {
@@ -422,4 +424,74 @@ test('TC-205-3 异常：folderWorkspace 只改 workspaceId 与 folderWorkspace�
     .filter((key) => folder[key] !== base[key])
     .sort()
   assert.deepEqual(changed, ['folderWorkspace', 'workspaceId'], '文件夹态只切换这两个字段')
+})
+
+// ---- DP-20261130-06 (REQ-013): window snapshots keep the view references inside the window ----
+
+/** A loaded window whose refs highlight, expanded refs row, lane emphasis and selection are set. */
+function viewStateWithWindow() {
+  return run([
+    {
+      type: 'windowLoaded',
+      blocks: [{ start: 0, raw: 200, commits: [{ sha: 'h1', parents: [] }] }],
+      commits: [{ sha: 'h1', parents: [] }],
+      hasMoreOlder: true,
+      windowSeed: null
+    },
+    { type: 'selectRow', sha: 'h1' },
+    { type: 'refHighlight', sha: 'h1', lane: 0 },
+    { type: 'toggleRefsExpand', sha: 'h1' }
+  ])
+}
+
+/** One non-reset window snapshot (append, prepend and the statistics re-fetch share this shape). */
+function snapshotAction(blocks) {
+  return {
+    type: 'windowLoaded',
+    blocks,
+    commits: blocks[0].commits,
+    hasMoreOlder: true,
+    windowSeed: null
+  }
+}
+
+test('TC-013-1 正常：追加一块后 refs 高亮、展开行、泳道强调与选中行保持不变', () => {
+  const before = viewStateWithWindow()
+  assert.equal(before.highlightSha, 'h1', '前置：高亮已设置')
+  assert.equal(before.emphasizeLane, 0)
+  assert.equal(before.expandedRefsSha, 'h1')
+  assert.equal(before.selectedSha, 'h1')
+  const appended = reduce(before, snapshotAction([...before.blocks, { start: 200, raw: 200, commits: [] }]))
+  assert.equal(appended.blocks.length, 2, '前置：块已追加')
+  assert.equal(appended.highlightSha, 'h1', 'refs 高亮保留')
+  assert.equal(appended.emphasizeLane, 0, '泳道强调保留')
+  assert.equal(appended.expandedRefsSha, 'h1', '展开行保留')
+  assert.equal(appended.selectedSha, 'h1', '选中行保留')
+})
+
+test('TC-013-2 边界：前插与统计重拉（同一 windowLoaded 形状）同样保留三者', () => {
+  const before = viewStateWithWindow()
+  const prepended = reduce(before, snapshotAction([{ start: 0, raw: 200, commits: [] }, ...before.blocks]))
+  assert.equal(prepended.highlightSha, 'h1')
+  assert.equal(prepended.emphasizeLane, 0)
+  assert.equal(prepended.expandedRefsSha, 'h1')
+  const refetched = reduce(prepended, snapshotAction(prepended.blocks))
+  assert.equal(refetched.highlightSha, 'h1')
+  assert.equal(refetched.emphasizeLane, 0)
+  assert.equal(refetched.expandedRefsSha, 'h1')
+})
+
+test('TC-013-3 异常：resetView 的首载清除三者并重新计算分支锚点高亮（选中由重置路径处理）', () => {
+  const before = viewStateWithWindow()
+  const reset = reduce(before, {
+    ...snapshotAction([{ start: 0, raw: 200, commits: [] }]),
+    resetView: true,
+    highlightSha: 'anchor'
+  })
+  assert.equal(reset.highlightSha, 'anchor', '重置路径的分支锚点高亮生效')
+  assert.equal(reset.expandedRefsSha, null, '展开行清空')
+  assert.equal(reset.emphasizeLane, null, '泳道强调清空')
+  assert.equal(reset.selectedSha, 'h1', '选中不在 reducer 内清除（由重置路径 selectRow/clearSelection 处理）')
+  const plain = reduce(before, { ...snapshotAction(before.blocks), resetView: true })
+  assert.equal(plain.highlightSha, null, '无锚点时高亮清空')
 })

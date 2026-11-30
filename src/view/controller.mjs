@@ -256,13 +256,16 @@ export function createController(ports) {
       highlightSha = branchesResult.branches.find((item) => item.name === branch)?.sha ?? null
     }
     dispatch({ type: 'wipLoaded', wip: wipResult })
+    // A repository/branch anchor restarts the window: the reset drops the refs highlight, the
+    // expanded refs row and the lane emphasis of the previous window (REQ-013).
     dispatch({
       type: 'windowLoaded',
       blocks: [blockOf(graphResult, 0)],
       commits: graphResult.commits,
       hasMoreOlder: graphResult.nextCursor !== null,
       windowSeed: null,
-      highlightSha
+      highlightSha,
+      resetView: true
     })
     if (stale(gen)) {
       return
@@ -531,7 +534,9 @@ export function createController(ports) {
         blocks: [blockOf(result, 0)],
         commits: result.commits,
         hasMoreOlder: result.nextCursor !== null,
-        windowSeed: null
+        windowSeed: null,
+        // A new search result set restarts the window: its references leave every view state
+        resetView: true
       })
       dispatch({ type: 'clearSelection' })
     } catch (error) {

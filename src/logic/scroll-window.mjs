@@ -32,3 +32,20 @@ export function nearTop({ scrollTop, clientHeight }) {
 export function shouldFill({ scrollHeight, clientHeight, hasMoreOlder, loadingDirection }) {
   return clientHeight > 0 && scrollHeight <= clientHeight && hasMoreOlder === true && loadingDirection === null
 }
+
+/**
+ * Footer status text of the commit table (plan §6.2.3.5): the older-direction load in flight
+ * wins, then the end-of-history notice; an idle window that still has older rows renders nothing.
+ * @param {{loadingDirection: 'older' | 'newer' | null, hasMoreOlder: boolean,
+ *   loadingLabel: string, allLoadedLabel: string}} inputs footer state and localized labels
+ * @returns {string | null}
+ */
+export function pagingLabel({ loadingDirection, hasMoreOlder, loadingLabel, allLoadedLabel }) {
+  if (loadingDirection === 'older') {
+    return loadingLabel
+  }
+  if (!hasMoreOlder) {
+    return allLoadedLabel
+  }
+  return null
+}

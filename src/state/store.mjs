@@ -171,21 +171,29 @@ export function reduce(state, action) {
         openError: null,
         collapsedDirs: new Set()
       }
-    case 'windowLoaded':
+    case 'windowLoaded': {
       // A window snapshot landed (first block, append, prepend or a statistics re-fetch): every
       // block, its flattened rows, the older-direction flag and the window prefix seed arrive
-      // together, and the load direction returns to idle.
-      return {
+      // together, and the load direction returns to idle. Appends, prepends and statistics
+      // re-fetches keep the refs highlight, the expanded refs row, the emphasized lane and the
+      // selection: those refs are still inside the window (REQ-013). Only the reset paths
+      // (repository load, first search block) pass resetView, which clears the three and re-derives
+      // the branch anchor highlight from the new window; the selection stays with the caller.
+      const next = {
         ...state,
         blocks: action.blocks,
         commits: action.commits,
         hasMoreOlder: action.hasMoreOlder === true,
         windowSeed: action.windowSeed ?? null,
-        loadingDirection: null,
-        highlightSha: action.highlightSha ?? null,
-        expandedRefsSha: null,
-        emphasizeLane: null
+        loadingDirection: null
       }
+      if (action.resetView === true) {
+        next.highlightSha = action.highlightSha ?? null
+        next.expandedRefsSha = null
+        next.emphasizeLane = null
+      }
+      return next
+    }
     case 'windowLoading':
       return { ...state, loadingDirection: action.direction ?? null }
     case 'wipLoaded':

@@ -13,3 +13,10 @@ export declare function shouldFill(metrics: {
   hasMoreOlder: boolean
   loadingDirection: 'older' | 'newer' | null
 }): boolean
+
+export declare function pagingLabel(inputs: {
+  loadingDirection: 'older' | 'newer' | null
+  hasMoreOlder: boolean
+  loadingLabel: string
+  allLoadedLabel: string
+}): string | null

@@ -19,6 +19,7 @@ function keyList(dict) {
 
 /** The ui key set of both packs (one shared shape after the html-carrier cleanup). */
 const UI_KEYS = [
+  'allLoaded',
   'branchAll',
   'branchCurrent',
   'branchSelectLabel',
@@ -41,8 +42,6 @@ const UI_KEYS = [
   'hostUnavailableDesc',
   'hostUnavailableTitle',
   'laneTierLabel',
-  'loadNewer',
-  'loadOlder',
   'loading',
   'lowerCollapseLabel',
   'lowerExpandLabel',
@@ -204,4 +203,17 @@ test('TC-209-2 边界：两包 ui 键集完全一致（UI_KEYS 已同步）', ()
   assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
   assert.equal('notGitTitle' in en, true)
   assert.equal('notGitDesc' in zh, true)
+})
+
+// ---- DP-20261130-06 (REQ-005): the scrolling window's footer copy replaces the paging buttons ----
+
+test('TC-005-3 异常：i18n 键表删除翻页文案并新增已加载全部', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal('loadOlder' in en, false, '翻页按钮文案已删除')
+  assert.equal('loadNewer' in en, false, '翻页按钮文案已删除')
+  assert.equal('loadOlder' in zh, false)
+  assert.equal('loadNewer' in zh, false)
+  assert.equal(en.allLoaded, 'Loaded all')
+  assert.equal(zh.allLoaded, '已加载全部')
 })

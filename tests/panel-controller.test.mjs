@@ -550,6 +550,79 @@ test('TC-012-3 异常：某块响应 hasMore=false 时停止后续请求', async
   assert.equal(graphCalls(h).length, before + 1, '首块响应无更多即停止')
 })
 
+/** Endless history whose HEAD is the first row, so the default selection lands inside the window. */
+function endlessWithHeadAnswers() {
+  return baseAnswers({
+    'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'c0', isSubmodule: false }], revision: 'r' },
+    'branches.list': { branches: [{ name: 'main', sha: 'c0', isHead: true, ahead: 0, behind: 0, worktree: null }], tags: [] },
+    'graph.load': endlessAnswers()
+  })
+}
+
+test('TC-013-1 正常：追加更旧块保留 refs 高亮、展开行、泳道强调与选中行', async () => {
+  const h = harness({ answers: endlessWithHeadAnswers() })
+  await h.controller.loadAll()
+  h.controller.refHighlight('c0')
+  h.controller.toggleRefsExpand('c0')
+  const before = h.getState()
+  assert.equal(before.highlightSha, 'c0', '前置：refs 高亮已设置')
+  assert.equal(before.emphasizeLane, 0, '前置：泳道强调已设置')
+  assert.equal(before.expandedRefsSha, 'c0')
+  assert.equal(before.selectedSha, 'c0')
+  await h.controller.loadOlderBlock()
+  const state = h.getState()
+  assert.equal(state.blocks.length, 2, '前置：块已追加')
+  assert.equal(state.highlightSha, 'c0', 'refs 高亮保留')
+  assert.equal(state.emphasizeLane, 0, '泳道强调保留')
+  assert.equal(state.expandedRefsSha, 'c0', '展开行保留')
+  assert.equal(state.selectedSha, 'c0', '选中行保留')
+})
+
+test('TC-013-2 边界：前插与统计重拉同样保留三者与选中行', async () => {
+  const h = harness({ answers: endlessWithHeadAnswers() })
+  await h.controller.loadAll()
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  h.controller.refHighlight('c200')
+  h.controller.toggleRefsExpand('c200')
+  assert.equal(windowStartOf(h.getState().blocks), 200, '前置：窗口已裁顶')
+  await h.controller.loadNewerBlock()
+  const prepended = h.getState()
+  assert.equal(prepended.highlightSha, 'c200', '前插保留 refs 高亮')
+  assert.equal(prepended.emphasizeLane, 0)
+  assert.equal(prepended.expandedRefsSha, 'c200')
+  assert.equal(prepended.selectedSha, 'c0')
+  await h.controller.toggleColumn('changes')
+  const refetched = h.getState()
+  assert.equal(refetched.highlightSha, 'c200', '统计重拉保留 refs 高亮')
+  assert.equal(refetched.emphasizeLane, 0)
+  assert.equal(refetched.expandedRefsSha, 'c200')
+  assert.equal(refetched.selectedSha, 'c0')
+})
+
+test('TC-013-3 异常：切分支与搜索首载清除三者（分支锚点高亮重新计算）', async () => {
+  const h = harness({ answers: endlessWithHeadAnswers() })
+  await h.controller.loadAll()
+  h.controller.refHighlight('c0')
+  h.controller.toggleRefsExpand('c0')
+  assert.equal(h.getState().emphasizeLane, 0, '前置：泳道强调已设置')
+  await h.controller.switchBranch('feature')
+  const branch = h.getState()
+  assert.equal(branch.highlightSha, null, '无锚点匹配时旧高亮不残留')
+  assert.equal(branch.expandedRefsSha, null, '展开行清空')
+  assert.equal(branch.emphasizeLane, null, '泳道强调清空')
+  h.controller.refHighlight('c0')
+  h.controller.toggleRefsExpand('c0')
+  h.controller.searchInput('')
+  await flush()
+  const search = h.getState()
+  assert.equal(search.highlightSha, null)
+  assert.equal(search.expandedRefsSha, null)
+  assert.equal(search.emphasizeLane, null)
+  assert.equal(search.selectedSha, null, '搜索重置清空选中')
+})
+
 test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载，正则开关立即重载', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()

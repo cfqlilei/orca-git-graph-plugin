@@ -2,7 +2,8 @@
 // lower change region. Every async flow goes through the controller; this file only wires props and
 // computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
 // anchor: both triggers (header context menu, toolbar button) open this one menu.
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { UIEvent as ReactUIEvent } from 'react'
 import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
@@ -12,6 +13,8 @@ import { paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
 import { aheadBehindText, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import { badgeCharBudget, WIDTH_PRESETS } from '../logic/table-metrics.mjs'
+import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
+import { canPrepend, windowStartOf } from '../logic/window.mjs'
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
 import {
@@ -64,12 +67,13 @@ export function App(props: AppProps) {
     [state.search, state.caseSensitive, state.regexOn]
   )
   const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-  const wipVisible = wipVisibleOf(state.wip, headSha)
+  // The WIP row only rides a window that still contains the newest page (REQ-008)
+  const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
   const geo = laneTierGeometry(state.laneTier)
   const layout = useMemo(
-    () => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.pageSeed ?? undefined }),
-    [flow, state.pageSeed]
+    () => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined }),
+    [flow, state.windowSeed]
   )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
   const scene = useMemo(
@@ -125,6 +129,61 @@ export function App(props: AppProps) {
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
     fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
+  /** Upper table scroll container (edge-triggered block loads and the prepend anchor target). */
+  const upperBodyRef = useRef<HTMLDivElement | null>(null)
+  /** scrollHeight the container had when a prepend request started; null while none is in flight. */
+  const prependAnchorRef = useRef<number | null>(null)
+  /** Window head and load direction of the previous render (detects a landed prepend). */
+  const prevWindowRef = useRef<{ start: number; direction: 'older' | 'newer' | null }>({
+    start: windowStartOf(state.blocks),
+    direction: state.loadingDirection
+  })
+
+  useLayoutEffect(() => {
+    const el = upperBodyRef.current
+    const prev = prevWindowRef.current
+    const head = windowStartOf(state.blocks)
+    prevWindowRef.current = { start: head, direction: state.loadingDirection }
+    if (el === null) {
+      return
+    }
+    // A prepend landed (the head grew, or the 'newer' direction cleared): add the height it
+    // inserted above the viewport so the rows under the viewport keep their position.
+    if (
+      prependAnchorRef.current !== null &&
+      (head < prev.start || (prev.direction === 'newer' && state.loadingDirection === null))
+    ) {
+      el.scrollTop += el.scrollHeight - prependAnchorRef.current
+      prependAnchorRef.current = null
+    }
+    // Content shorter than one screen: chain one older block per landed response until the screen
+    // fills, the history ends or the window cap stops the requests (REQ-007).
+    if (
+      shouldFill({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        hasMoreOlder: state.hasMoreOlder,
+        loadingDirection: state.loadingDirection
+      })
+    ) {
+      void controller.loadOlderBlock()
+    }
+  }, [state.blocks, state.loadingDirection, state.hasMoreOlder, controller])
+
+  /** Edge-triggered block loads: near the bottom appends older rows, near the top prepends newer. */
+  function onUpperScroll(event: ReactUIEvent<HTMLDivElement>): void {
+    const el = event.currentTarget
+    if (nearBottom(el)) {
+      void controller.loadOlderBlock()
+      return
+    }
+    if (nearTop(el) && canPrepend(state.blocks) && state.loadingDirection === null) {
+      // Record the height before the prepend lands so the layout effect can compensate it
+      prependAnchorRef.current = el.scrollHeight
+      void controller.loadNewerBlock()
+    }
+  }
+
   return (
     <div className="panel">
       <RepoBar
@@ -233,9 +292,10 @@ export function App(props: AppProps) {
               {state.upperCollapsed ? '▸' : '▾'}
             </button>
             <strong>{t.ui.upperRegionTitle.replace('{repo}', state.repos.find((repo) => repo.key === state.repoKey)?.name ?? '–')}</strong>
+            {state.loadingDirection === 'newer' ? <span className="muted">{t.ui.loading}</span> : null}
           </header>
           {state.upperCollapsed ? null : (
-            <div className="upper-body">
+            <div className="upper-body" ref={upperBodyRef} onScroll={onUpperScroll}>
               {state.folderWorkspace ? (
                 <div className="table-state">
                   <strong>{t.ui.notGitTitle}</strong>
@@ -259,12 +319,11 @@ export function App(props: AppProps) {
                   emphasizeLane={state.emphasizeLane}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
-                  loadingMore={state.loadingMore}
+                  loadingDirection={state.loadingDirection}
+                  hasMoreOlder={state.hasMoreOlder}
                   empty={state.repos.length > 0 && displayRows.size === 0}
                   emptyTitle={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
                   emptyDesc={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
-                  hasMore={state.nextCursor !== null}
-                  hasNewer={state.pageStart > 0}
                   visibleColumns={state.visibleColumns}
                   changesTitleWords={{ unit: t.ui.filesChangedUnit, gap: t.ui.changesTitleGap }}
                   labels={{
@@ -276,8 +335,7 @@ export function App(props: AppProps) {
                     worktree: t.ui.worktreeLabel,
                     wipBadge: t.ui.wipBadge,
                     loading: t.ui.loading,
-                    loadOlder: t.ui.loadOlder,
-                    loadNewer: t.ui.loadNewer
+                    allLoaded: t.ui.allLoaded
                   }}
                   refsViewOf={refsViewOf}
                   expandedRefsOf={expandedRefsOf}
@@ -294,8 +352,6 @@ export function App(props: AppProps) {
                   onToggleColumn={(col) => void controller.toggleColumn(col)}
                   onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
                   onColResize={(colId, width) => void controller.setColWidth(colId, width)}
-                  onLoadOlder={() => void controller.loadOlder()}
-                  onLoadNewer={() => void controller.loadNewer()}
                 />
               )}
             </div>
