@@ -6,6 +6,7 @@ import type { DiffMode, DiffViewState } from './DiffViewer'
 import { DiffViewer } from './DiffViewer'
 import { FileTree } from './FileTree'
 import type { FilesState } from '../state/store.mjs'
+import { diffHintVisibleOf } from '../state/select.mjs'
 
 /** LowerRegion props. */
 export interface LowerRegionProps {
@@ -125,6 +126,7 @@ export function LowerRegion(props: LowerRegionProps) {
           <DiffViewer
             state={props.diff}
             mode={props.diffMode}
+            showIdleHint={diffHintVisibleOf(props.files, props.diff.status)}
             labels={{
               selectFileHint: props.labels.selectFileHint,
               loading: props.labels.loading,

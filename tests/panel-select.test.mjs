@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   autofitRowsOf,
   colWidthOf,
+  diffHintVisibleOf,
   filterRowsBySearch,
   graphColumnWidth,
   graphWidthOf,
@@ -158,4 +159,21 @@ test('TC-013-2 边界：无统计行 changes 为空串，WIP 行 sha 显示 WIP'
 
 test('TC-013-3 异常：空行列表返回空数组', () => {
   assert.deepEqual(autofitRowsOf([]), [])
+})
+
+// ---- 20261130 diff hint gate (FIX-01): the idle hint only shows when the file list is ready and
+// non-empty, so file loading/error/no-files states never ask the user to pick a file. ----
+
+test('TC-015-1 正常：files ready 且非空、差异 idle 时显示提示', () => {
+  assert.equal(diffHintVisibleOf({ status: 'ready', files: [{ path: 'a.txt' }] }, 'idle'), true)
+})
+
+test('TC-015-2 边界：ready 空列表或差异已进入加载态时不显示提示', () => {
+  assert.equal(diffHintVisibleOf({ status: 'ready', files: [] }, 'idle'), false, '提交无文件')
+  assert.equal(diffHintVisibleOf({ status: 'ready', files: [{ path: 'a.txt' }] }, 'loading'), false, '已选文件后差异加载中')
+})
+
+test('TC-015-3 异常：文件列表加载中或加载失败时不显示提示', () => {
+  assert.equal(diffHintVisibleOf({ status: 'loading', files: [] }, 'idle'), false, '文件列表加载中')
+  assert.equal(diffHintVisibleOf({ status: 'error', files: [], error: 'boom' }, 'idle'), false, '文件列表加载失败')
 })

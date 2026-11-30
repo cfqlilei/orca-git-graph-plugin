@@ -21,6 +21,8 @@ export interface DiffViewState {
 export interface DiffViewerProps {
   state: DiffViewState
   mode: DiffMode
+  /** Whether the idle state shows the "pick a file" hint (the file list is ready and non-empty). */
+  showIdleHint: boolean
   labels: {
     selectFileHint: string
     loading: string
@@ -80,7 +82,7 @@ function InlineRow(props: { row: FlatRow }) {
 export function DiffViewer(props: DiffViewerProps) {
   const { state, labels } = props
   if (state.status === 'idle') {
-    return <div className="diff-state muted">{labels.selectFileHint}</div>
+    return props.showIdleHint ? <div className="diff-state hint muted">{labels.selectFileHint}</div> : null
   }
   if (state.status === 'loading') {
     return <div className="diff-state muted">{labels.loading}</div>
