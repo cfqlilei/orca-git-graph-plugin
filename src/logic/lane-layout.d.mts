@@ -56,8 +56,6 @@ export interface LaneLayout {
 /** Arm direction bitmasks (see lane-layout.mjs for the bit layout). */
 export declare const ARM_UP: number
 export declare const ARM_DOWN: number
-export declare const ARM_LEFT: number
-export declare const ARM_RIGHT: number
 
 /** Lane glyph geometry, single source (REQ-014 / D-002: the tier only changes the slot width). */
 export interface LaneTier {
@@ -77,10 +75,9 @@ export interface GlyphSlot {
   char: string
   colorIndex: number
   /**
-   * Arm bitmask driving the SVG scene renderer. UP/DOWN are vertical arms, LEFT/RIGHT are the
-   * cross-lane side arms: line slots carry the arms of their lane, node slots carry up/down bits
-   * plus a side arm when the commit shifts lanes on its own row (0 when the slot carries nothing
-   * — the scene then draws no segment for it).
+   * Arm bitmask driving the SVG scene renderer: vertical arms only. Line slots carry UP|DOWN, node
+   * slots carry the arms their row occupancy implies (0 when the slot carries nothing — the scene
+   * then draws no segment for it).
    */
   mask?: number
 }
@@ -90,6 +87,8 @@ export interface GlyphLine {
   kind: 'commit' | 'wip'
   sha?: string
   slots: Array<GlyphSlot | null>
+  /** Cross-lane edges leaving this row, longest first; the scene draws one single-color path each. */
+  links: Array<{fromLane: number, toLane: number, colorIndex: number}>
 }
 
 /** buildGlyphLines return. */

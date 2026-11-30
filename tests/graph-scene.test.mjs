@@ -204,7 +204,7 @@ test('TC-006-1 正常：章鱼合并行每条跨道边自带目标竖段到行�
   // Two cross-lane parents: the far lane is drawn first, each link colored by its target lane
   assert.deepEqual(
     row0Arcs.map((path) => path.d),
-    ['M 9 12 L 18 12 A 4 4 0 0 1 22 16 L 22 24', 'M 9 12 L 12.5 12 A 4 4 0 0 1 16.5 16 L 16.5 24']
+    ['M 9 12 L 23.5 12 A 4 4 0 0 1 27.5 16 L 27.5 24', 'M 9 12 L 12.5 12 A 4 4 0 0 1 16.5 16 L 16.5 24']
   )
   assert.deepEqual(
     row0Arcs.map((path) => path.color),
@@ -213,7 +213,7 @@ test('TC-006-1 正常：章鱼合并行每条跨道边自带目标竖段到行�
   // The next row's lane verticals start on the row boundary: no seam, no next-row inspection
   const row1Paths = scene.rows[1].paths.map((path) => path.d)
   assert.ok(row1Paths.includes('M 16.5 24 L 16.5 48'), `lane1 竖线从行顶接续：${row1Paths.join(' | ')}`)
-  assert.ok(row1Paths.includes('M 22 24 L 22 48'), `lane2 竖线从行顶接续：${row1Paths.join(' | ')}`)
+  assert.ok(row1Paths.includes('M 27.5 24 L 27.5 48'), `lane2 竖线从行顶接续：${row1Paths.join(' | ')}`)
 })
 
 test('TC-006-2 边界：竖线槽按竖向臂画整行，不读取下一行数据', () => {

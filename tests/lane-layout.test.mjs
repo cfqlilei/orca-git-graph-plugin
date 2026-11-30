@@ -31,7 +31,8 @@ function c(sha, ...parents) {
 
 test('TC-008-1 线性历史：全部落 lane0，无肘形线', () => {
   const commits = [c('c3', 'c2'), c('c2', 'c1'), c('c1')]
-  const { items, laneCount } = layoutLanes(commits)
+  const layout = layoutLanes(commits)
+  const { items, laneCount } = layout
   assert.equal(laneCount, 1)
   assert.deepEqual(
     items.map((x) => x.laneIndex),
@@ -39,7 +40,7 @@ test('TC-008-1 线性历史：全部落 lane0，无肘形线', () => {
   )
   assert.deepEqual(items[0].downEdges, [{ toSha: 'c2', toLane: 0, dangling: false }])
   assert.deepEqual(items[2].downEdges, [])
-  const { lines } = buildGlyphLines(commits, { items, laneCount })
+  const { lines } = buildGlyphLines(commits, layout)
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [['●'], ['●'], ['●']]
@@ -50,7 +51,8 @@ test('TC-008-1 线性历史：全部落 lane0，无肘形线', () => {
 test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane', () => {
   // m(parents a2,b1) a2(parent a1) b1(parent a1) a1 — the git --graph equivalent shape
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
-  const { items, laneCount } = layoutLanes(commits)
+  const layout = layoutLanes(commits)
+  const { items, laneCount } = layout
   assert.equal(laneCount, 2)
   assert.deepEqual(
     items.map((x) => x.laneIndex),
@@ -68,7 +70,7 @@ test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane
     { fromSha: 'a2', fromLane: 0, dangling: false },
     { fromSha: 'b1', fromLane: 1, dangling: false }
   ])
-  const { lines } = buildGlyphLines(commits, { items, laneCount })
+  const { lines } = buildGlyphLines(commits, layout)
   // Node classes (DP-06 REQ-006): m merges two parents → '◎'; a1 forks two children → '◎';
   // plain commits stay '●'. Cross-lane edges are rows-local links, so the target lane carries no
   // slot on the source row (no extra row either).
@@ -89,7 +91,8 @@ test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane
 
 test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () => {
   const commits = [c('o', 'p1', 'p2', 'p3'), c('p1', 'base'), c('p2', 'base'), c('p3', 'base'), c('base')]
-  const { items, laneCount } = layoutLanes(commits)
+  const layout = layoutLanes(commits)
+  const { items, laneCount } = layout
   assert.equal(laneCount, 3)
   assert.deepEqual(
     items.map((x) => x.laneIndex),
@@ -100,7 +103,7 @@ test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () =
     { toSha: 'p2', toLane: 1, dangling: false },
     { toSha: 'p3', toLane: 2, dangling: false }
   ])
-  const { lines } = buildGlyphLines(commits, { items, laneCount })
+  const { lines } = buildGlyphLines(commits, layout)
   // o merges three parents → '◎'; base forks three children → '◎'. Cross-lane edges live in the
   // row's links (TC-001-2 boundary: the source row hands one link per cross-lane parent edge).
   assert.deepEqual(
@@ -123,17 +126,19 @@ test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () =
 test('TC-008-1 交叉：并行支在汇聚点上方交叉穿行', () => {
   // h(p f,g) g(p e1) f(p d1) e1(p c1) d1(p c1) c1 — two branches cross then converge
   const commits = [c('h', 'f', 'g'), c('g', 'e1'), c('f', 'd1'), c('e1', 'c1'), c('d1', 'c1'), c('c1')]
-  const { items, laneCount } = layoutLanes(commits)
+  const layout = layoutLanes(commits)
+  const { items } = layout
   assert.deepEqual(
     items.map((x) => x.laneIndex),
     [0, 1, 0, 1, 0, 1]
   )
-  const { lines } = buildGlyphLines(commits, { items, laneCount })
-  // h merges two parents → '◎'; c1 converges two children → '◎'; the crossing middles stay '●'
+  const { lines } = buildGlyphLines(commits, layout)
+  // h merges two parents → '◎'; c1 converges two children → '◎'; the crossing middles stay '●'.
+  // The h row's link to lane1 is a row-local path, so lane1 holds no slot on that row.
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['◎', '│'],
+      ['◎', null],
       ['│', '●'],
       ['●', '│'],
       ['│', '●'],

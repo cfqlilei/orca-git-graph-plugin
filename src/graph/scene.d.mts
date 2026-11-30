@@ -50,6 +50,8 @@ export interface SceneLine {
   kind: string
   sha?: string
   slots: Array<{ char: string; colorIndex: number; mask?: number } | null>
+  /** Cross-lane edges leaving this row, longest first; one single-color path each. */
+  links?: Array<{ fromLane: number; toLane: number; colorIndex: number }>
 }
 
 /** Scene palette (lane colors + WIP node color). */
