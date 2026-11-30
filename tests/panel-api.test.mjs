@@ -155,3 +155,51 @@ test('TC-012 附带：storage 适配（get 缺省 null，set 写回）', async (
   await api.storageSet('layout.widthPreset', 'wide')
   assert.equal(frame.values['layout.widthPreset'], 'wide')
 })
+
+// ---- DP-20261130-05 (REQ-001): the workspace-switch event adapter ----
+
+test('TC-208-1 正常：onWorkspaceChanged 订阅 workspace.changed 并原样转发载荷', () => {
+  const events = []
+  const payload = { context: { workspaceId: 'ws-1', branch: 'main', displayName: 'Main', terminals: [] } }
+  const frame = {
+    ...frameStub().api,
+    on(event, handler) {
+      events.push({ event })
+      handler(payload)
+      return { dispose() {} }
+    }
+  }
+  const api = createApi(frame)
+  const delivered = []
+  api.onWorkspaceChanged((received) => delivered.push(received))
+  assert.deepEqual(events[0], { event: 'workspace.changed' })
+  assert.equal(delivered[0], payload, '载荷原样透传（同一对象引用）')
+})
+
+test('TC-208-2 边界：返回的订阅可 dispose 且不抛错', () => {
+  let disposed = false
+  const api = createApi({
+    ...frameStub().api,
+    on() {
+      return {
+        dispose() {
+          disposed = true
+        }
+      }
+    }
+  })
+  const subscription = api.onWorkspaceChanged(() => {})
+  assert.equal(typeof subscription.dispose, 'function')
+  assert.doesNotThrow(() => subscription.dispose())
+  assert.equal(disposed, true)
+})
+
+test('TC-208-3 异常：帧 on 抛错时异常冒泡给调用方', () => {
+  const api = createApi({
+    ...frameStub().api,
+    on() {
+      throw new Error('unsupported event')
+    }
+  })
+  assert.throws(() => api.onWorkspaceChanged(() => {}), /unsupported event/)
+})

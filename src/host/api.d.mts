@@ -21,8 +21,10 @@ export interface WorkspaceContext {
 /** Adapter methods used by the view layer. */
 export interface PanelApi {
   request(name: string, input: Record<string, unknown>): Promise<any>
-  readContext(): Promise<{ workspaceId?: string } | null>
+  readContext(): Promise<WorkspaceContext | null>
   onGitChanged(handler: (payload: { workspaceId?: string; repoId?: string }) => void): { dispose(): void }
+  /** Subscribe to focused-workspace switches (the host replays the current context on subscribe). */
+  onWorkspaceChanged(handler: (payload: { context: WorkspaceContext | null }) => void): { dispose(): void }
   onTheme(handler: (payload: { colorScheme: 'light' | 'dark' }) => void): { dispose(): void }
   storageGet(key: string): Promise<any>
   storageSet(key: string, value: unknown): Promise<void>

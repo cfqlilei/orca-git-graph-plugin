@@ -65,7 +65,12 @@ async function boot(): Promise<void> {
     controller.setTheme(payload.colorScheme)
   })
   createRoot(root as HTMLElement).render(<Root />)
-  void controller.loadAll()
+  // Subscribe to workspace switches only after the first load settles: the host replays the
+  // current context on subscribe, which then carries the signature just loaded and costs no
+  // request; a focus change during the first load still triggers one follow-up load (latest wins).
+  void controller.loadAll().finally(() => {
+    api.onWorkspaceChanged((payload) => controller.onWorkspaceChanged(payload))
+  })
   window.addEventListener('beforeunload', () => controller.dispose())
   // The host UI language at boot (a locale change applies on the next panel open)
   document.title = stringsFor(orca.locale).ui.panelTitle

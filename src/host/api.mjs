@@ -40,6 +40,16 @@ export function createApi(frame) {
     onGitChanged(handler) {
       return frame.on('workspace.gitChanged', handler)
     },
+    /**
+     * Subscribe to focused-workspace switches (`workspace.changed`). The frame's own `on` submits
+     * the host-side subscription and the host replays the current context once, so the
+     * controller's signature dedupe must absorb that replay.
+     * @param {(payload: {context: object|null}) => void} handler
+     * @returns {{dispose: () => void}}
+     */
+    onWorkspaceChanged(handler) {
+      return frame.on('workspace.changed', handler)
+    },
     /** Subscribe to theme switches (light/dark). */
     onTheme(handler) {
       return frame.on('theme', handler)
