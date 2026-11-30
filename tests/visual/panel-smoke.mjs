@@ -171,8 +171,9 @@ try {
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
-    // Refs presses (DP-20261201-01): the primary badge selects the row like the message press,
-    // '+N' toggles the expanded list, and an expanded item selects its row and collapses the list.
+    // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
+    // the message press, '+N' toggles the expanded list, and an expanded item selects its row and
+    // collapses the list.
     const badgeRow = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.table-row')]
       const index = rows.findIndex((row) => !row.classList.contains('selected') && !row.querySelector('.badge-more') && row.querySelector('.refs-cell button.badge:not(.badge-more)'))
