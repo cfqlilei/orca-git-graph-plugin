@@ -366,7 +366,9 @@ export function CommitTable(props: CommitTableProps) {
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
         // Row connector state: every row with a primary badge paints its connector and badge border
-        // in its own node's lane color; the checked-out row draws them 2px, the rest 1px.
+        // in its own node's lane color; the checked-out row draws them 2px, the rest 1px. The 1px
+        // rows also shift both segments half a pixel down, so the line lands on one whole device row
+        // instead of straddling two at 50% opacity.
         const link = props.refsLinkOfRow(row)
         const rowStyle: CSSProperties =
           link === null
@@ -374,7 +376,8 @@ export function CommitTable(props: CommitTableProps) {
             : ({
                 ...template,
                 '--refs-link': props.laneColorOfRow(index),
-                '--refs-link-w': link.current ? '2px' : '1px'
+                '--refs-link-w': link.current ? '2px' : '1px',
+                '--refs-link-shift': link.current ? '0px' : '0.5px'
               } as CSSProperties)
         const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
         return (

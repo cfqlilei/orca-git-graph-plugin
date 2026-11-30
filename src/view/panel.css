@@ -457,10 +457,15 @@ body.col-resizing * {
   overflow: visible;
 }
 
-/* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge. */
+/* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge.
+   It shares the cell segment's color, width and vertical shift, so one line never changes halfway
+   across the grid gap. */
 .refs-bridge {
   stroke: var(--refs-link, currentColor);
   stroke-width: var(--refs-link-w, 1px);
+  /* A 1px stroke at the row's half-height would straddle two device rows at 50% each while the HTML
+     segment snaps to one; the shared shift moves both segments onto whole pixels. */
+  transform: translateY(var(--refs-link-shift, 0.5px));
 }
 
 /* The bridge continues the refs cell's connector, so it takes the row dim (0.4) the text cells
@@ -557,6 +562,8 @@ body.graph-scrolling {
   background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
+  /* Same shift as the bridge: the 1px box is aligned to the bridge's whole-pixel stroke. */
+  transform: translateY(var(--refs-link-shift, 0.5px));
 }
 
 .badge {

@@ -390,12 +390,13 @@ try {
           linkCount: row.querySelectorAll('.refs-cell > .refs-link').length,
           iconCount: row.querySelectorAll('.refs-cell .badge-primary .refs-status-icon').length,
           linkIsLast: cell !== null && cell.lastElementChild !== null && cell.lastElementChild.classList.contains('refs-link'),
-          link: linkStyle === null ? null : { color: linkStyle.backgroundColor, height: linkStyle.height, right: linkRect === null ? null : linkRect.right },
+          link: linkStyle === null ? null : { color: linkStyle.backgroundColor, height: linkStyle.height, top: linkRect === null ? null : linkRect.top, right: linkRect === null ? null : linkRect.right },
           primaryTone: primary === null ? [] : [...primary.classList].filter((name) => name.startsWith('badge-') && name !== 'badge-primary'),
           primary: primaryStyle === null ? null : { color: primaryStyle.borderTopColor, width: primaryStyle.borderTopWidth },
           bridge: bridgeStyle === null ? null : {
             stroke: bridgeStyle.stroke,
             width: bridgeStyle.strokeWidth,
+            top: bridgeRect === null ? null : bridgeRect.top,
             left: bridgeRect === null ? null : bridgeRect.left,
             right: bridgeRect === null ? null : bridgeRect.right
           },
@@ -413,6 +414,7 @@ try {
     const wipRow = connector.rows.find((row) => row.hasWipBadge)
     const currentRows = connector.rows.filter((row) => row.linkWidthVar === '2px')
     const otherRows = connector.rows.filter((row) => row.hasPrimary && row.linkWidthVar === '1px')
+    const onePxRows = otherRows
     const badgeRows = connector.rows.filter((row) => row.hasPrimary)
     // Rows whose node ring is the plain lane circle (the WIP ring is the dedicated red, C-006).
     const laneColorRows = badgeRows.filter((row) => !row.hasWipBadge)
@@ -473,6 +475,34 @@ try {
         headRow.link.color === headRow.circle.color &&
         wipRow.link.color === headRow.link.color,
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
+    })
+    // Whole-pixel baseline (DP-20261201-05 half-pixel fix): a 1px connector must land on one device
+    // row on both sides of the grid gap. The cell segment carries an explicit 0.5px shift, so its
+    // border-box top is an integer; the bridge shares the same shift variable, so the two geometric
+    // tops agree within the shift tolerance. A missing shift leaves the cell segment at a half
+    // pixel (fractional top) and the two segments off by half a pixel.
+    checks.push({
+      name: `${scheme} 1px connectors sit on whole pixels`,
+      ok:
+        onePxRows.length > 0 &&
+        onePxRows.every(
+          (row) =>
+            row.link !== null &&
+            row.link.top !== null &&
+            row.bridge !== null &&
+            row.bridge.top !== null &&
+            Number.isInteger(row.link.top) &&
+            Math.abs(row.link.top - row.bridge.top) <= 0.5
+        ),
+      detail: {
+        rows: onePxRows.map((row) => ({
+          sha: row.sha,
+          linkTop: row.link?.top ?? null,
+          bridgeTop: row.bridge?.top ?? null,
+          linkHeight: row.link?.height ?? null,
+          bridgeWidth: row.bridge?.width ?? null
+        }))
+      }
     })
     // Coexistence (DP-20261201-05 connector + DP-20261201-06 badge status icons): the checked-out
     // rows carry the branch badge's status icons and the connector at once, and the badge border
