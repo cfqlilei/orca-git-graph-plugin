@@ -26,7 +26,7 @@ import {
   graphThumbWidth
 } from '../logic/graph-scroll.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
-import { GRAPH_MIN_PX, MIN_WIDTHS } from '../logic/table-metrics.mjs'
+import { graphWidthFloorOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
@@ -141,9 +141,9 @@ export function CommitTable(props: CommitTableProps) {
   useEffect(() => () => document.body.classList.remove('graph-scrolling'), [])
   /** Width of the header cell a handle belongs to (its live rendered width). */
   const cellWidthOf = (handle: HTMLElement): number => handle.parentElement!.getBoundingClientRect().width
-  /** Floor of one column: the graph column narrows to GRAPH_MIN_PX, the rest to their shrink floor. */
+  /** Floor of one column: the graph column narrows to its content-width floor, the rest to theirs. */
   const minWidthOf = (colId: HeadColId): number =>
-    colId === 'graph' ? Math.min(GRAPH_MIN_PX, props.graphContentWidth) : MIN_WIDTHS[colId]
+    colId === 'graph' ? graphWidthFloorOf(props.graphContentWidth) : MIN_WIDTHS[colId]
   /** Rendered graph width: the drag preview wins while its handle is being dragged. */
   const graphWidth = preview !== null && preview.colId === 'graph' ? preview.width : props.graphWidth
   /** Rendered width of one column: the drag preview wins while a gesture is active. */

@@ -17,6 +17,7 @@ import {
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
+import { graphWidthFloorOf } from '../src/logic/table-metrics.mjs'
 import { fullRefsOf } from '../src/logic/refs-cell.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
 
@@ -157,6 +158,13 @@ test('TC-001-2 边界：覆盖优先于内容宽，低于 24px 时夹到 24', ()
   assert.equal(graphWidthOf(5, 11, 40), 40, '低于内容宽的覆盖被采纳（缩窄不等于裁切）')
   assert.equal(graphWidthOf(5, 11, 10), 24, '覆盖下限 24px')
   assert.equal(graphWidthOf(5, 11, 120), 120)
+})
+
+test('TC-001-4 边界：内容宽低于 24px 时地板取内容宽，提交值与渲染值一致', () => {
+  assert.equal(graphWidthFloorOf(graphContentWidth(1, 11)), 19, '单泳道窄档内容宽 19，地板随之降到 19')
+  assert.equal(graphWidthOf(1, 11, 19), 19, '拖到地板的提交值 19 必须原样渲染（旧实现渲染成 24）')
+  assert.equal(graphWidthOf(1, 11, 10), 19, '更小的覆盖同样夹到内容宽 19')
+  assert.equal(graphWidthFloorOf(graphContentWidth(5, 11)), 24, '内容宽足够时地板仍是 24')
 })
 
 test('TC-001-3 异常：非有限数字覆盖回退内容宽', () => {

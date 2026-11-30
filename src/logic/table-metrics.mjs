@@ -24,6 +24,18 @@ export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha
 export const GRAPH_MIN_PX = 24
 
 /**
+ * Graph column floor at a given content width: the floor never exceeds the content itself, so a
+ * near-empty page (one lane, narrow tier) keeps its own width. The drag handle and the rendered
+ * width both read this one function: two expressions would let the drag commit a width the render
+ * then lifts back (the override would be unreachable).
+ * @param {number} contentWidth lane content width (px)
+ * @returns {number} floor (px)
+ */
+export function graphWidthFloorOf(contentWidth) {
+  return Math.min(GRAPH_MIN_PX, contentWidth)
+}
+
+/**
  * Base fixed widths (px) sized to the real content each column shows:
  * datetime 118 fits 'yyyy/mm/dd hh:mm' (16 chars), refs 150 holds two badges, author 96 holds a
  * three-character CJK name with margin, sha 72 a 7-digit short code, changes 64 a file count

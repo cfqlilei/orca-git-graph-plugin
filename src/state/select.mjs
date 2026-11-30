@@ -5,7 +5,7 @@
 import {
   BASE_WIDTHS,
   badgeCharBudget,
-  GRAPH_MIN_PX,
+  graphWidthFloorOf,
   MESSAGE_CHAR_MAX,
   MIN_WIDTHS,
   scalePx
@@ -40,7 +40,8 @@ export function graphContentWidth(laneCount, slotPx) {
 /**
  * Rendered graph column width: a finite drag override wins over the lane content width, so the
  * column may be narrowed below the lanes (the content then scrolls horizontally); the override
- * floors at GRAPH_MIN_PX. A non-finite override falls back to the content width.
+ * floors at graphWidthFloorOf (24px, or the content width when that is narrower). A non-finite
+ * override falls back to the content width.
  * @param {number} laneCount lanes on the page
  * @param {number} slotPx lane tier slot width
  * @param {number | null | undefined} overridePx persisted drag width
@@ -48,7 +49,9 @@ export function graphContentWidth(laneCount, slotPx) {
  */
 export function graphWidthOf(laneCount, slotPx, overridePx) {
   const contentWidth = graphContentWidth(laneCount, slotPx)
-  return typeof overridePx === 'number' && Number.isFinite(overridePx) ? Math.max(GRAPH_MIN_PX, overridePx) : contentWidth
+  return typeof overridePx === 'number' && Number.isFinite(overridePx)
+    ? Math.max(graphWidthFloorOf(contentWidth), overridePx)
+    : contentWidth
 }
 
 /**

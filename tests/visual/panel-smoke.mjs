@@ -547,8 +547,15 @@ try {
       detail: graphRestored
     })
     // TC-007: wheel over a graph cell pans the graph horizontally (deltaX, or deltaY when deltaX is
-    // 0) and must not reach the list; a wheel past the end clamps at the range end.
+    // 0) and must not reach the list; a wheel past the end clamps at the range end. The upper region
+    // is shrunk first: with four rows the list has no vertical range, so a wheel reaching it would
+    // leave scrollTop at 0 either way and the assertion would prove nothing.
     await dragGraphHandle(-200)
+    const wheelRegionOverflows = await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = '0 0 140px'
+      const body = document.querySelector('.upper-body')
+      return body.scrollHeight > body.clientHeight
+    })
     const wheelScrollTopBefore = await page.evaluate(() => document.querySelector('.upper-body').scrollTop)
     await page.hover('.table-row .graph-cell')
     await page.mouse.wheel(0, 120)
@@ -571,14 +578,20 @@ try {
         valueMax: Number(thumb?.getAttribute('aria-valuemax'))
       }
     })
+    // Restore the upper region (a wheel must still work on the full-height panel afterwards)
+    await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = ''
+      document.querySelector('.upper-body').scrollTop = 0
+    })
     checks.push({
       name: `${scheme} graph wheel pans horizontally and leaves the list scroll alone`,
       ok:
+        wheelRegionOverflows === true &&
         wheeled.valueNow > 0 &&
         wheeled.offset < 0 &&
         wheeled.scrollTop === wheelScrollTopBefore &&
         wheeledToEnd.valueNow === wheeledToEnd.valueMax,
-      detail: { scrollTopBefore: wheelScrollTopBefore, wheeled, wheeledToEnd }
+      detail: { scrollTopBefore: wheelScrollTopBefore, wheelRegionOverflows, wheeled, wheeledToEnd }
     })
     // TC-008: the paired double press on the graph column name cycles the lane tier, which clears
     // the width override (the new content width becomes the column width, so the bar disappears);
