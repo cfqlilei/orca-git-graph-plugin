@@ -77,7 +77,6 @@ export interface CommitTableProps {
   onShaPress: (sha: string) => void
   /** Worktree-marker press: highlight the row and its lane (never reveals the SHA). */
   onWorktreePress: (sha: string) => void
-  onRefHighlight: (sha: string) => void
   onToggleRefsExpand: (sha: string) => void
   onColFitPress: (colId: HeadColId) => void
   /** Handle double press: fit the column left of the handle at once (no name-press pairing). */
@@ -303,7 +302,7 @@ export function CommitTable(props: CommitTableProps) {
                         wipBadge={props.labels.wipBadge}
                         refsMoreLabel={props.labels.refsMore}
                         worktreeLabel={props.labels.worktree}
-                        onBadgePress={() => props.onRefHighlight(row.sha)}
+                        onBadgePress={() => props.onRowSelect(row.sha)}
                         onMorePress={() => props.onToggleRefsExpand(row.sha)}
                         onWorktreePress={() => props.onWorktreePress(row.sha)}
                       />
@@ -361,7 +360,7 @@ export function CommitTable(props: CommitTableProps) {
                     className={`expanded-ref tone-${ref.tone}`}
                     title={ref.label}
                     onClick={() => {
-                      props.onRefHighlight(row.sha)
+                      props.onRowSelect(row.sha)
                       props.onToggleRefsExpand(row.sha)
                     }}
                   >
