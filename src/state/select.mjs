@@ -95,19 +95,20 @@ export function refsCellOf(row, lookup) {
 
 /**
  * Connector state of one row: a line exists exactly when the row carries a primary badge, and the
- * checked-out row (HEAD commit row or the WIP row) draws it thick in the lane color. The badge is
- * classified with the same local-branch set as the refs cell, so a slash-named local branch gets
- * the accent connector instead of the remote tone.
+ * checked-out row (HEAD commit row or the WIP row) draws it thick. The color is not decided here:
+ * the view paints every connector in its own row's lane color, so badge border, cell segment,
+ * bridge and node circle share one source. The badge is classified with the same local-branch set
+ * as the refs cell, so a slash-named local branch still counts as a branch.
  * @param {{kind: 'commit' | 'wip', isHead: boolean, refs: string[]}} row table row view model
  * @param {ReadonlySet<string>} localBranches local branch names of the repository
- * @returns {{tone: 'accent' | 'neutral' | 'success' | 'warning', current: boolean} | null}
+ * @returns {{current: boolean} | null}
  */
 export function refsLinkOf(row, localBranches) {
   const primary = primaryRefOf(row.refs, localBranches)
   if (primary === null) {
     return null
   }
-  return { tone: primary.tone, current: row.isHead === true || row.kind === 'wip' }
+  return { current: row.isHead === true || row.kind === 'wip' }
 }
 
 /** refs column autofit text: exactly what the cell renders (WIP mark + primary badge + count). */

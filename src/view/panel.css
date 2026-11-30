@@ -547,7 +547,8 @@ body.graph-scrolling {
 /* Connector inside the refs cell: the negative left margin cancels the cell's flex gap so the
    segment starts on the badge cluster's edge, and the negative right margin paints across the 4px
    inner padding; the cell's own clip then ends it exactly on the right edge, where the graph
-   column's bridge takes over. */
+   column's bridge takes over. The row sets --refs-link from the lane palette (one color source for
+   the badge border, this segment and the bridge). */
 .refs-link {
   flex: 1 1 auto;
   min-width: 0;
@@ -556,24 +557,6 @@ body.graph-scrolling {
   background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
-}
-
-/* Row tone (DP-20261201-05): the badge border and both connector segments share one color source,
-   set per row so the current row can override it with the lane color in one place. */
-.refs-tone-accent {
-  --refs-link: color-mix(in srgb, var(--orca-primary, #888) 40%, transparent);
-}
-
-.refs-tone-success {
-  --refs-link: var(--orca-muted-foreground, #6a6);
-}
-
-.refs-tone-warning {
-  --refs-link: var(--orca-destructive, #e40014);
-}
-
-.refs-tone-neutral {
-  --refs-link: var(--orca-border, #444);
 }
 
 .badge {
@@ -591,7 +574,7 @@ body.graph-scrolling {
 
 /* Primary badge takes the rest of the cell; the status icons stay fixed and only the label clips
    (REQ-004 / REQ-006). The gap mirrors REFS_ICON_GAP_PX in table-metrics.mjs. Its border reads the
-   row tone variable, so the border always equals the connector color (DP-20261201-05). */
+   same per-row lane color variable as the connector (DP-20261201-05), so border equals line. */
 .badge-primary {
   flex: 0 1 auto;
   display: inline-flex;
@@ -631,7 +614,7 @@ body.graph-scrolling {
 }
 
 /* Warning/danger keep their color on the standalone WIP badge; a primary badge always reads its
-   border from the row tone variable, so the detector must not win on it (D-006). */
+   border from the per-row lane color variable, so the detector must not win on it (D-006). */
 .badge-warning:not(.badge-primary),
 .badge-danger:not(.badge-primary) {
   border-color: var(--orca-destructive, #e40014);

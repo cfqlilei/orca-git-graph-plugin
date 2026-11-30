@@ -84,8 +84,8 @@ export function App(props: AppProps) {
     [flow, state.windowSeed]
   )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
-  // Lane color of one rendered line: the node circle color of that row (the checked-out row's
-  // connector and badge border reuse it, so both read the same palette source as the graph).
+  // Lane color of one rendered line: the node circle color of that row — every row's connector and
+  // badge border read it, so badge, line and node stay one color chain.
   const laneColorOfRow = (index: number): string => laneColorOf(theme, layout.items[index]?.laneIndex ?? 0)
   // Focus lane: the tip's lane while the focused row is inside the window, otherwise no focus.
   const focusLane = focus === null ? null : laneOfSha(layout, focus.sha)

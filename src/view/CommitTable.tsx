@@ -89,9 +89,9 @@ export interface CommitTableProps {
   }
   /** refs-cell presentation per row (primary badge, folded count and badge status facts). */
   refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number; flags: BadgeFlags }
-  /** Connector state per row (tone class + current-row thickness); null without a primary badge. */
-  refsLinkOfRow: (row: TableRowVM) => { tone: RefEntry['tone']; current: boolean } | null
-  /** Lane color of one rendered line (the checked-out row's connector and border color). */
+  /** Connector state per row (current-row thickness); null without a primary badge. */
+  refsLinkOfRow: (row: TableRowVM) => { current: boolean } | null
+  /** Lane color of one rendered line (the source of every row's connector and badge border color). */
   laneColorOfRow: (index: number) => string
   /** Ref names of an expanded row with their dot tones. */
   expandedRefsOf: (row: TableRowVM) => Array<{ label: string; tone: string }>
@@ -365,18 +365,18 @@ export function CommitTable(props: CommitTableProps) {
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
-        // Row connector state: the tone class colors the badge border and both connector segments;
-        // the checked-out row overrides that one color source with its own lane color at 2px.
+        // Row connector state: every row with a primary badge paints its connector and badge border
+        // in its own node's lane color; the checked-out row draws them 2px, the rest 1px.
         const link = props.refsLinkOfRow(row)
         const rowStyle: CSSProperties =
-          link !== null && link.current
-            ? ({
+          link === null
+            ? template
+            : ({
                 ...template,
                 '--refs-link': props.laneColorOfRow(index),
-                '--refs-link-w': '2px'
+                '--refs-link-w': link.current ? '2px' : '1px'
               } as CSSProperties)
-            : template
-        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}${link === null ? '' : ` refs-tone-${link.tone}`}`
+        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}

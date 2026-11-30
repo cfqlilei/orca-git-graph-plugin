@@ -356,9 +356,10 @@ try {
     })
     checks.push({ name: `${scheme} refs cell carries badges only`, ok: refsStructure.ok, detail: refsStructure })
     // Refs connector (DP-20261201-05, TC-002~TC-005): every primary badge row carries exactly one
-    // `.refs-link` after its badge cluster, the checked-out rows (HEAD commit + WIP) draw it 2px in
-    // the node's lane color, the other tones draw 1px in their own badge border color, and the
-    // retired head-row inset line is gone.
+    // `.refs-link` after its badge cluster; every row draws it in its own node's lane color, the
+    // same source as the badge border, the checked-out rows (HEAD commit + WIP) draw it 2px and the
+    // rest 1px, and the retired head-row inset line is gone. The WIP row's node ring keeps the fixed
+    // WIP red (C-006), so the WIP connector is compared with its badge border, never the ring.
     const headSha = (await git(fixture, 'rev-parse', 'HEAD')).trim()
     const connector = await page.evaluate((head) => {
       const styleOf = (el) => (el === null ? null : getComputedStyle(el))
@@ -411,18 +412,20 @@ try {
     const headRow = connector.rows.find((row) => row.isHead)
     const wipRow = connector.rows.find((row) => row.hasWipBadge)
     const currentRows = connector.rows.filter((row) => row.linkWidthVar === '2px')
-    const otherRows = connector.rows.filter((row) => row.hasPrimary && row.linkWidthVar === null)
+    const otherRows = connector.rows.filter((row) => row.hasPrimary && row.linkWidthVar === '1px')
+    const badgeRows = connector.rows.filter((row) => row.hasPrimary)
+    // Rows whose node ring is the plain lane circle (the WIP ring is the dedicated red, C-006).
+    const laneColorRows = badgeRows.filter((row) => !row.hasWipBadge)
     const tagRows = connector.rows.filter((row) => row.primaryTone.includes('badge-success'))
     const remoteRows = connector.rows.filter((row) => row.primaryTone.includes('badge-neutral'))
-    const sameColors = (values) => values.length > 0 && values.every((value) => value !== null && value === values[0])
     checks.push({
       name: `${scheme} refs connector follows every primary badge`,
       ok:
+        badgeRows.length > 0 &&
         connector.rows.every((row) =>
-          row.hasPrimary
-            ? row.linkCount === 1 && row.linkIsLast && row.toneClass !== null
-            : row.linkCount === 0 && row.toneClass === null
+          row.hasPrimary ? row.linkCount === 1 && row.linkIsLast : row.linkCount === 0
         ) &&
+        connector.rows.every((row) => row.toneClass === null) &&
         connector.rows.some((row) => row.hasMore) &&
         connector.rows.filter((row) => row.hasMore).every((row) => row.linkIsLast),
       detail: {
@@ -430,19 +433,23 @@ try {
       }
     })
     checks.push({
-      name: `${scheme} refs connector tone matches its badge border`,
+      name: `${scheme} refs connector takes its row's lane color`,
       ok:
+        badgeRows.length > 0 &&
+        badgeRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color) &&
+        laneColorRows.length > 0 &&
+        laneColorRows.every((row) => row.circle !== null && row.link.color === row.circle.color) &&
         otherRows.length > 0 &&
-        otherRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color && row.link.height === '1px' && row.primary.width === '1px') &&
+        otherRows.every((row) => row.link !== null && row.link.height === '1px' && row.primary !== null && row.primary.width === '1px') &&
         tagRows.length > 0 &&
-        sameColors(tagRows.map((row) => row.link.color)) &&
-        tagRows.every((row) => row.link.color === row.primary.color) &&
+        tagRows.every((row) => row.link !== null && row.circle !== null && row.link.color === row.circle.color) &&
         remoteRows.length > 0 &&
-        remoteRows.every((row) => row.link !== null && row.link.color === row.primary.color && row.link.height === '1px'),
+        remoteRows.every((row) => row.link !== null && row.circle !== null && row.link.color === row.circle.color),
       detail: {
         others: otherRows.map((row) => ({ sha: row.sha, tone: row.primaryTone, link: row.link, primary: row.primary })),
         tags: tagRows.map((row) => ({ sha: row.sha, link: row.link, primary: row.primary })),
-        remotes: remoteRows.map((row) => ({ sha: row.sha, link: row.link, primary: row.primary }))
+        remotes: remoteRows.map((row) => ({ sha: row.sha, link: row.link, primary: row.primary })),
+        wip: badgeRows.filter((row) => row.hasWipBadge).map((row) => ({ sha: row.sha, link: row.link, primary: row.primary }))
       }
     })
     checks.push({

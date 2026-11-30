@@ -35,7 +35,6 @@ export declare function refsLinkOf(
   row: { kind: 'commit' | 'wip'; isHead: boolean; refs: string[] },
   localBranches: ReadonlySet<string>
 ): {
-  tone: RefEntry['tone']
   current: boolean
 } | null
 
