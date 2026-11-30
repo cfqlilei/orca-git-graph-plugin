@@ -1,8 +1,8 @@
 # Git Graph for Orca
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
-branch topology of every git repository in your workspace, with a change region and an inline
-diff for each commit — fully read-only, no writes to your repositories.
+branch topology of every git repository in your workspace, with a change region whose files open
+as diffs in Orca's editor — fully read-only, no writes to your repositories.
 
 The panel UI follows Orca's UI language: English by default, with a complete Chinese pack
 (`orca.env.locale`, BCP-47). Switching the Orca language applies the next time the panel opens.
@@ -26,8 +26,9 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   tip as the anchor, with the anchored row highlighted.
 - **Search** — debounced search over messages, authors and SHA, with case-sensitive and regex
   toggles; invalid regex is flagged and no request is sent.
-- **Change region** — grouped file tree with status letters (A/M/D/R/T), a stat line and a
-  side-by-side / inline diff viewer with hunk slicing for large diffs.
+- **Change region** — grouped file tree with status letters (A/M/D/R/T) and a stat line. Clicking
+  a file opens its diff in an Orca editor tab: a commit against its parent, or the working-tree
+  diff with the staged side preferred.
 - **Live refresh** — Orca publishes `workspace.gitChanged` for the workspaces it hosts; the panel
   reloads the current page from it, and the toolbar refresh button stays the manual path.
 
@@ -68,8 +69,8 @@ orca plugin validate .        # manifest check
 ```
 
 Layout: `src/logic/` and `src/state/` hold the pure logic (lane layout, scene building, search,
-diff parsing, reducers, selectors), `src/host/api.mjs` the frame-API adapter, `src/view/` the React
-shell. `orca plugin dev unload .` removes the development plugin.
+reducers, selectors), `src/host/api.mjs` the frame-API adapter, `src/view/` the React shell.
+`orca plugin dev unload .` removes the development plugin.
 
 ## License
 

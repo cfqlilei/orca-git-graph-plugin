@@ -1,12 +1,11 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
-// over the host's read-only git methods (host API minor 13, plan DP-20261130-02 §6.3.3 / REQ-004).
-// Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff /
-// file.openDiff / wip.status.
-// The worker runs no git and watches no files: repositories, history, refs, status and diffs all come
-// from `host.call('git.*', { workspaceId, repo })`, so local, SSH and paired workspaces share one path.
+// over the host's read-only git methods plus the editor diff action (host API minor 13, plan
+// DP-20261130-04 §6.3.3). Command surface: ping / repos.scan / branches.list / graph.load /
+// commit.files / file.openDiff / wip.status.
+// The worker runs no git and watches no files: repositories, history, refs and status come from
+// `host.call('git.*', { workspaceId, repo })`, and file diffs open through the host's editor action,
+// so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
-import { diffText } from './text-diff.mjs'
-import { sliceHunks } from './diff-slice.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
 const PAGE_DEFAULT_LIMIT = 50
@@ -126,22 +125,6 @@ export default async function activate(orca) {
       }
     }
     return projectCommitFiles(await orca.host.call('git.commitFiles', { workspaceId, repo, sha: String(input.sha) }))
-  })
-
-  // Single-file diff: the host returns both sides, the worker builds the unified hunks and slices them.
-  orca.panels.handle('commit.diff', async (input) => {
-    const workspaceId = workspaceOf(input)
-    const repo = repoOf(input)
-    const path = String(input.path ?? '')
-    if (path === '') {
-      throw new Error('request is missing path')
-    }
-    const answer = await orca.host.call('git.diff', { workspaceId, repo, target: String(input.sha), path })
-    if (answer.kind === 'binary') {
-      return { hunks: [], hasMore: false, cursor: null, truncated: false }
-    }
-    const cursor = typeof input.cursor === 'number' ? input.cursor : 0
-    return sliceHunks(diffText(answer.originalContent, answer.modifiedContent), cursor)
   })
 
   // File diff: one host call opens the editor tab; the repository key and the repository-relative

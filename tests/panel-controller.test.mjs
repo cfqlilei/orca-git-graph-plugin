@@ -67,12 +67,6 @@ function harness(options = {}) {
     async storageSet(key, value) {
       api.storageWrites = [...(api.storageWrites ?? []), { key, value }]
     },
-    async settingsGet() {
-      return { diffMode: options.diffMode ?? 'side-by-side' }
-    },
-    async settingsSet(key, value) {
-      api.settingsWrites = [...(api.settingsWrites ?? []), { key, value }]
-    },
     onGitChanged(handler) {
       api.gitChanged = handler
       return { dispose() {} }

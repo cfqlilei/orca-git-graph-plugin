@@ -86,12 +86,6 @@ function baseAnswers(overrides = {}) {
     'git.commitFiles': {
       entries: [{ path: 'a.txt', status: 'modified', oldPath: null, added: 1, removed: 0 }]
     },
-    'git.diff': {
-      kind: 'text',
-      originalContent: 'a\n',
-      modifiedContent: 'a\nb\n',
-      path: 'a.txt'
-    },
     'editor.openDiff': { opened: true },
     ...overrides
   }
@@ -104,9 +98,9 @@ async function activated(options = {}) {
   return orca
 }
 
-test('TC-004-1 正常：八个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/commit.diff/file.openDiff/wip.status）', async () => {
+test('TC-004-1 正常：七个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/file.openDiff/wip.status）', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'commit.diff', 'file.openDiff', 'wip.status']) {
+  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'file.openDiff', 'wip.status']) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
 })
@@ -263,27 +257,6 @@ test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', 
   const wip = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: 'WIP' }, ctx)
   assert.equal(orca.hostCalls.at(-1).method, 'git.status')
   assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: null, del: null }])
-})
-
-test('TC-004-1 正常：commit.diff 走 git.diff（target/path 透传）并按 cursor 切片', async () => {
-  const orca = await activated({ answers: baseAnswers() })
-  const sliced = await orca.handlers.get('commit.diff')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2, path: 'a.txt' }, ctx)
-  assert.deepEqual(orca.hostCalls.at(-1), {
-    method: 'git.diff',
-    params: { workspaceId: 'ws-1', repo: '', target: SHA2, path: 'a.txt' }
-  })
-  assert.equal(sliced.hunks.length, 1)
-  assert.match(sliced.hunks[0].header, /^@@ -1 \+1,2 @@/)
-  assert.equal(sliced.hasMore, false)
-  assert.equal(sliced.cursor, null)
-})
-
-test('TC-004-1 正常：commit.diff 二进制内容返回空 hunk 集，不报错', async () => {
-  const orca = await activated({
-    answers: baseAnswers({ 'git.diff': { kind: 'binary', originalContent: '', modifiedContent: '', path: 'img.png' } })
-  })
-  const sliced = await orca.handlers.get('commit.diff')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2, path: 'img.png' }, ctx)
-  assert.deepEqual(sliced, { hunks: [], hasMore: false, cursor: null, truncated: false })
 })
 
 test('TC-004-3 异常：host 返回 unavailable 原样抛给面板（不本地重试）', async () => {

@@ -55,19 +55,10 @@ export interface Strings {
     filesLoadFailed: string
     fileBinary: string
     openDiffFailed: string
-    selectFileHint: string
     selectedCommitLabel: string
     fileViewLabel: string
     fileViewTree: string
     fileViewList: string
-    diffModeSideBySide: string
-    diffModeInline: string
-    diffLoadFailed: string
-    noDiffTitle: string
-    noDiffDesc: string
-    loadMoreHunks: string
-    truncatedTitle: string
-    truncatedDesc: string
     widthPresetLabel: string
     widthCompact: string
     widthNormal: string

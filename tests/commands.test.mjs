@@ -142,26 +142,6 @@ test('TC-006-1 正常：commit.files 与宿主提交对比一致（合并提交�
   assert.equal(c1Files.files[0].path, 'a.txt')
 })
 
-test('TC-006-1 正常：commit.diff hunk 与 git show 输出等价', async () => {
-  const { repo, shas } = await buildForkMerge()
-  const { call } = await handlersFor(repo)
-  // c3 modifies a.txt: hello → hello+main line 1, one hunk
-  const sliced = await call('commit.diff', { repoKey: '', sha: shas.c3, path: 'a.txt' })
-  assert.equal(sliced.hunks.length, 1)
-  assert.match(sliced.hunks[0].header, /^@@ -1 \+1,2 @@/)
-  assert.ok(sliced.hunks[0].lines.some((l) => l.startsWith('+') && l.includes('main 行1')))
-  assert.equal(sliced.hasMore, false)
-  assert.equal(sliced.cursor, null)
-  assert.equal(sliced.truncated, false)
-  // Equivalent to raw git show output: joined hunk lines = the show hunk section
-  const raw = await git(repo, 'show', '--format=', '--unified=3', shas.c3, '--', 'a.txt')
-  const rawLines = raw.split('\n')
-  const hunkStart = rawLines.findIndex((l) => l.startsWith('@@'))
-  const rawHunk = rawLines.slice(hunkStart).join('\n').replace(/\n$/, '')
-  const rebuilt = [sliced.hunks[0].header, ...sliced.hunks[0].lines].join('\n')
-  assert.equal(rebuilt, rawHunk)
-})
-
 test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 与 upstream 计数', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'wip'))
@@ -238,9 +218,6 @@ test('TC-006-2 边界：单提交 + 二进制文件（行统计为 null）', asy
   const { files } = await call('commit.files', { repoKey: '', sha: commits[0].sha })
   assert.equal(files[0].add, null)
   assert.equal(files[0].del, null)
-  // commit.diff: binary content yields no hunks
-  const diff = await call('commit.diff', { repoKey: '', sha: commits[0].sha, path: 'img.png' })
-  assert.deepEqual(diff.hunks, [])
 })
 
 test('TC-006-3 异常：坏 SHA 报错（宿主拒绝，不兜底）', async () => {
@@ -303,7 +280,7 @@ test('正常：cursor 分页（limit 2 → 下一页续取）', async () => {
   assert.equal(new Set(all).size, 4)
 })
 
-test('正常：WIP 文件列表与 diff（sha="WIP" 走工作区）', async () => {
+test('正常：WIP 文件列表（sha="WIP" 走工作区）', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'wipd'))
   await writeFile(join(repo, 'a.txt'), 'hello\n新增行\n')
@@ -314,9 +291,6 @@ test('正常：WIP 文件列表与 diff（sha="WIP" 走工作区）', async () =
   // The working-tree status carries no line stats: the row keeps null instead of a faked count
   assert.equal(files[0].add, null)
   assert.deepEqual(summary, { add: 0, mod: 1, del: 0 })
-  const diff = await call('commit.diff', { repoKey: '', sha: 'WIP', path: 'a.txt' })
-  assert.equal(diff.hunks.length, 1)
-  assert.ok(diff.hunks[0].lines.some((l) => l.startsWith('+新增行')))
 })
 
 // ---- TC-007 (revamp plan): branch → worktree mapping (REQ-009, host git.refs worktreePath) ----

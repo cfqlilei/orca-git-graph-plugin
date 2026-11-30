@@ -34,13 +34,3 @@ export interface CommitRow {
   /** Per-commit line statistics; null when the host page carries none (merge/empty commits). */
   statistics: { files: number; insertions: number; deletions: number } | null
 }
-
-/** Hunk slice (commit.diff output row). */
-export interface DiffHunk {
-  /** @@ header (with old/new start lines and counts). */
-  header: string
-  /** Hunk body lines (with +/-/ prefixes). */
-  lines: string[]
-}
-
-

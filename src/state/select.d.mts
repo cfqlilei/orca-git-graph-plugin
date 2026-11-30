@@ -43,5 +43,3 @@ export declare function layoutInputOf(
 export declare function wipVisibleOf(wip: { files: unknown[] } | null, headSha: string | null): boolean
 
 export declare function messageTextOf(message: string, opts: { fitWidth: number | null }): string
-
-export declare function diffHintVisibleOf(files: { status: string; files: unknown[] }, diffStatus: string): boolean

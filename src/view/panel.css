@@ -495,8 +495,7 @@ body.col-resizing * {
   font-family: var(--orca-font-mono, ui-monospace, monospace);
 }
 
-.view-tabs,
-.diff-modes {
+.view-tabs {
   display: flex;
   gap: 4px;
 }
@@ -558,14 +557,7 @@ body.col-resizing * {
   font-weight: 500;
 }
 
-/* ---- diff ---- */
-.diff-view {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-height: 0;
-}
-
+/* ---- status lines ---- */
 .diff-state {
   display: flex;
   flex-direction: column;
@@ -576,69 +568,6 @@ body.col-resizing * {
 }
 
 .diff-state.error {
-  color: var(--orca-destructive, #e40014);
-}
-
-.diff-state.warning {
-  color: var(--orca-muted-foreground, #999);
-}
-
-/* Idle hint is the diff pane's own empty state: the top rule separates it from the file area so
-   it never reads as another file row under the tree or list. */
-.diff-state.hint {
-  border-top: 1px solid var(--orca-border, #444);
-  margin-top: 2px;
-  padding-top: 8px;
-}
-
-.diff-hunks {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.hunk-header {
-  color: var(--orca-muted-foreground, #999);
-  font-family: var(--orca-font-mono, ui-monospace, monospace);
-  font-size: 11px;
-}
-
-.diff-row {
-  display: grid;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--orca-font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  white-space: pre;
-  min-height: 18px;
-}
-
-.diff-row.side {
-  grid-template-columns: 38px minmax(0, 1fr) 38px minmax(0, 1fr);
-}
-
-.diff-row.inline {
-  grid-template-columns: 38px minmax(0, 1fr);
-}
-
-.diff-row .line-no {
-  text-align: right;
-  color: var(--orca-muted-foreground, #999);
-  overflow: hidden;
-}
-
-.diff-row .line-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.diff-row .line-text.add,
-.diff-row.inline.add .line-text {
-  color: #147638;
-}
-
-.diff-row .line-text.del,
-.diff-row.inline.del .line-text {
   color: var(--orca-destructive, #e40014);
 }
 

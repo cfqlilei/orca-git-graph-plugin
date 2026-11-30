@@ -144,17 +144,6 @@ export function wipVisibleOf(wip, headSha) {
 }
 
 /**
- * Whether the diff pane shows the "pick a file" hint: the file list of the selected commit is
- * ready and non-empty and no file has been picked yet (the diff is still idle).
- * @param {{status: string, files: unknown[]}} files file-list state
- * @param {string} diffStatus diff data-plane status
- * @returns {boolean}
- */
-export function diffHintVisibleOf(files, diffStatus) {
-  return files.status === 'ready' && files.files.length > 0 && diffStatus === 'idle'
-}
-
-/**
  * Message cell text: a fit override truncates by width units (the same scale as autofit), the
  * grow mode caps at the conservative character limit; either way the full value stays in the
  * tooltip.

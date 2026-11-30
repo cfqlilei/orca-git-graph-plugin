@@ -2,9 +2,8 @@
 // with a stubbed `window.orca` frame API, serves real worker answers through the real worker module
 // over a real temp git fixture, and writes light/dark screenshots. This is a visual aid for
 // review, not part of the unit suite (it needs the Playwright browsers).
-// It also guards the diff-pane idle hint on the real artifact: the hint shows only while a file
-// list is ready and unpicked, stays away from the no-files commit, and carries the separating top
-// rule. Any failed check makes the script exit non-zero after printing the collected results.
+// It also guards the change-region file list on the real artifact (the in-panel diff was removed
+// in DP-20261130-04). Any failed check makes the script exit non-zero after printing the results.
 // Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -88,7 +87,7 @@ function frameStubScript() {
             }
             if (method === 'storage.get') return { value: storage.get(params.key) }
             if (method === 'storage.set') { storage.set(params.key, params.value); return { ok: true } }
-            if (method === 'settings.get') return { settings: { diffMode: 'side-by-side' } }
+            if (method === 'settings.get') return { settings: {} }
             if (method === 'settings.set') return { ok: true }
             throw Object.assign(new Error('unsupported ' + method), { code: 'unknown_method' })
           } catch (error) {
@@ -108,7 +107,7 @@ function frameStubScript() {
         set: async (key, value) => { storage.set(key, value) }
       },
       settings: {
-        get: async () => ({ diffMode: 'side-by-side' }),
+        get: async () => ({}),
         set: async () => undefined
       }
     })
@@ -169,39 +168,9 @@ try {
     await page.click('[aria-label="Reset column widths"]')
     await page.waitForTimeout(100)
     const templateReset = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
-    // Idle-hint guard (FIX-01/02): with a file list ready and nothing picked, the diff pane shows
-    // its own empty-state hint below a 1px top rule, never inside the file area.
+    // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
+    // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
-    const idleHint = await page.evaluate(() => {
-      const hints = document.querySelectorAll('.diff-state.hint')
-      const hint = hints[0]
-      const area = document.querySelector('.file-area')
-      return {
-        count: hints.length,
-        text: hint ? hint.textContent : null,
-        borderTopWidth: hint ? getComputedStyle(hint).borderTopWidth : null,
-        marginTop: hint ? getComputedStyle(hint).marginTop : null,
-        separatedFromFiles: Boolean(hint && area && hint.getBoundingClientRect().top >= area.getBoundingClientRect().bottom)
-      }
-    })
-    checks.push({ name: `${scheme} idle hint shows once`, ok: idleHint.count === 1, detail: idleHint })
-    checks.push({ name: `${scheme} idle hint copy`, ok: idleHint.text === 'Select a file to view its diff', detail: idleHint.text })
-    checks.push({ name: `${scheme} idle hint top rule`, ok: idleHint.borderTopWidth === '1px', detail: idleHint.borderTopWidth })
-    checks.push({ name: `${scheme} idle hint sits below the file area`, ok: idleHint.separatedFromFiles, detail: idleHint.separatedFromFiles })
-    // No-files commit guard: the fixture's empty commit lists no file, so the hint must stay away.
-    await page.locator('.table-row', { hasText: 'Mainline second commit' }).first().click()
-    await page.getByText('This commit has no file changes.').waitFor({ timeout: 15000 })
-    const noFilesView = await page.evaluate(() => ({
-      hintCount: document.querySelectorAll('.diff-state.hint').length,
-      fileRows: document.querySelectorAll('.file-row, .dir-row').length
-    }))
-    checks.push({ name: `${scheme} no-files commit hides the hint`, ok: noFilesView.hintCount === 0 && noFilesView.fileRows === 0, detail: noFilesView })
-    // Back to the WIP row so the diff view can paint the dirty file
-    await page.locator('.table-row').first().click()
-    // Select the file in the tree so the diff view paints, then let the slice answer land
-    await page.click('.file-row')
-    await page.waitForSelector('.diff-row', { timeout: 15000 })
-    await page.waitForTimeout(300)
     // Header interactions (DP-20261130-03): double-clicking the sha separator fits the column on
     // its left (datetime) to its content; the header menu opens on right-click, closes on Escape,
     // and its one item shows/hides the changes column (default hidden).
@@ -244,11 +213,16 @@ try {
     checks.push({ name: `${scheme} changes text is a bare file count`, ok: shownColumns.changesTexts.every((text) => /^\d*$/.test(text)), detail: shownColumns.changesTexts })
     checks.push({ name: `${scheme} hiding changes column removes it`, ok: hiddenColumns.handles === 6 && hiddenColumns.changesTexts === 0, detail: hiddenColumns })
     // Showing the column re-fetches the page for statistics, but it keeps the selected row (and so
-    // the loaded file list) — the shot below must still show a selected row and a painted diff.
+    // the loaded file list) — the shot below must still show a selected row and its files.
     checks.push({
-      name: `${scheme} column toggle keeps the selection and its diff`,
-      ok: (await page.locator('.table-row.selected').count()) === 1 && (await page.locator('.diff-row').count()) > 0,
-      detail: { selected: await page.locator('.table-row.selected').count() }
+      name: `${scheme} column toggle keeps the selection and its file list`,
+      ok:
+        (await page.locator('.table-row.selected').count()) === 1 &&
+        (await page.locator('.file-row, .dir-row').count()) > 0,
+      detail: {
+        selected: await page.locator('.table-row.selected').count(),
+        files: await page.locator('.file-row, .dir-row').count()
+      }
     })
     await page.waitForTimeout(300)
     const out = join(outDir, `20261130-visual-${scheme}.png`)
@@ -267,14 +241,11 @@ try {
         firstCircleFill: circle ? getComputedStyle(circle).fill : null,
         selected: document.querySelectorAll('.table-row.selected').length,
         files: document.querySelectorAll('.file-row, .dir-row').length,
-        diffRows: document.querySelectorAll('.diff-row').length,
         errors: window.__errors.slice()
       }
     })
     await page.screenshot({ path: out, fullPage: false })
-    // Picking a file replaces the hint with the diff rows in the same slot
-    checks.push({ name: `${scheme} picked file hides the hint`, ok: stats.diffRows > 0, detail: stats.diffRows })
-    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, idleHint, noFilesView, ...stats, consoleErrors })
+    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, ...stats, consoleErrors })
     await page.close()
   }
   await browser.close()
