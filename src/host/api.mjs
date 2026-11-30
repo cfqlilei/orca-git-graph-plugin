@@ -69,9 +69,11 @@ export function createApi(frame) {
 }
 
 /**
- * graph.load input assembly: the branch anchor rides as `refs` only off the 'all' scope, and the
- * search parameter only when the caller compiled a valid one.
+ * graph.load input assembly: the branch anchor rides as `refs` only off the 'all' scope, the
+ * search parameter only when the caller compiled a valid one, and the statistics request only
+ * when the changes column is visible (the worker treats any other value as not asked).
  * @param {{workspaceId: string, repoKey: string, cursor: number, limit: number, branch: string,
+ *   includeStatistics?: boolean,
  *   search?: {text: string, caseSensitive: boolean, fields: Array<'message' | 'author'>}}} params
  * @returns {object} graph.load input
  */
@@ -84,6 +86,9 @@ export function loadGraphInput(params) {
   }
   if (params.branch !== 'all') {
     input.refs = params.branch
+  }
+  if (params.includeStatistics === true) {
+    input.includeStatistics = true
   }
   if (params.search !== undefined) {
     input.search = params.search

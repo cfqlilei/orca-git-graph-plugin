@@ -144,7 +144,7 @@ test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesText
     author: 'Alice',
     datetime: '2026/11/01 10:00',
     sha: 'abcdef1',
-    changes: '5 +120 -34'
+    changes: '5'
   })
   assert.equal(projected.changes, changesTextOf(rows[0]))
 })
@@ -154,7 +154,7 @@ test('TC-013-2 边界：无统计行 changes 为空串，WIP 行 sha 显示 WIP'
   assert.equal(empty.changes, '')
   const [wip] = autofitRowsOf([row('WIP', { kind: 'wip', files: 2, insertions: 3, deletions: 1 })])
   assert.equal(wip.sha, 'WIP')
-  assert.equal(wip.changes, '2 +3 -1')
+  assert.equal(wip.changes, '2', '变更列只按文件数度量')
 })
 
 test('TC-013-3 异常：空行列表返回空数组', () => {

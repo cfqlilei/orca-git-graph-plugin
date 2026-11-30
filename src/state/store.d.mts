@@ -36,6 +36,7 @@ export interface PersistedLayout {
   lowerCollapsed: boolean
   fileView: string
   laneTier: number
+  visibleColumns: { changes: boolean }
 }
 
 /** Whole panel state. */
@@ -89,6 +90,8 @@ export interface PanelState {
   lowerCollapsed: boolean
   fileView: 'tree' | 'list'
   laneTier: number
+  /** Change-column visibility (persisted; default hides the changes column). */
+  visibleColumns: { changes: boolean }
   theme: 'light' | 'dark'
 }
 

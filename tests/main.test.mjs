@@ -117,12 +117,42 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
 })
 
-test('TC-004-1 正常：minor=12 时 ping ok，graph.load 请求 includeStatistics: true', async () => {
+test('TC-004-1 正常：minor=12 时 ping ok，graph.load 默认不请求统计', async () => {
   const orca = await activated({ answers: baseAnswers(), apiMinor: 12 })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')
-  assert.equal(history.params.includeStatistics, true, 'graph.load 总是请求每提交统计')
+  assert.equal('includeStatistics' in history.params, false, '变更列不可见时不请求每提交统计')
+})
+
+// ---- DP-20261130-03 (REQ-005): the statistics request follows the change-column visibility ----
+
+test('TC-005-1 正常：input.includeStatistics === true 时宿主调用带 includeStatistics', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50, includeStatistics: true }, ctx)
+  const history = orca.hostCalls.find((item) => item.method === 'git.history')
+  assert.equal(history.params.includeStatistics, true)
+})
+
+test('TC-005-2 边界：未传或 false 时宿主调用不带该参数', async () => {
+  for (const input of [
+    { workspaceId: 'ws-1', repoKey: '', limit: 50 },
+    { workspaceId: 'ws-1', repoKey: '', limit: 50, includeStatistics: false }
+  ]) {
+    const orca = await activated({ answers: baseAnswers() })
+    await orca.handlers.get('graph.load')(input, ctx)
+    const history = orca.hostCalls.find((item) => item.method === 'git.history')
+    assert.equal('includeStatistics' in history.params, false)
+  }
+})
+
+test('TC-005-3 异常：非法值按未传处理（只有布尔 true 打开统计）', async () => {
+  for (const value of ['true', 1, null, {}, []]) {
+    const orca = await activated({ answers: baseAnswers() })
+    await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50, includeStatistics: value }, ctx)
+    const history = orca.hostCalls.find((item) => item.method === 'git.history')
+    assert.equal('includeStatistics' in history.params, false)
+  }
 })
 
 test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请求', async () => {
@@ -168,7 +198,7 @@ test('TC-004-1 正常：graph.load 走 git.history，cursor→skip、limit 透�
   const orca = await activated({ answers: baseAnswers() })
   const page = await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', cursor: 50, limit: 50 }, ctx)
   const call = orca.hostCalls.find((item) => item.method === 'git.history')
-  assert.deepEqual(call.params, { workspaceId: 'ws-1', repo: '', limit: 50, refs: 'all', skip: 50, includeStatistics: true })
+  assert.deepEqual(call.params, { workspaceId: 'ws-1', repo: '', limit: 50, refs: 'all', skip: 50 })
   assert.equal(page.commits.length, 2)
   assert.equal(page.nextCursor, null)
   assert.equal(page.revision, SHA2)

@@ -69,6 +69,19 @@ export function isDoubleClick(last, now, colId) {
 }
 
 /**
+ * Column a resize handle acts on during a fit gesture: the handle on a column's right edge fits
+ * that column's LEFT neighbour (DP-20261130-03 REQ-002), so the first column's handle has none.
+ * @template {string} T
+ * @param {ReadonlyArray<T>} cols visible column ids in render order
+ * @param {T} colId column the handle belongs to
+ * @returns {T | null}
+ */
+export function leftColumnOf(cols, colId) {
+  const index = cols.indexOf(colId)
+  return index > 0 ? cols[index - 1] : null
+}
+
+/**
  * Width a resize gesture produces: round(start + delta) clamped to [minPx, MAX_COL_PX].
  * A non-finite delta counts as 0 (a pointer that reports no movement), so the width never
  * collapses into NaN.

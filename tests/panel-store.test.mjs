@@ -134,14 +134,15 @@ test('TC-008-1 附：仓库/分支切换重置会话状态', () => {
   assert.equal(switched.files.status, 'idle')
 })
 
-test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默认）', () => {
+test('TC-008-2 附：持久化恢复（六个布局键；缺失或非法值走默认）', () => {
   assert.deepEqual(PERSIST_KEYS, [
     'layout.widthPreset',
     'layout.colWidths',
     'layout.upperCollapsed',
     'layout.lowerCollapsed',
     'layout.fileView',
-    'layout.laneTier'
+    'layout.laneTier',
+    'layout.visibleColumns'
   ])
   const restored = restorePanelState({
     'layout.widthPreset': 'wide',
@@ -149,7 +150,8 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
     'layout.upperCollapsed': true,
     'layout.lowerCollapsed': true,
     'layout.fileView': 'list',
-    'layout.laneTier': 1
+    'layout.laneTier': 1,
+    'layout.visibleColumns': { changes: true }
   })
   assert.equal(restored.widthPreset, 'wide')
   assert.deepEqual(restored.colWidths, { refs: 200 })
@@ -157,6 +159,7 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
   assert.equal(restored.lowerCollapsed, true)
   assert.equal(restored.fileView, 'list')
   assert.equal(restored.laneTier, 1)
+  assert.deepEqual(restored.visibleColumns, { changes: true })
   // Missing and malformed values fall back to the defaults
   const defaults = restorePanelState({})
   assert.equal(defaults.widthPreset, 'normal')
@@ -165,10 +168,20 @@ test('TC-008-2 附：持久化恢复（5 个布局键；缺失或非法值走默
   assert.equal(defaults.lowerCollapsed, false)
   assert.equal(defaults.fileView, 'tree')
   assert.equal(defaults.laneTier, 0)
-  const malformed = restorePanelState({ 'layout.widthPreset': 'huge', 'layout.fileView': 'grid', 'layout.laneTier': 'x' })
+  assert.deepEqual(defaults.visibleColumns, { changes: false }, '变更列默认隐藏')
+  const malformed = restorePanelState({
+    'layout.widthPreset': 'huge',
+    'layout.fileView': 'grid',
+    'layout.laneTier': 'x',
+    'layout.visibleColumns': { changes: 'yes' }
+  })
   assert.equal(malformed.widthPreset, 'normal')
   assert.equal(malformed.fileView, 'tree')
   assert.equal(malformed.laneTier, 0)
+  assert.deepEqual(malformed.visibleColumns, { changes: false }, '非布尔值回落默认')
+  for (const bad of [null, [], 'changes', 1, true]) {
+    assert.deepEqual(restorePanelState({ 'layout.visibleColumns': bad }).visibleColumns, { changes: false })
+  }
 })
 
 test('TC-008-2 附：布局动作（预设/列宽覆盖/折叠/文件视图/泳道档位）写回状态', () => {
@@ -189,4 +202,52 @@ test('TC-008-2 附：布局动作（预设/列宽覆盖/折叠/文件视图/泳�
   assert.equal(layout.fileView, 'list')
   assert.equal(layout.laneTier, 1)
   assert.equal(reduce(layout, { type: 'cycleLaneTier', tierCount: 2 }).laneTier, 0, '档位循环回绕')
+})
+
+// ---- DP-20261130-03 (REQ-004 / REQ-007): change-column visibility and the SHA notice lifecycle ----
+
+test('TC-004-1 正常：变更列默认隐藏，toggleColumn 翻转并保持布尔结构', () => {
+  const initial = initialPanelState()
+  assert.deepEqual(initial.visibleColumns, { changes: false }, '默认隐藏变更列')
+  const shown = reduce(initial, { type: 'toggleColumn', column: 'changes' })
+  assert.deepEqual(shown.visibleColumns, { changes: true })
+  const hidden = reduce(shown, { type: 'toggleColumn', column: 'changes' })
+  assert.deepEqual(hidden.visibleColumns, { changes: false })
+  // A restored layout seeds the reducer's starting point
+  assert.deepEqual(initialPanelState({ visibleColumns: { changes: true } }).visibleColumns, { changes: true })
+})
+
+test('TC-004-3 异常：未知列 id 的 toggleColumn 被忽略（返回原对象）', () => {
+  const state = initialPanelState()
+  assert.equal(reduce(state, { type: 'toggleColumn', column: 'message' }), state)
+  assert.equal(reduce(state, { type: 'toggleColumn' }), state)
+  assert.deepEqual(state.visibleColumns, { changes: false })
+})
+
+test('TC-007-1 正常：dismissSha 清除提示', () => {
+  const revealed = run([
+    { type: 'selectRow', sha: 'abc' },
+    { type: 'shaPress', sha: 'abc', wipSha: 'WIP', wipLabel: 'Working changes' }
+  ])
+  assert.equal(revealed.revealedSha, 'abc')
+  const dismissed = reduce(revealed, { type: 'dismissSha' })
+  assert.equal(dismissed.revealedSha, null)
+})
+
+test('TC-007-2 边界：切换选中行自动清除提示', () => {
+  const revealed = run([
+    { type: 'selectRow', sha: 'abc' },
+    { type: 'shaPress', sha: 'abc', wipSha: 'WIP', wipLabel: 'Working changes' }
+  ])
+  const moved = reduce(revealed, { type: 'selectRow', sha: 'def' })
+  assert.equal(moved.selectedSha, 'def')
+  assert.equal(moved.revealedSha, null, '切行清除提示条')
+  // Re-pressing the same row keeps the notice (selectRow is a no-op there)
+  const same = reduce(revealed, { type: 'selectRow', sha: 'abc' })
+  assert.equal(same.revealedSha, 'abc')
+})
+
+test('TC-007-3 异常：无提示时关闭不改变状态', () => {
+  const state = initialPanelState()
+  assert.equal(reduce(state, { type: 'dismissSha' }), state)
 })

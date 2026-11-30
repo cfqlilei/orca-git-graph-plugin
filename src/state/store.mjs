@@ -11,8 +11,12 @@ export const PERSIST_KEYS = [
   'layout.upperCollapsed',
   'layout.lowerCollapsed',
   'layout.fileView',
-  'layout.laneTier'
+  'layout.laneTier',
+  'layout.visibleColumns'
 ]
+
+/** Column ids the visibility toggle knows; every other id is ignored. */
+const TOGGLEABLE_COLUMNS = new Set(['changes'])
 
 /** Allowed column-width presets. */
 const WIDTH_PRESETS = new Set(['compact', 'normal', 'wide'])
@@ -75,6 +79,7 @@ export function initialPanelState(persisted = {}) {
     lowerCollapsed: persisted.lowerCollapsed ?? false,
     fileView: persisted.fileView ?? 'tree',
     laneTier: persisted.laneTier ?? 0,
+    visibleColumns: persisted.visibleColumns ?? { changes: false },
     theme: persisted.theme ?? 'dark'
   }
 }
@@ -155,7 +160,17 @@ export function reduce(state, action) {
       }
       return { ...state, loadingMore: true }
     case 'loadPage':
-      return { ...state, loadingMore: true, pageStart: action.cursor, selectedSha: null, highlightSha: null, expandedRefsSha: null, emphasizeLane: null }
+      // `keepSelection` re-fetches the page the panel is already on (the changes column turned on,
+      // which changes what the page must carry); a paging move still drops the selection.
+      return {
+        ...state,
+        loadingMore: true,
+        pageStart: action.cursor,
+        selectedSha: action.keepSelection === true ? state.selectedSha : null,
+        highlightSha: null,
+        expandedRefsSha: null,
+        emphasizeLane: null
+      }
     case 'pageLoaded':
       return { ...state, nextCursor: action.nextCursor, loadingMore: false }
     // ---- selection / linkage ----
@@ -169,6 +184,7 @@ export function reduce(state, action) {
         selectSeq: state.selectSeq + 1,
         highlightSha: null,
         emphasizeLane: null,
+        revealedSha: null,
         files: { status: 'loading', files: [], summary: null, error: null },
         selectedFile: null,
         diff: idleDiff()
@@ -180,6 +196,8 @@ export function reduce(state, action) {
         highlightSha: null,
         emphasizeLane: null
       }
+    case 'dismissSha':
+      return state.revealedSha === null ? state : { ...state, revealedSha: null }
     case 'refHighlight':
       if (state.highlightSha === action.sha && state.emphasizeLane !== null) {
         return { ...state, highlightSha: null, emphasizeLane: null }
@@ -265,6 +283,15 @@ export function reduce(state, action) {
       return { ...state, fileView: action.view }
     case 'cycleLaneTier':
       return { ...state, laneTier: (state.laneTier + 1) % Math.max(1, action.tierCount) }
+    case 'toggleColumn': {
+      if (!TOGGLEABLE_COLUMNS.has(action.column)) {
+        return state
+      }
+      return {
+        ...state,
+        visibleColumns: { ...state.visibleColumns, [action.column]: !state.visibleColumns[action.column] }
+      }
+    }
     case 'setTheme':
       return { ...state, theme: action.theme }
     case 'restore':
@@ -278,7 +305,7 @@ export function reduce(state, action) {
  * Restore the persisted layout fields from storage values: unknown or malformed entries fall back
  * to their defaults so a stale key never breaks the panel.
  * @param {Record<string, unknown>} values storage reads by PERSIST_KEYS
- * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number}}
+ * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number, visibleColumns: {changes: boolean}}}
  */
 export function restorePanelState(values) {
   const preset = values['layout.widthPreset']
@@ -286,6 +313,7 @@ export function restorePanelState(values) {
   const upperCollapsed = values['layout.upperCollapsed']
   const fileView = values['layout.fileView']
   const laneTier = values['layout.laneTier']
+  const visibleColumns = values['layout.visibleColumns']
   return {
     widthPreset: typeof preset === 'string' && WIDTH_PRESETS.has(preset) ? preset : 'normal',
     colWidths:
@@ -297,6 +325,9 @@ export function restorePanelState(values) {
     upperCollapsed: upperCollapsed === true,
     lowerCollapsed: values['layout.lowerCollapsed'] === true,
     fileView: typeof fileView === 'string' && FILE_VIEWS.has(fileView) ? fileView : 'tree',
-    laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : 0
+    laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : 0,
+    visibleColumns: {
+      changes: visibleColumns !== null && typeof visibleColumns === 'object' && visibleColumns.changes === true
+    }
   }
 }

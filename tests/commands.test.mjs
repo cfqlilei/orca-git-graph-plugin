@@ -86,7 +86,7 @@ async function handlersFor(repo) {
 test('TC-006-1 正常：分叉+合并的 graph.load 返回 parents/refs/作者/时间', async () => {
   const { repo, shas } = await buildForkMerge()
   const { call } = await handlersFor(repo)
-  const { commits, nextCursor, revision } = await call('graph.load', { repoKey: '', limit: 100 })
+  const { commits, nextCursor, revision } = await call('graph.load', { repoKey: '', limit: 100, includeStatistics: true })
   assert.equal(commits.length, 4)
   assert.equal(nextCursor, null)
   assert.equal(revision, shas.merge)
@@ -104,8 +104,22 @@ test('TC-006-1 正常：分叉+合并的 graph.load 返回 parents/refs/作者/�
   assert.equal(c2Row.message, 'feat: 新增 b')
   assert.equal(c2Row.author, '测试作者')
   assert.match(c2Row.date, /^2026-11-01T\d{2}:\d{2}:\d{2}\+\d{2}:\d{2}$/)
-  // Per-commit statistics ride along when the worker asks for them (graph.load always does)
+  // Per-commit statistics ride along only when the caller asked for them (the panel asks only
+  // while the changes column is visible); TC-005-4 covers the default
   assert.deepEqual(c2Row.statistics, { files: 1, insertions: 2, deletions: 0 })
+})
+
+test('TC-005-4 边界：未请求统计时 graph.load 每行 statistics 为 null（隐藏变更列不求 diff）', async () => {
+  const { repo } = await buildForkMerge()
+  const { call, hostCalls } = await handlersFor(repo)
+  const { commits } = await call('graph.load', { repoKey: '', limit: 100 })
+  assert.equal(commits.length, 4)
+  for (const row of commits) {
+    assert.equal(row.statistics, null, `未请求统计的行应留 null：${row.sha}`)
+  }
+  // The gate sits in the worker: the host history call carries no includeStatistics at all
+  const history = hostCalls.filter((item) => item.method === 'git.history').at(-1)
+  assert.equal('includeStatistics' in history.params, false)
 })
 
 test('TC-006-1 正常：commit.files 与宿主提交对比一致（合并提交）', async () => {

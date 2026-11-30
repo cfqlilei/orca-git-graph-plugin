@@ -11,18 +11,19 @@ export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes
 /**
  * Per-column shrink floors (px): how far a column may compress before its content clips further
  * (REQ-001, revamp 2). Columns shrink to these floors instead of holding content lower bounds, so
- * the table never overflows the panel horizontally.
+ * the table never overflows the panel horizontally. The changes column shows a file count only,
+ * so its floor is narrower than the old `files +ins -del` text needed (DP-20261130-03 D-001).
  */
-export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 64 }
+export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 }
 
 /**
  * Base fixed widths (px) sized to the real content each column shows:
  * datetime 118 fits 'yyyy/mm/dd hh:mm' (16 chars), refs 150 holds two badges, author 96 holds a
- * three-character CJK name with margin, sha 72 a 7-digit short code, changes 112 a file count plus
- * '+insertions -deletions'. The message column has no base width: it grows into the remaining
- * panel width.
+ * three-character CJK name with margin, sha 72 a 7-digit short code, changes 64 a file count
+ * (DP-20261130-03: the changes column dropped the +insertions -deletions text). The message column
+ * has no base width: it grows into the remaining panel width.
  */
-export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, changes: 112 }
+export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, changes: 64 }
 
 /** Column-width presets (drag-resize replacement, D-009; remembered via atom persist). */
 export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }

@@ -7,4 +7,12 @@ export interface ChangesRow {
   deletions?: number | null
 }
 
+/** Localized words of the changes tooltip (i18n filesChangedUnit / changesTitleGap). */
+export interface ChangesTitleWords {
+  unit: string
+  gap: string
+}
+
 export declare function changesTextOf(row: ChangesRow): string
+
+export declare function changesTitleOf(row: ChangesRow, words: ChangesTitleWords): string

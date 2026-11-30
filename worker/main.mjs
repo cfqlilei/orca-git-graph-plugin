@@ -94,7 +94,9 @@ export default async function activate(orca) {
       repo,
       limit,
       refs: refsScopeOf(input.refs, branches),
-      includeStatistics: true,
+      // Statistics cost one diff per commit, so only a panel that shows the changes column asks
+      // for them (DP-20261130-03 REQ-005); any other value counts as not asked.
+      ...(input.includeStatistics === true ? { includeStatistics: true } : {}),
       ...(cursor > 0 ? { skip: cursor } : {})
     })
     return projectHistory(history, { refs, repos, repo, branch, cursor, search: input.search })

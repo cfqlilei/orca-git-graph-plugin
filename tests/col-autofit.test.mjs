@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick, MAX_COL_PX, RESIZE_KEY_STEP_PX, resizeWidth } from '../src/logic/col-autofit.mjs'
+import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick, leftColumnOf, MAX_COL_PX, RESIZE_KEY_STEP_PX, resizeWidth } from '../src/logic/col-autofit.mjs'
 import { badgeCharBudget, CHAR_PX } from '../src/logic/table-metrics.mjs'
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
@@ -95,4 +95,26 @@ test('TC-008-3 异常：非有限位移按 0 处理，不产生 NaN 宽度', () 
   assert.equal(resizeWidth(150, Infinity, 48), 150)
   assert.equal(resizeWidth(150, -Infinity, 48), 150)
   assert.equal(resizeWidth(150, undefined, 48), 150)
+})
+
+// ---- DP-20261130-03 (REQ-002): a handle double press fits the column to its left ----
+
+const COLS = ['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes']
+
+test('TC-002-1 正常：手柄的左列换算返回相邻左列（含 graph 列）', () => {
+  assert.equal(leftColumnOf(COLS, 'graph'), 'refs')
+  assert.equal(leftColumnOf(COLS, 'message'), 'graph', 'message 手柄双击作用于 graph 列（同名按钮切档）')
+  assert.equal(leftColumnOf(COLS, 'changes'), 'sha')
+})
+
+test('TC-002-2 边界：隐藏变更列后柄列减少，换算仍取可见序列的左邻', () => {
+  const visible = COLS.filter((colId) => colId !== 'changes')
+  assert.equal(leftColumnOf(visible, 'sha'), 'datetime')
+  assert.equal(leftColumnOf(visible, 'changes'), null, '不可见列没有手柄')
+})
+
+test('TC-002-3 异常：第一列手柄无左列返回 null；未知列返回 null', () => {
+  assert.equal(leftColumnOf(COLS, 'refs'), null)
+  assert.equal(leftColumnOf(COLS, 'nope'), null)
+  assert.equal(leftColumnOf([], 'refs'), null)
 })
