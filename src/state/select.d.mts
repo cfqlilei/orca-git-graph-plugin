@@ -31,6 +31,11 @@ export declare function refsCellOf(
 
 export declare function refsIconPxOf(flags: BadgeFlags): number
 
+export declare function refsLinkOf(row: { kind: 'commit' | 'wip'; isHead: boolean; refs: string[] }): {
+  tone: RefEntry['tone']
+  current: boolean
+} | null
+
 export declare function autofitRowsOf(
   rows: Array<{
     kind: 'commit' | 'wip'

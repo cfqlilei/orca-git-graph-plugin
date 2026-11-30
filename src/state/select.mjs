@@ -88,6 +88,20 @@ export function refsCellOf(row, lookup) {
   }
 }
 
+/**
+ * Connector state of one row: a line exists exactly when the row carries a primary badge, and the
+ * checked-out row (HEAD commit row or the WIP row) draws it thick in the lane color.
+ * @param {{kind: 'commit' | 'wip', isHead: boolean, refs: string[]}} row table row view model
+ * @returns {{tone: 'accent' | 'neutral' | 'success' | 'warning', current: boolean} | null}
+ */
+export function refsLinkOf(row) {
+  const primary = primaryRefOf(row.refs)
+  if (primary === null) {
+    return null
+  }
+  return { tone: primary.tone, current: row.isHead === true || row.kind === 'wip' }
+}
+
 /** refs column autofit text: exactly what the cell renders (WIP mark + primary badge + count). */
 function refsMeasureTextOf(row, lookup) {
   const { primary, extra } = refsCellOf(row, lookup)

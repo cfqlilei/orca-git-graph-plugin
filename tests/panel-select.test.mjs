@@ -15,6 +15,7 @@ import {
   messageTextOf,
   refsCellOf,
   refsIconPxOf,
+  refsLinkOf,
   searchParamOf,
   wipVisibleOf
 } from '../src/state/select.mjs'
@@ -271,4 +272,21 @@ test('TC-004-2 边界：refsIconPxOf 按图标数量累计，零枚为 0', () =>
   assert.equal(refsIconPxOf({ head: true, pushed: false, worktree: null }), REFS_ICON_PX)
   assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: null }), 2 * REFS_ICON_PX + REFS_ICON_GAP_PX)
   assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: '/w' }), 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX)
+})
+
+// ---- DP-20261201-05 (REQ-001): the refs badge connector state ----
+
+test('TC-001-1 正常：普通分支行的连接线为 accent tone 且非当前行', () => {
+  assert.deepEqual(refsLinkOf(row('a', { refs: ['main'] })), { tone: 'accent', current: false })
+})
+
+test('TC-001-2 边界：HEAD 行与 WIP 行都是当前行', () => {
+  assert.deepEqual(refsLinkOf(row('a', { refs: ['main'], isHead: true })), { tone: 'accent', current: true })
+  assert.deepEqual(refsLinkOf(row('WIP', { kind: 'wip', refs: ['main'] })), { tone: 'accent', current: true })
+})
+
+test('TC-001-3 异常：无引用行无线，tag 行与远端行各取自己的 tone', () => {
+  assert.equal(refsLinkOf(row('a')), null)
+  assert.deepEqual(refsLinkOf(row('a', { refs: ['tag: v1'] })), { tone: 'success', current: false })
+  assert.deepEqual(refsLinkOf(row('a', { refs: ['origin/old'] })), { tone: 'neutral', current: false })
 })
