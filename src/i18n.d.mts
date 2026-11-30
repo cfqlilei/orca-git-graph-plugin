@@ -18,6 +18,9 @@ export interface Strings {
     loading: string
     noReposTitle: string
     noReposDesc: string
+    /** Folder-workspace empty state (a focused folder is never a git repository). */
+    notGitTitle: string
+    notGitDesc: string
     emptyCommitsTitle: string
     emptyCommitsDesc: string
     noSearchResultTitle: string

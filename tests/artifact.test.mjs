@@ -77,3 +77,11 @@ test('TC-008-2 边界：产物含表头菜单与 SHA 提示条新文案', () => 
   }
   assert.equal(html.includes('显示变更列'), true, '产物应含中文菜单文案')
 })
+
+// ---- DP-20261130-05 (REQ-005): the folder-workspace empty state reached the shipped artifact ----
+
+test('TC-209-3 异常：产物含文件夹空态中英文案，证明视图改动已重建', () => {
+  const html = decodeEscapes(readFileSync(join(repoRoot, 'panel.html'), 'utf8'))
+  assert.equal(html.includes('Not a Git workspace'), true, '产物应含英文空态标题')
+  assert.equal(html.includes('不是 Git 工作区'), true, '产物应含中文空态标题')
+})

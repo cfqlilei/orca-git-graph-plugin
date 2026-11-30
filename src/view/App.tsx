@@ -233,7 +233,12 @@ export function App(props: AppProps) {
           </header>
           {state.upperCollapsed ? null : (
             <div className="upper-body">
-              {state.repos.length === 0 && !state.loading ? (
+              {state.folderWorkspace ? (
+                <div className="table-state">
+                  <strong>{t.ui.notGitTitle}</strong>
+                  <span>{t.ui.notGitDesc}</span>
+                </div>
+              ) : state.repos.length === 0 && !state.loading ? (
                 <div className="table-state">
                   <strong>{t.ui.noReposTitle}</strong>
                   <span>{t.ui.noReposDesc}</span>

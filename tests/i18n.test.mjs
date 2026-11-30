@@ -53,6 +53,8 @@ const UI_KEYS = [
   'noReposTitle',
   'noSearchResultDesc',
   'noSearchResultTitle',
+  'notGitDesc',
+  'notGitTitle',
   'openDiffFailed',
   'panelTitle',
   'prefReadFailed',
@@ -181,4 +183,25 @@ test('TC-101-3 key-set gate: unequal packs fail the equivalence assertion (no si
   // The gate the production packs must pass: identical sorted key lists per namespace.
   assert.notEqual(keyList(mutilated.ui), keyList(en.ui), 'a pack with a deleted key must not pass the gate')
   assert.equal(keyList(broken.ui), keyList(en.ui), 'the real packs must pass the gate')
+})
+
+// ---- DP-20261130-05 (REQ-005): the folder-workspace empty state copy ----
+
+test('TC-209-1 正常：文件夹空态文案在 en/zh 两包就位且值互不相同', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(en.notGitTitle, 'Not a Git workspace')
+  assert.equal(zh.notGitTitle, '不是 Git 工作区')
+  assert.equal(typeof en.notGitDesc, 'string')
+  assert.equal(en.notGitDesc.trim() === '', false)
+  assert.match(zh.notGitDesc, /[一-鿿]/, 'ZH 描述须为中文')
+  assert.notEqual(en.notGitDesc, zh.notGitDesc)
+})
+
+test('TC-209-2 边界：两包 ui 键集完全一致（UI_KEYS 已同步）', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  assert.equal('notGitTitle' in en, true)
+  assert.equal('notGitDesc' in zh, true)
 })
