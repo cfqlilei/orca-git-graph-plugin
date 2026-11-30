@@ -541,6 +541,14 @@ body.col-resizing * {
   color: var(--orca-muted-foreground, #999);
 }
 
+/* Idle hint is the diff pane's own empty state: the top rule separates it from the file area so
+   it never reads as another file row under the tree or list. */
+.diff-state.hint {
+  border-top: 1px solid var(--orca-border, #444);
+  margin-top: 2px;
+  padding-top: 8px;
+}
+
 .diff-hunks {
   display: flex;
   flex-direction: column;
