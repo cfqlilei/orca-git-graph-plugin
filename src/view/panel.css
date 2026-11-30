@@ -452,6 +452,13 @@ body.col-resizing * {
   stroke-width: var(--refs-link-w, 1px);
 }
 
+/* The bridge continues the refs cell's connector, so it takes the row dim (0.4) the text cells
+   take, not the lane dim the scene bakes into the graph paths — otherwise one line would darken
+   halfway across the grid gap (D-005). */
+.table-row.dimmed .refs-bridge {
+  opacity: 0.4;
+}
+
 .refs-cell {
   display: flex;
   align-items: center;
@@ -548,8 +555,10 @@ body.col-resizing * {
   color: var(--orca-muted-foreground, #6a6);
 }
 
-.badge-warning,
-.badge-danger {
+/* Warning/danger keep their color on the standalone WIP badge; a primary badge always reads its
+   border from the row tone variable, so the detector must not win on it (D-006). */
+.badge-warning:not(.badge-primary),
+.badge-danger:not(.badge-primary) {
   border-color: var(--orca-destructive, #e40014);
   color: var(--orca-destructive, #e40014);
 }

@@ -385,6 +385,7 @@ try {
           toneClass: [...row.classList].find((name) => name.startsWith('refs-tone-')) ?? null,
           linkWidthVar: row.style.getPropertyValue('--refs-link-w') || null,
           linkCount: row.querySelectorAll('.refs-cell > .refs-link').length,
+          iconCount: row.querySelectorAll('.refs-cell .badge-primary .refs-status-icon').length,
           linkIsLast: cell !== null && cell.lastElementChild !== null && cell.lastElementChild.classList.contains('refs-link'),
           link: linkStyle === null ? null : { color: linkStyle.backgroundColor, height: linkStyle.height, right: linkRect === null ? null : linkRect.right },
           primaryTone: primary === null ? [] : [...primary.classList].filter((name) => name.startsWith('badge-') && name !== 'badge-primary'),
@@ -464,9 +465,30 @@ try {
         wipRow.link.color === headRow.link.color,
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
     })
+    // Coexistence (DP-20261201-05 connector + DP-20261201-06 badge status icons): the checked-out
+    // rows carry the branch badge's status icons and the connector at once, and the badge border
+    // stays the 2px lane color — merging the two features must not drop either side.
     checks.push({
-      name: `${scheme} connector segments meet at the refs cell edge`,
+      name: `${scheme} checked-out rows keep status icons beside the connector`,
       ok:
+        headRow !== undefined &&
+        wipRow !== undefined &&
+        [headRow, wipRow].every(
+          (row) =>
+            row.iconCount === 3 &&
+            row.linkCount === 1 &&
+            row.primary !== null &&
+            row.primary.width === '2px' &&
+            row.link !== null &&
+            row.link.color === row.primary.color
+        ),
+      detail: {
+        head: { sha: headRow?.sha ?? null, iconCount: headRow?.iconCount ?? null, linkCount: headRow?.linkCount ?? null, primary: headRow?.primary ?? null },
+        wip: { sha: wipRow?.sha ?? null, iconCount: wipRow?.iconCount ?? null, linkCount: wipRow?.linkCount ?? null, primary: wipRow?.primary ?? null }
+      }
+    })
+    checks.push({
+      name: `${scheme} connector segments meet at the refs cell edge`,      ok:
         headRow !== undefined &&
         headRow.link !== null &&
         headRow.bridge !== null &&
@@ -870,13 +892,23 @@ try {
           effective: effectiveOpacity(cell),
           own: Number(getComputedStyle(cell).opacity)
         }))
+      // Refs connector (DP-20261201-05): the cell segment and the bridge must fade as one line, so
+      // both read the same effective opacity — the row dim, never the lane dim on top of it.
+      const connector = (row) => {
+        const link = row.querySelector('.refs-cell > .refs-link')
+        const bridge = row.querySelector('.graph-cell svg .refs-bridge')
+        return {
+          link: link === null ? null : effectiveOpacity(link),
+          bridge: bridge === null ? null : effectiveOpacity(bridge)
+        }
+      }
       return {
         dimmedRows: rows
           .filter((row) => row.classList.contains('dimmed'))
-          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row) })),
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row), connector: connector(row) })),
         plainRows: rows
           .filter((row) => !row.classList.contains('dimmed'))
-          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row) }))
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), connector: connector(row) }))
       }
     })
     checks.push({
@@ -887,7 +919,12 @@ try {
         focusOpacity.dimmedRows.every((row) => row.graph.some((path) => path.effective === 1)) &&
         focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.own === 1 || path.own === 0.2)) &&
         focusOpacity.dimmedRows.every((row) => row.text.length > 0 && row.text.every((cell) => cell.effective === 0.4)) &&
-        focusOpacity.plainRows.every((row) => row.graph.every((path) => path.effective === path.own)),
+        focusOpacity.dimmedRows.every((row) => row.connector.bridge === row.connector.link) &&
+        focusOpacity.dimmedRows.every((row) => row.connector.link === null || row.connector.link === 0.4) &&
+        focusOpacity.dimmedRows.some((row) => row.connector.bridge !== null) &&
+        focusOpacity.plainRows.every((row) => row.graph.every((path) => path.effective === path.own)) &&
+        focusOpacity.plainRows.every((row) => row.connector.link === null || row.connector.link === 1) &&
+        focusOpacity.plainRows.every((row) => row.connector.bridge === row.connector.link),
       detail: focusOpacity
     })
     await page.waitForTimeout(300)

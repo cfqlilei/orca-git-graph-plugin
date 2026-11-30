@@ -26,6 +26,7 @@ import {
   graphWidthOf,
   layoutInputOf,
   refsCellOf,
+  refsLinkOf,
   wipVisibleOf
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
@@ -119,6 +120,10 @@ export function App(props: AppProps) {
   // One branch lookup per branch list feeds both the ref classification and the badge icons
   const branchLookup = useMemo(() => branchLookupOf(state.branchList), [state.branchList])
   const refsViewOf = useMemo(() => (row: TableRowVM) => refsCellOf(row, branchLookup), [branchLookup])
+  const refsLinkOfRow = useMemo(
+    () => (row: TableRowVM) => refsLinkOf(row, branchLookup.names),
+    [branchLookup]
+  )
   const widthScale = (WIDTH_PRESETS as Record<string, number>)[state.widthPreset] ?? 1
   const widths = {
     refs: state.colWidths.refs ?? colWidthOf({}, 'refs', widthScale),
@@ -381,6 +386,7 @@ export function App(props: AppProps) {
                     allLoaded: t.ui.allLoaded
                   }}
                   refsViewOf={refsViewOf}
+                  refsLinkOfRow={refsLinkOfRow}
                   laneColorOfRow={laneColorOfRow}
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}

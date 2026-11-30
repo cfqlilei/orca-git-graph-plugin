@@ -27,8 +27,8 @@ export interface GraphCellProps {
  * origin would clip every row below the first (rowViewBox explains the failure it prevents).
  */
 export function GraphCell(props: GraphCellProps) {
-  // The row's single node carries the lane color, the opacity the bridge fades with and the
-  // geometry the bridge ends on.
+  // The row's single node carries the lane color and the geometry the bridge ends on (the bridge
+  // opacity is the row dim in CSS, never the lane dim on top of it).
   const node = props.row.circles[0]
   return (
     <svg
@@ -37,7 +37,9 @@ export function GraphCell(props: GraphCellProps) {
       viewBox={rowViewBox(props.row, props.width)}
       aria-hidden="true"
     >
-      {/* Bridge under the lane paths: it spans the grid gap, ending at the circle's outer edge */}
+      {/* Bridge under the lane paths: it spans the grid gap, ending at the circle's outer edge.
+          It is the refs connector's continuation, so its fade comes from the row dim in CSS — not
+          the lane opacity here, which would darken the middle of one line (DP-20261201-05 D-005). */}
       {props.hasRefsLink ? (
         <line
           className="refs-bridge"
@@ -45,7 +47,6 @@ export function GraphCell(props: GraphCellProps) {
           y1={node.cy}
           x2={REFS_BRIDGE_END_X}
           y2={node.cy}
-          opacity={node.opacity}
         />
       ) : null}
       {props.row.paths.map((path, index) => (

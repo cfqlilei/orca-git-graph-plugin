@@ -17,7 +17,6 @@ import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-auto
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
 import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
-import { refsLinkOf } from '../state/select.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
@@ -79,6 +78,8 @@ export interface CommitTableProps {
   }
   /** refs-cell presentation per row (primary badge, folded count and badge status facts). */
   refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number; flags: BadgeFlags }
+  /** Connector state per row (tone class + current-row thickness); null without a primary badge. */
+  refsLinkOfRow: (row: TableRowVM) => { tone: RefEntry['tone']; current: boolean } | null
   /** Lane color of one rendered line (the checked-out row's connector and border color). */
   laneColorOfRow: (index: number) => string
   /** Ref names of an expanded row with their dot tones. */
@@ -284,7 +285,7 @@ export function CommitTable(props: CommitTableProps) {
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
         // Row connector state: the tone class colors the badge border and both connector segments;
         // the checked-out row overrides that one color source with its own lane color at 2px.
-        const link = refsLinkOf(row)
+        const link = props.refsLinkOfRow(row)
         const rowStyle: CSSProperties =
           link !== null && link.current
             ? ({

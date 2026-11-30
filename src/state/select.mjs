@@ -90,12 +90,15 @@ export function refsCellOf(row, lookup) {
 
 /**
  * Connector state of one row: a line exists exactly when the row carries a primary badge, and the
- * checked-out row (HEAD commit row or the WIP row) draws it thick in the lane color.
+ * checked-out row (HEAD commit row or the WIP row) draws it thick in the lane color. The badge is
+ * classified with the same local-branch set as the refs cell, so a slash-named local branch gets
+ * the accent connector instead of the remote tone.
  * @param {{kind: 'commit' | 'wip', isHead: boolean, refs: string[]}} row table row view model
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
  * @returns {{tone: 'accent' | 'neutral' | 'success' | 'warning', current: boolean} | null}
  */
-export function refsLinkOf(row) {
-  const primary = primaryRefOf(row.refs)
+export function refsLinkOf(row, localBranches) {
+  const primary = primaryRefOf(row.refs, localBranches)
   if (primary === null) {
     return null
   }
