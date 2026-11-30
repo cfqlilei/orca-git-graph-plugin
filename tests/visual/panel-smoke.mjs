@@ -127,7 +127,7 @@ async function serveArtifact(dir, scheme) {
 }
 
 const outArg = process.argv.indexOf('--out')
-const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261130')
+const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261201')
 await mkdir(outDir, { recursive: true })
 const fixture = await makeFixture()
 const work = await mkdtemp(join(tmpdir(), 'ggp-visual-web-'))
@@ -367,6 +367,48 @@ try {
         files: await page.locator('.file-row, .dir-row').count()
       }
     })
+    // Searchable pickers (DP-20261201-03): the repository dropdown opens and lists its options;
+    // the branch dropdown filters by typed text and selecting the concrete main branch anchors the
+    // window without a read failure, with the tip highlighted and the other lanes dimmed.
+    await page.click('[aria-label="Repository"]')
+    await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    const repoOptions = await page.locator('.search-select-option').allTextContents()
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelectorAll('.search-select-panel').length === 0, undefined, { timeout: 5000 })
+    checks.push({
+      name: `${scheme} repository picker opens with its options`,
+      ok: repoOptions.length === 1 && repoOptions[0].includes('workspace root'),
+      detail: repoOptions
+    })
+    await page.click('[aria-label="Branch"]')
+    await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    const branchOptionCount = await page.locator('.search-select-option').count()
+    await page.fill('.search-select-input', 'main')
+    await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
+    const filteredBranch = (await page.locator('.search-select-option').allTextContents())[0] ?? ''
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.table-row.highlighted', { timeout: 15000 })
+    await page.waitForSelector('.table-row.dimmed', { timeout: 5000 })
+    const focusState = await page.evaluate(() => ({
+      highlighted: [...document.querySelectorAll('.table-row.highlighted')].map((row) => row.dataset.rowSha),
+      dimmed: [...document.querySelectorAll('.table-row.dimmed')].map((row) => row.dataset.rowSha),
+      wipRows: [...document.querySelectorAll('.refs-cell .badge')].filter((badge) => badge.textContent === 'WIP').length,
+      readFailed: [...document.querySelectorAll('.notice.danger')].some((notice) => notice.textContent.includes('Read failed')),
+      branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? ''
+    }))
+    checks.push({
+      name: `${scheme} branch picker filters and focuses a concrete branch`,
+      ok:
+        branchOptionCount === 4 &&
+        filteredBranch.includes('main') &&
+        focusState.highlighted.length === 1 &&
+        focusState.dimmed.length > 0 &&
+        !focusState.dimmed.some((sha) => focusState.highlighted.includes(sha)) &&
+        focusState.wipRows === 0 &&
+        focusState.readFailed === false &&
+        focusState.branchValue.includes('main'),
+      detail: { branchOptionCount, filteredBranch, ...focusState }
+    })
     await page.waitForTimeout(300)
     // Final-state flush (REQ-002): after every interaction above — including the double-click on
     // the last column's handle and the drag/fit steps — the table must still hug the body's
@@ -377,7 +419,7 @@ try {
       ok: Math.abs(finalFlush.leftGap) <= 0.5 && Math.abs(finalFlush.rightGap) <= 0.5 && finalFlush.scrollLeft === 0,
       detail: finalFlush
     })
-    const out = join(outDir, `20261130-visual-${scheme}.png`)
+    const out = join(outDir, `20261201-visual-${scheme}.png`)
     const stats = await page.evaluate(() => {
       // The panel frame paints the lane graph as inline SVG; the graph column must stay visible
       const svg = document.querySelector('.graph-cell svg')
@@ -392,6 +434,8 @@ try {
         firstPathStroke: path ? getComputedStyle(path).stroke : null,
         firstCircleFill: circle ? getComputedStyle(circle).fill : null,
         selected: document.querySelectorAll('.table-row.selected').length,
+        highlighted: document.querySelectorAll('.table-row.highlighted').length,
+        dimmed: document.querySelectorAll('.table-row.dimmed').length,
         files: document.querySelectorAll('.file-row, .dir-row').length,
         errors: window.__errors.slice()
       }

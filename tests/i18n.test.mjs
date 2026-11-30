@@ -61,6 +61,8 @@ const UI_KEYS = [
   'notGitDesc',
   'notGitTitle',
   'openDiffFailed',
+  'optionNoMatch',
+  'optionSearchPlaceholder',
   'panelTitle',
   'prefReadFailed',
   'prefSaveWarningTitle',
@@ -221,4 +223,16 @@ test('TC-005-3 异常：i18n 键表删除翻页文案并新增已加载全部', 
   assert.equal('loadNewer' in zh, false)
   assert.equal(en.allLoaded, 'Loaded all')
   assert.equal(zh.allLoaded, '已加载全部')
+})
+
+// ---- DP-20261201-03 (REQ-003): the searchable picker copy in both packs ----
+
+test('TC-015-4 正常：可搜索下拉的占位与无匹配文案在 en/zh 两包就位', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(en.optionSearchPlaceholder, 'Search…')
+  assert.equal(zh.optionSearchPlaceholder, '搜索…')
+  assert.equal(en.optionNoMatch, 'No matches')
+  assert.equal(zh.optionNoMatch, '无匹配项')
+  assert.notEqual(en.optionNoMatch, zh.optionNoMatch)
 })

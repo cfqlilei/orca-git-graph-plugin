@@ -245,6 +245,8 @@ export function App(props: AppProps) {
           branchSelect: t.ui.branchSelectLabel,
           branchAll: t.ui.branchAll,
           branchCurrent: t.ui.branchCurrent,
+          optionSearchPlaceholder: t.ui.optionSearchPlaceholder,
+          optionNoMatch: t.ui.optionNoMatch,
           refresh: t.ui.refreshLabel,
           searchLabel: t.ui.searchLabel,
           searchPlaceholder: t.ui.searchPlaceholder,

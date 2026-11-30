@@ -1,8 +1,9 @@
-// CMP-001 RepoBar: repository and branch dropdowns, refresh, search with the Aa/.* toggles, the
-// column-width preset and the columns-menu trigger (the components toolbar's control set, now
-// native form elements). The trigger opens the same menu as the table header context menu, so the
-// column toggle also has a keyboard path (DP-20261130-03 REQ-004).
+// CMP-001 RepoBar: repository and branch pickers (searchable SearchSelect dropdowns), refresh,
+// search with the Aa/.* toggles, the column-width preset and the columns-menu trigger (the
+// components toolbar's control set). The trigger opens the same menu as the table header context
+// menu, so the column toggle also has a keyboard path (DP-20261130-03 REQ-004).
 import type { ChangeEvent } from 'react'
+import { SearchSelect } from './SearchSelect'
 
 /** Toolbar props. */
 export interface RepoBarProps {
@@ -22,6 +23,8 @@ export interface RepoBarProps {
     branchSelect: string
     branchAll: string
     branchCurrent: string
+    optionSearchPlaceholder: string
+    optionNoMatch: string
     refresh: string
     searchLabel: string
     searchPlaceholder: string
@@ -49,46 +52,46 @@ export interface RepoBarProps {
   onColumnsMenu: (x: number, y: number) => void
 }
 
-/** Select option value standing for the root repository (its real key is '', which a select refuses). */
-export const ROOT_REPO_SELECT_VALUE = '.'
+/** Branch picker options: the two fixed scopes first, then every loaded branch (HEAD marked). */
+function branchOptionsOf(branches: Array<{ name: string; isHead: boolean }>, labels: RepoBarProps['labels']) {
+  return [
+    { value: 'all', label: labels.branchAll },
+    { value: 'current', label: labels.branchCurrent },
+    ...branches.map((branch) => ({
+      value: branch.name,
+      label: branch.isHead ? `${branch.name} · HEAD` : branch.name
+    }))
+  ]
+}
 
 /**
- * Toolbar: repo/branch/refresh left, search and mode toggles right (native controls, so keyboard
- * and screen-reader behaviour is the platform's).
+ * Toolbar: repo/branch pickers, refresh, search and mode toggles (the width preset stays a native
+ * control, so its keyboard and screen-reader behaviour is the platform's).
  */
 export function RepoBar(props: RepoBarProps) {
-  /** Root repo key '' rides as '.' through the select value and maps back on change. */
-  const selectValueOf = (key: string): string => (key === '' ? ROOT_REPO_SELECT_VALUE : key)
+  /** Picker labels shared by both searchable dropdowns. */
+  const pickerLabels = {
+    placeholder: props.labels.optionSearchPlaceholder,
+    noMatch: props.labels.optionNoMatch
+  }
   return (
     <div className="toolbar">
-      <select
-        aria-label={props.labels.repoSelect}
-        value={props.repoKey === null ? '' : selectValueOf(props.repoKey)}
+      <SearchSelect
+        ariaLabel={props.labels.repoSelect}
+        value={props.repoKey}
         disabled={props.loading || props.repos.length === 0}
-        onChange={(event: ChangeEvent<HTMLSelectElement>) =>
-          props.onRepoChange(event.target.value === ROOT_REPO_SELECT_VALUE ? '' : event.target.value)
-        }
-      >
-        {props.repos.map((repo) => (
-          <option key={repo.key} value={selectValueOf(repo.key)}>
-            {props.repoLabelOf(repo)}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label={props.labels.branchSelect}
+        options={props.repos.map((repo) => ({ value: repo.key, label: props.repoLabelOf(repo) }))}
+        labels={pickerLabels}
+        onChange={(key) => props.onRepoChange(key)}
+      />
+      <SearchSelect
+        ariaLabel={props.labels.branchSelect}
         value={props.branchFilter}
         disabled={props.loading || props.branches.length === 0}
-        onChange={(event: ChangeEvent<HTMLSelectElement>) => props.onBranchChange(event.target.value)}
-      >
-        <option value="all">{props.labels.branchAll}</option>
-        <option value="current">{props.labels.branchCurrent}</option>
-        {props.branches.map((branch) => (
-          <option key={branch.name} value={branch.name}>
-            {branch.isHead ? `${branch.name} · HEAD` : branch.name}
-          </option>
-        ))}
-      </select>
+        options={branchOptionsOf(props.branches, props.labels)}
+        labels={pickerLabels}
+        onChange={(branch) => props.onBranchChange(branch)}
+      />
       <button type="button" className="icon-button" title={props.labels.refresh} aria-label={props.labels.refresh} disabled={props.loading} onClick={props.onRefresh}>
         ↻
       </button>

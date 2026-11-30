@@ -23,7 +23,11 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   count, with the full statistics (`N files changed, +X −Y`, WIP row included) in its tooltip. A
   hidden column asks the worker for no per-commit statistics, so history loads cost no extra diffs.
 - **Branch filter & anchored loading** — all branches, current branch (HEAD) or a specific branch
-  tip as the anchor, with the anchored row highlighted.
+  tip as the anchor. A specific branch hides the WIP row, selects its tip and keeps that tip's lane
+  in full color while every other lane and row dims; all/current keep the plain window.
+- **Searchable branch & repository pickers** — both toolbar dropdowns filter their options as you
+  type (case-insensitive over the label or the value); arrow keys move the active option, Enter
+  selects it, Escape or an outside press closes the list.
 - **Search** — debounced search over messages, authors and SHA, with case-sensitive and regex
   toggles; invalid regex is flagged and no request is sent.
 - **Change region** — grouped file tree with status letters (A/M/D/R/T) and a stat line. Clicking

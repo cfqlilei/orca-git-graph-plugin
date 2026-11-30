@@ -63,6 +63,9 @@ export interface Strings {
     filesLoadFailed: string
     fileBinary: string
     openDiffFailed: string
+    /** Searchable picker (branch/repository dropdowns): filter placeholder and empty-result copy. */
+    optionSearchPlaceholder: string
+    optionNoMatch: string
     selectedCommitLabel: string
     fileViewLabel: string
     fileViewTree: string
