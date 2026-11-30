@@ -235,7 +235,9 @@ export function createController(ports) {
   /**
    * Footer remote URL of one repository: one read per repository key. Display-only metadata, so a
    * failed read leaves `remoteUrl` null and hides the toggle (D-002). The key is recorded only
-   * when an answer applies, so a read overtaken by a switch is retried by the next load.
+   * when an answer applies, so a read overtaken by a switch is retried by the next load. The
+   * repoKey re-check keeps a slow answer for the previous repository from painting its address
+   * onto the newly selected one (the generation alone only guards workspace switches).
    * @param {string} key repository key
    * @param {number} gen workspace generation the call belongs to
    */
@@ -326,6 +328,9 @@ export function createController(ports) {
     const gen = ++workspaceGen
     // The paging window belongs to the previous workspace: its seeds cannot feed this one
     seedByCursor.clear()
+    // A full reload (toolbar refresh included) re-reads the remote: remote config changes rarely,
+    // but an explicit refresh is the user's manual path to see them (plan §6.3.3 refresh table).
+    remoteLoadedFor = null
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     try {

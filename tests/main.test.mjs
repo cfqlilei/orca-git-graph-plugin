@@ -349,8 +349,9 @@ test('TC-004-1 正常：worker 不再向面板推送 graph.changed', async () =>
 })
 
 test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行与 fs 监听', () => {
-  // The footer path reads `workspace.list` through the host (workspace.location), so the old
-  // workspace.list ban is gone; local git execution and fs watching stay forbidden.
+  // Deviation from the old gate (DP-20261201-01 §6.3.3): `workspace.location` must read the
+  // focused workspace path through the host's worker-only `workspace.list`, so that specific
+  // forbidden pattern is removed. Local git execution and fs watching stay forbidden.
   const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/]
   const offenders = []
   /** Every .mjs/.mts/.ts/.tsx file under dir (recursive). */

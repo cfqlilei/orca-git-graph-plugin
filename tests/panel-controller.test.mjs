@@ -1168,13 +1168,16 @@ test('TC-004-1 正常：仓库加载后按 key 请求远端并写入 origin 地�
   assert.equal(h.getState().remoteRepoKey, '')
 })
 
-test('TC-004-2 边界：切分支不重复请求 repo.remote', async () => {
+test('TC-004-2 边界：切分支不重复请求 repo.remote，工具栏刷新（再次 loadAll）重新请求', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
   const before = h.api.calls.filter((item) => item.name === 'repo.remote').length
   assert.equal(before, 1, '前置：仓库首次选中取一次远端')
   await h.controller.switchBranch('feature')
   assert.equal(h.api.calls.filter((item) => item.name === 'repo.remote').length, before, '分支切换与远端无关')
+  // The toolbar refresh is the manual path to a changed remote config (plan §6.3.3 refresh table)
+  await h.controller.loadAll()
+  assert.equal(h.api.calls.filter((item) => item.name === 'repo.remote').length, before + 1, '刷新重新读取远端')
 })
 
 test('TC-004-3 异常：repo.remote 失败令 remoteUrl 为 null 且图数据仍就绪', async () => {
