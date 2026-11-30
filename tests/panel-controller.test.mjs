@@ -514,12 +514,9 @@ test('TC-011 附带：主题事件写入状态', async () => {
   assert.equal(h.getState().theme, 'light')
 })
 
-test('TC-008 附带：refHighlight 由控制器解析泳道；shaPress 揭示全 SHA', async () => {
+test('TC-008 附带：shaPress 揭示全 SHA', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
-  h.controller.refHighlight('h1')
-  assert.equal(h.getState().highlightSha, 'h1')
-  assert.equal(h.getState().emphasizeLane, 0, 'h1 在 lane 0')
   h.controller.shaPress('h1')
   assert.equal(h.getState().revealedSha, 'h1')
   assert.equal(h.getState().highlightSha, null)

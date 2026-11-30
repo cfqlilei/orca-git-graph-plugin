@@ -171,6 +171,65 @@ try {
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
+    // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
+    // the message press, '+N' toggles the expanded list, and an expanded item selects its row and
+    // collapses the list.
+    const badgeRow = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const index = rows.findIndex((row) => !row.classList.contains('selected') && !row.querySelector('.badge-more') && row.querySelector('.refs-cell button.badge:not(.badge-more)'))
+      return { index, sha: index >= 0 ? rows[index].querySelector('.sha-cell')?.textContent?.trim() ?? '' : '' }
+    })
+    if (badgeRow.index < 0) {
+      throw new Error('visual smoke fixture has no unselected row with a primary ref badge (without a +N counter)')
+    }
+    await page.locator('.table-row').nth(badgeRow.index).locator('button.badge:not(.badge-more)').first().click()
+    await page.waitForFunction((sha) => document.querySelector('.selected-commit code')?.textContent === sha, badgeRow.sha, { timeout: 5000 })
+    await page.waitForSelector('.file-row', { timeout: 5000 })
+    const badgeState = await page.evaluate(() => ({
+      selected: document.querySelectorAll('.table-row.selected').length,
+      highlighted: document.querySelectorAll('.table-row.highlighted').length,
+      files: document.querySelectorAll('.file-row, .dir-row').length,
+      notices: document.querySelectorAll('.notice.accent').length
+    }))
+    // A repeat press on the selected badge changes nothing: the same row stays the only selection.
+    await page.locator('.table-row').nth(badgeRow.index).locator('button.badge:not(.badge-more)').first().click()
+    await page.waitForTimeout(100)
+    const badgeRepeat = await page.evaluate(() => ({
+      selected: document.querySelectorAll('.table-row.selected').length,
+      highlighted: document.querySelectorAll('.table-row.highlighted').length,
+      selectedSha: document.querySelector('.table-row.selected .sha-cell')?.textContent?.trim() ?? ''
+    }))
+    checks.push({ name: `${scheme} badge press selects the row`, ok: badgeState.selected === 1 && badgeState.highlighted === 0 && badgeState.files > 0 && badgeState.notices === 0 && badgeRepeat.selected === 1 && badgeRepeat.highlighted === 0 && badgeRepeat.selectedSha === badgeRow.sha, detail: { ...badgeState, repeat: badgeRepeat, sha: badgeRow.sha } })
+    // '+N' toggles the expanded list: open, close, then open again for the expanded-item press.
+    const moreRow = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const index = rows.findIndex((row) => !row.classList.contains('selected') && row.querySelector('.badge-more'))
+      return { index, sha: index >= 0 ? rows[index].querySelector('.sha-cell')?.textContent?.trim() ?? '' : '' }
+    })
+    if (moreRow.index < 0) {
+      throw new Error('visual smoke fixture has no row with a +N ref counter')
+    }
+    const morePress = page.locator('.table-row').nth(moreRow.index).locator('.badge-more')
+    await morePress.click()
+    await page.waitForSelector('.refs-expanded', { timeout: 5000 })
+    const moreExpanded = await page.locator('.refs-expanded').count()
+    await morePress.click()
+    await page.waitForFunction(() => document.querySelectorAll('.refs-expanded').length === 0, undefined, { timeout: 5000 })
+    const moreCollapsed = await page.locator('.refs-expanded').count()
+    const moreSelection = await page.evaluate(() => document.querySelector('.selected-commit code')?.textContent ?? '')
+    checks.push({ name: `${scheme} more toggle expands and collapses`, ok: moreExpanded === 1 && moreCollapsed === 0 && moreSelection === badgeRow.sha, detail: { expanded: moreExpanded, collapsed: moreCollapsed, selectedSha: moreSelection, sha: moreRow.sha } })
+    // An expanded item press selects its row and collapses the list.
+    await morePress.click()
+    await page.waitForSelector('.refs-expanded .expanded-ref', { timeout: 5000 })
+    await page.locator('.refs-expanded .expanded-ref').first().click()
+    await page.waitForFunction((sha) => document.querySelector('.selected-commit code')?.textContent === sha, moreRow.sha, { timeout: 5000 })
+    await page.waitForSelector('.file-row', { timeout: 5000 })
+    const expandedState = await page.evaluate(() => ({
+      selected: document.querySelectorAll('.table-row.selected').length,
+      highlighted: document.querySelectorAll('.table-row.highlighted').length,
+      expanded: document.querySelectorAll('.refs-expanded').length
+    }))
+    checks.push({ name: `${scheme} expanded ref selects and collapses`, ok: expandedState.selected === 1 && expandedState.highlighted === 0 && expandedState.expanded === 0, detail: { ...expandedState, sha: moreRow.sha } })
     // Header interactions (DP-20261130-03): double-clicking the sha separator fits the column on
     // its left (datetime) to its content; the header menu opens on right-click, closes on Escape,
     // and its one item shows/hides the changes column (default hidden).

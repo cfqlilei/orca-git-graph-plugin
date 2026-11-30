@@ -20,7 +20,7 @@ export interface RefsCellProps {
   wipBadge: string
   refsMoreLabel: string
   worktreeLabel: string
-  /** Ref badge press (highlight the row + emphasize its lane). */
+  /** Ref badge press: select the row and load its files, the same as the message press. */
   onBadgePress: () => void
   /** '+N' press (expand/collapse the full ref list). */
   onMorePress: () => void

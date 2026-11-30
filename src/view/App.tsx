@@ -284,7 +284,6 @@ export function App(props: AppProps) {
                   onRowSelect={(sha) => void controller.rowPress(sha)}
                   onShaPress={(sha) => void controller.shaPress(sha)}
                   onWorktreePress={(sha) => controller.worktreePress(sha)}
-                  onRefHighlight={(sha) => controller.refHighlight(sha)}
                   onToggleRefsExpand={(sha) => controller.toggleRefsExpand(sha)}
                   onColFitPress={(col) => {
                     // The paired double press is resolved by the controller's fit gesture state
