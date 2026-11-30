@@ -9,6 +9,8 @@ export type MetricColId = 'refs' | 'message' | 'author' | 'datetime' | 'sha' | '
 export declare const MIN_COL_PX: number
 export declare const COL_IDS: MetricColId[]
 export declare const MIN_WIDTHS: Record<MetricColId, number>
+/** Graph column shrink floor (px): the content scrolls horizontally below this width. */
+export declare const GRAPH_MIN_PX: number
 export declare const BASE_WIDTHS: Record<Exclude<MetricColId, 'message'>, number>
 export declare const WIDTH_PRESETS: Record<WidthPreset, number>
 /** Handle-slot width (px): first-class grid cell shared by all three row skeletons. */

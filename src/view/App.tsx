@@ -21,7 +21,7 @@ import {
   branchFocusOf,
   colWidthOf,
   filterRowsBySearch,
-  graphColumnWidth,
+  graphContentWidth,
   graphWidthOf,
   layoutInputOf,
   refsCellOf,
@@ -121,7 +121,7 @@ export function App(props: AppProps) {
     sha: state.colWidths.sha ?? colWidthOf({}, 'sha', widthScale),
     changes: state.colWidths.changes ?? colWidthOf({}, 'changes', widthScale)
   }
-  const graphMinWidth = graphColumnWidth(scene.laneCount, geo.slotPx)
+  const graphMinWidth = graphContentWidth(scene.laneCount, geo.slotPx)
   const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   const err = state.error

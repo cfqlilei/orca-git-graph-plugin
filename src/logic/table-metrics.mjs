@@ -17,6 +17,13 @@ export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes
 export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 }
 
 /**
+ * Graph column shrink floor (px): the graph column may compress below its lane content width and
+ * scrolls its content horizontally instead; this is the floor its drag handle and keyboard steps
+ * clamp to (20261201 graph column narrow/scroll plan).
+ */
+export const GRAPH_MIN_PX = 24
+
+/**
  * Base fixed widths (px) sized to the real content each column shows:
  * datetime 118 fits 'yyyy/mm/dd hh:mm' (16 chars), refs 150 holds two badges, author 96 holds a
  * three-character CJK name with margin, sha 72 a 7-digit short code, changes 64 a file count
