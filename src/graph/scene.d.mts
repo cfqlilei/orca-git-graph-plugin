@@ -5,7 +5,8 @@ export interface SceneGeometry {
   rowPx: number
   strokeWidth: number
   nodeRadius: number
-  elbowY: number
+  /** Quarter-arc radius of a cross-lane bend (px). */
+  bendRadius: number
   dimOpacity: number
 }
 

@@ -2,10 +2,13 @@
 // (buildGlyphLines output) into per-row SVG paths and circles at the host's own commit-graph
 // geometry (F-007): swimlane 11px, row 24px, 1px solid round-cap stroke, node r=3.5.
 // Rules:
-// - a node slot draws one vertical through the row (only where its arm mask has that side) plus
-//   its circle; the circle is solid for plain commits, hollow for merge/fork rings and the WIP node
-// - a line slot draws the vertical segments its arm mask carries; a lane-shifting slot adds the
-//   horizontal arms on the elbow band, so a cross-lane edge is the one shape that has a bend
+// - a node slot draws one vertical through the row (only where its arm mask has that side), its
+//   cross-lane side arms from the dot edge to the slot boundary, and its circle; the circle is
+//   solid for plain commits, hollow for merge/fork rings and the WIP node
+// - a line slot draws the vertical segments its arm mask carries; a single-sided cross-lane arm
+//   turns into the vertical with a quarter arc on the row middle line, a double-sided one is the
+//   straight horizontal, and a crossed lane that the next row still expects opens with a stub
+//   from the crossing line to the row bottom, so a cross-lane edge stays continuous
 // - every path and circle of a non-target lane takes the dim opacity when dimExceptLane is set
 
 /** Fixed geometry, single source for the renderer and the tests. */
@@ -16,8 +19,8 @@ export const SCENE_GEOMETRY = {
   strokeWidth: 1,
   /** Node radius (px). */
   nodeRadius: 3.5,
-  /** Elbow band: the horizontal arm y inside the row (row top + elbowY). */
-  elbowY: 12,
+  /** Quarter-arc radius (px) of a cross-lane bend; stays clear of the half slot and row half height. */
+  bendRadius: 4,
   /** Opacity of a non-target lane under a refs highlight. */
   dimOpacity: 0.2
 }
@@ -76,9 +79,29 @@ export function sceneOf(lines, geo, palette, opts = {}) {
       if (isNodeChar(slot.char)) {
         const up = (mask & ARM_UP) !== 0
         const down = (mask & ARM_DOWN) !== 0
+        const left = (mask & ARM_LEFT) !== 0
+        const right = (mask & ARM_RIGHT) !== 0
+        const cy = y + rowPx / 2
         if (up || down) {
           paths.push({
-            d: `M ${x} ${up ? y : y + rowPx / 2} L ${x} ${down ? y + rowPx : y + rowPx / 2}`,
+            d: `M ${x} ${up ? y : cy} L ${x} ${down ? y + rowPx : cy}`,
+            color,
+            strokeWidth: SCENE_GEOMETRY.strokeWidth,
+            opacity
+          })
+        }
+        // Cross-lane arms leave the dot edge on the row middle line and stop on the slot boundary
+        if (left) {
+          paths.push({
+            d: `M ${x - SCENE_GEOMETRY.nodeRadius} ${cy} L ${x - geo.slotPx / 2} ${cy}`,
+            color,
+            strokeWidth: SCENE_GEOMETRY.strokeWidth,
+            opacity
+          })
+        }
+        if (right) {
+          paths.push({
+            d: `M ${x + SCENE_GEOMETRY.nodeRadius} ${cy} L ${x + geo.slotPx / 2} ${cy}`,
             color,
             strokeWidth: SCENE_GEOMETRY.strokeWidth,
             opacity
@@ -99,6 +122,7 @@ export function sceneOf(lines, geo, palette, opts = {}) {
       const down = (mask & ARM_DOWN) !== 0
       const left = (mask & ARM_LEFT) !== 0
       const right = (mask & ARM_RIGHT) !== 0
+      const bendY = y + rowPx / 2
       if (!left && !right) {
         // Pass-through vertical: one full-row segment, so adjacent rows tile without a seam
         if (up || down) {
@@ -106,29 +130,40 @@ export function sceneOf(lines, geo, palette, opts = {}) {
         }
         continue
       }
-      // Corner / tee / cross: upper band, horizontal arm(s) on the elbow line, lower band
-      const bendY = y + SCENE_GEOMETRY.elbowY
+      if (left && right) {
+        // Straight horizontal through the slot (a multi-lane shift crossing this lane); a lane that
+        // also carries a vertical keeps the full-row segment underneath
+        paths.push({
+          d: `M ${x - geo.slotPx / 2} ${bendY} L ${x + geo.slotPx / 2} ${bendY}`,
+          color,
+          strokeWidth: SCENE_GEOMETRY.strokeWidth,
+          opacity
+        })
+        if (up) {
+          paths.push({ d: `M ${x} ${y} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+        } else if (continuesBelow(lines[r + 1], lane)) {
+          // 2026-12-01: restore the lower stub the removed drawing-row model carried for a crossed
+          // lane that is still expected below this row, so the crossing and the lane's own vertical
+          // stay continuous across the row boundary
+          paths.push({ d: `M ${x} ${bendY} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+        }
+        continue
+      }
+      // Single-sided arm: horizontal, then a quarter arc that turns it down; the arc end is the
+      // start of the vertical to the row bottom. A lane that also carries an upward vertical
+      // switches to the full-row segment the arc lands on.
+      const bendRadius = SCENE_GEOMETRY.bendRadius
+      const arc = left
+        ? `M ${x - geo.slotPx / 2} ${bendY} L ${x - bendRadius} ${bendY} A ${bendRadius} ${bendRadius} 0 0 1 ${x} ${bendY + bendRadius}`
+        : `M ${x + geo.slotPx / 2} ${bendY} L ${x + bendRadius} ${bendY} A ${bendRadius} ${bendRadius} 0 0 0 ${x} ${bendY + bendRadius}`
+      paths.push({
+        d: up ? arc : `${arc} L ${x} ${y + rowPx}`,
+        color,
+        strokeWidth: SCENE_GEOMETRY.strokeWidth,
+        opacity
+      })
       if (up) {
-        paths.push({ d: `M ${x} ${y} L ${x} ${bendY}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
-      }
-      if (left) {
-        paths.push({
-          d: `M ${x} ${bendY} L ${x - geo.slotPx / 2} ${bendY}`,
-          color,
-          strokeWidth: SCENE_GEOMETRY.strokeWidth,
-          opacity
-        })
-      }
-      if (right) {
-        paths.push({
-          d: `M ${x} ${bendY} L ${x + geo.slotPx / 2} ${bendY}`,
-          color,
-          strokeWidth: SCENE_GEOMETRY.strokeWidth,
-          opacity
-        })
-      }
-      if (down) {
-        paths.push({ d: `M ${x} ${bendY} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+        paths.push({ d: `M ${x} ${y} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
       }
     }
     rows.push({ y, paths, circles })
@@ -139,6 +174,23 @@ export function sceneOf(lines, geo, palette, opts = {}) {
 /** Whether a glyph char is a node class (solid dot, merge/fork ring, WIP hollow node). */
 function isNodeChar(char) {
   return char === '●' || char === '◎' || char === '○'
+}
+
+/**
+ * Whether a crossed lane keeps a vertical below the current row: the next row opens with that
+ * lane's up arm. buildGlyphLines marks every lane it still expects below a row that way (a
+ * pass-through slot, a down-bearing node, or a seeded page-top slot), so the crossing drops to
+ * the row bottom exactly when the lane actually continues there.
+ * @param {{slots: Array<{mask?: number} | null>} | undefined} nextLine next glyph line (undefined on the last row)
+ * @param {number} lane lane index
+ * @returns {boolean}
+ */
+function continuesBelow(nextLine, lane) {
+  if (nextLine === undefined) {
+    return false
+  }
+  const slot = nextLine.slots[lane]
+  return slot !== null && slot !== undefined && ((slot.mask ?? 0) & ARM_UP) !== 0
 }
 
 /**

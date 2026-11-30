@@ -436,10 +436,6 @@ body.col-resizing * {
   opacity: 0.4;
 }
 
-.table-row.elbow {
-  min-height: 24px;
-}
-
 .graph-cell {
   display: flex;
   justify-content: center;

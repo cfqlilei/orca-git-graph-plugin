@@ -5,7 +5,7 @@
 // handle, and the paired double press on a column name still toggles its fit (the graph name cycles
 // the lane tier). A handle double press fits the column on its left at once, and the header context
 // menu asks the caller to open the columns menu (DP-20261130-03 REQ-002 / REQ-004). The changes
-// column is the one toggleable column, so every grid (header, row, elbow) renders from the same
+// column is the one toggleable column, so every grid (header, row) renders from the same
 // visible-column list.
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
@@ -267,22 +267,6 @@ export function CommitTable(props: CommitTableProps) {
         ))}
       </div>
       {props.lines.map((line, index) => {
-        if (line.kind === 'elbow') {
-          // Elbow line: the same grid skeleton; only the graph cell paints
-          return (
-            <div key={`elbow-${index}`} className="table-row elbow" style={template}>
-              {visibleCols.map((col) =>
-                col === 'graph' ? (
-                  <span key={col} className="graph-cell">
-                    <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
-                  </span>
-                ) : (
-                  <span key={col} />
-                )
-              )}
-            </div>
-          )
-        }
         const row = props.rowsBySha.get(line.sha ?? '')
         if (!row) {
           return null

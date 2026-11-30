@@ -12,8 +12,9 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 - **Multi-repo discovery** — Orca's read-only git host API lists the git repositories inside the
   workspace (root included), so local, SSH and paired-server workspaces share one path; the root
   repository is selected by default.
-- **Branch topology graph** — lane-based graph column with commit nodes, elbows and a WIP virtual
-  row on top of HEAD; branch/tag/HEAD badges with ahead/behind counts.
+- **Branch topology graph** — lane-based graph column with commit nodes and a WIP virtual row on
+  top of HEAD; cross-lane edges leave the source node and turn into the target lane with a
+  quarter arc, one row per commit; branch/tag/HEAD badges with ahead/behind counts.
 - **Seven-column commit table** — date/time, refs, graph, message, author, changes and a short
   SHA; drag any header edge to resize a column (arrow keys work too), double-click a column name
   to fit its content, and reset every override from the toolbar. Column widths, the width preset
