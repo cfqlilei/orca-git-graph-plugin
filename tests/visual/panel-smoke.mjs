@@ -378,6 +378,7 @@ try {
         return {
           sha: row.dataset.rowSha,
           isHead: row.dataset.rowSha === head,
+          rowHeight: row.getBoundingClientRect().height,
           hasWipBadge: row.querySelector('.refs-cell .badge-warning') !== null,
           hasMore: row.querySelector('.refs-cell .badge-more') !== null,
           hasPrimary: primary !== null,
@@ -485,6 +486,12 @@ try {
       name: `${scheme} head inset line is gone`,
       ok: connector.headRowCount === 0 && headRow !== undefined && headRow.boxShadow === 'none',
       detail: { headRowCount: connector.headRowCount, boxShadow: headRow?.boxShadow ?? null }
+    })
+    // The connector and the 2px border stay inside the fixed 24px row (TC-006-2).
+    checks.push({
+      name: `${scheme} connector keeps the 24px row height`,
+      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 24) <= 0.5),
+      detail: connector.rows.map((row) => ({ sha: row.sha, height: row.rowHeight }))
     })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
     // short branch badge shows its full text (no pre-truncating ellipsis, tooltip equals the
