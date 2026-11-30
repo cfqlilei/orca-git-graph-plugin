@@ -62,7 +62,7 @@ function workspaceAnswers() {
       revision: 'r'
     }),
     'branches.list': (input) => ({
-      branches: [{ name: 'main', sha: `head-${input.workspaceId}`, isHead: true, ahead: 0, behind: 0, worktree: null }],
+      branches: [{ name: 'main', sha: `head-${input.workspaceId}`, isHead: true }],
       tags: []
     }),
     'graph.load': (input) => ({
@@ -89,7 +89,7 @@ function sharedHeadAnswers(overrides = {}) {
       revision: 'r'
     }),
     'branches.list': () => ({
-      branches: [{ name: 'main', sha: 'shared-sha', isHead: true, ahead: 0, behind: 0, worktree: null }],
+      branches: [{ name: 'main', sha: 'shared-sha', isHead: true }],
       tags: []
     }),
     'graph.load': () => ({
@@ -188,11 +188,11 @@ function baseAnswers(overrides = {}) {
     'repo.remote': (input) => ({ remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }),
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }], revision: 'r' },
     'branches.list': {
-      branches: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }],
+      branches: [{ name: 'main', sha: 'h1', isHead: true }],
       tags: []
     },
     'graph.load': { commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', statistics: { files: 1, insertions: 1, deletions: 0 } }], nextCursor: null, revision: 'r' },
-    'wip.status': { files: [], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null },
+    'wip.status': { files: [], summary: { add: 0, mod: 0, del: 0 } },
     'commit.files': { files: [{ path: 'a.txt', status: 'M', add: 1, del: 1 }], summary: { add: 1, mod: 1, del: 0 } },
     'file.openDiff': { opened: true },
     ...overrides
@@ -290,7 +290,7 @@ test('TC-008-1 附：空仓清空选择并保持空态；默认选根仓而非�
 test('TC-008-1 附：WIP 可见时默认选中 WIP 行且复用 wip.status 不重复请求', async () => {
   const h = harness({
     answers: baseAnswers({
-      'wip.status': { files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 }, branchInfo: { head: 'h1', ahead: 0, behind: 0 } }
+      'wip.status': { files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 } }
     })
   })
   await h.controller.loadAll()
@@ -306,7 +306,7 @@ test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分�
   const graphCall = h.api.calls.filter((call) => call.name === 'graph.load').at(-1)
   assert.equal(graphCall.input.refs, 'feature')
   assert.equal(h.getState().branchFilter, 'feature')
-  assert.equal(h.getState().highlightSha, null, '窗口高亮改由 branchFilter 派生，状态里不再写入')
+  assert.equal('highlightSha' in h.getState(), false, '窗口高亮改由 branchFilter 派生，状态里不再写入')
   assert.equal(h.getState().selectedSha, 'h1', '分支不在列表时退回 HEAD 行')
   h.timers.flush()
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -322,8 +322,8 @@ test('TC-014-1 正常：切具体分支锚定 tip、清空搜索并隐藏 WIP', 
   const answers = baseAnswers({
     'branches.list': {
       branches: [
-        { name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null },
-        { name: 'feature', sha: 'f1', isHead: false, ahead: 0, behind: 0, worktree: null }
+        { name: 'main', sha: 'h1', isHead: true },
+        { name: 'feature', sha: 'f1', isHead: false }
       ],
       tags: []
     },
@@ -340,8 +340,7 @@ test('TC-014-1 正常：切具体分支锚定 tip、清空搜索并隐藏 WIP', 
     }),
     'wip.status': {
       files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
-      summary: { add: 0, mod: 1, del: 0 },
-      branchInfo: { head: 'h1', ahead: 0, behind: 0 }
+      summary: { add: 0, mod: 1, del: 0 }
     }
   })
   const h = harness({ answers })
@@ -475,11 +474,10 @@ test('TC-003-2 边界：含 WIP 的空块裁顶后种子纳入 WIP 父边；空�
   const h = harness({
     answers: baseAnswers({
       'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h-missing', isSubmodule: false }], revision: 'r' },
-      'branches.list': { branches: [{ name: 'main', sha: 'h-missing', isHead: true, ahead: 0, behind: 0, worktree: null }], tags: [] },
+      'branches.list': { branches: [{ name: 'main', sha: 'h-missing', isHead: true }], tags: [] },
       'wip.status': {
         files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
-        summary: { add: 0, mod: 1, del: 0 },
-        branchInfo: { head: 'h-missing', ahead: 0, behind: 0 }
+        summary: { add: 0, mod: 1, del: 0 }
       },
       'graph.load': (input) => ({
         commits: input.cursor === 0 ? [] : mergeBlockRows(input.cursor / 200),
@@ -565,15 +563,14 @@ test('TC-003-3 异常：裁顶后逐块前插，恢复块按块取回种子，�
   assert.equal(h.getState().windowSeed, null, '回到最新块取块 0 的种子（null）')
 })
 
-test('D-08 异常：裁顶后 laneOf 使用窗口种子；窗口不含最新块时不纳入 WIP', async () => {
+test('D-08 异常：裁顶后窗口带种子布局；窗口不含最新块时不纳入 WIP', async () => {
   const h = harness({
     answers: baseAnswers({
       'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'm0', isSubmodule: false }], revision: 'r' },
-      'branches.list': { branches: [{ name: 'main', sha: 'm0', isHead: true, ahead: 0, behind: 0, worktree: null }], tags: [] },
+      'branches.list': { branches: [{ name: 'main', sha: 'm0', isHead: true }], tags: [] },
       'wip.status': {
         files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
-        summary: { add: 0, mod: 1, del: 0 },
-        branchInfo: { head: 'm0', ahead: 0, behind: 0 }
+        summary: { add: 0, mod: 1, del: 0 }
       },
       'graph.load': (input) => ({
         commits: mergeBlockRows(input.cursor / 200),
@@ -593,12 +590,10 @@ test('D-08 异常：裁顶后 laneOf 使用窗口种子；窗口不含最新块�
   const seeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
   const target = seeded.items.find((item, index) => item.laneIndex !== unseeded.items[index].laneIndex)
   assert.notEqual(target, undefined, '前置：种子改变了至少一行的泳道')
-  h.controller.worktreePress(target.sha)
-  assert.equal(h.getState().emphasizeLane, target.laneIndex, '泳道强调来自带种子的布局')
-  // A press on a row outside the layout changes nothing (the worktree press returns early), so an
-  // unchanged emphasis proves the clipped window's layout carries no WIP row.
-  h.controller.worktreePress('WIP')
-  assert.equal(h.getState().emphasizeLane, target.laneIndex, '窗口不含最新块时 WIP 不参与布局')
+  // The view derives the focused row's lane from this same seeded layout, so the clipped window's
+  // layout must carry exactly the window rows — no WIP row outside the newest block.
+  assert.equal(seeded.items.length, state.commits.length, '裁顶窗口按提交行布局')
+  assert.equal(seeded.items.some((item) => item.sha === 'WIP'), false, '窗口不含最新块时 WIP 不参与布局')
 })
 
 test('TC-009-1 正常：切分支把窗口重置为最新单块并清空种子', async () => {
@@ -815,73 +810,62 @@ test('TC-012-3 异常：统计重拉失败复位忙碌位、报错并保持窗�
 function endlessWithHeadAnswers() {
   return baseAnswers({
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'c0', isSubmodule: false }], revision: 'r' },
-    'branches.list': { branches: [{ name: 'main', sha: 'c0', isHead: true, ahead: 0, behind: 0, worktree: null }], tags: [] },
+    'branches.list': { branches: [{ name: 'main', sha: 'c0', isHead: true }], tags: [] },
     'graph.load': endlessAnswers()
   })
 }
 
-// The refs badge press selects the row (563c77c): the surviving emphasis path is the worktree marker press
-test('TC-013-1 正常：追加更旧块保留 refs 高亮、展开行、泳道强调与选中行', async () => {
+// The refs badge press selects the row (563c77c); the branch-focus highlight is derived from
+// branchFilter, so block loads only have to keep the expanded row and the selection.
+test('TC-013-1 正常：追加更旧块保留展开行与选中行', async () => {
   const h = harness({ answers: endlessWithHeadAnswers() })
   await h.controller.loadAll()
-  h.controller.worktreePress('c0')
   h.controller.toggleRefsExpand('c0')
   const before = h.getState()
-  assert.equal(before.highlightSha, 'c0', '前置：refs 高亮已设置')
-  assert.equal(before.emphasizeLane, 0, '前置：泳道强调已设置')
   assert.equal(before.expandedRefsSha, 'c0')
   assert.equal(before.selectedSha, 'c0')
   await h.controller.loadOlderBlock()
   const state = h.getState()
   assert.equal(state.blocks.length, 2, '前置：块已追加')
-  assert.equal(state.highlightSha, 'c0', 'refs 高亮保留')
-  assert.equal(state.emphasizeLane, 0, '泳道强调保留')
+  assert.equal('highlightSha' in state, false, '定位高亮状态已删除')
+  assert.equal('emphasizeLane' in state, false, '泳道强调状态已删除')
   assert.equal(state.expandedRefsSha, 'c0', '展开行保留')
   assert.equal(state.selectedSha, 'c0', '选中行保留')
 })
 
-test('TC-013-2 边界：前插与统计重拉同样保留三者与选中行', async () => {
+test('TC-013-2 边界：前插与统计重拉同样保留展开行与选中行', async () => {
   const h = harness({ answers: endlessWithHeadAnswers() })
   await h.controller.loadAll()
   for (let i = 0; i < 5; i += 1) {
     await h.controller.loadOlderBlock()
   }
-  h.controller.worktreePress('c200')
   h.controller.toggleRefsExpand('c200')
   assert.equal(windowStartOf(h.getState().blocks), 200, '前置：窗口已裁顶')
   await h.controller.loadNewerBlock()
   const prepended = h.getState()
-  assert.equal(prepended.highlightSha, 'c200', '前插保留 refs 高亮')
-  assert.equal(prepended.emphasizeLane, 0)
   assert.equal(prepended.expandedRefsSha, 'c200')
   assert.equal(prepended.selectedSha, 'c0')
   await h.controller.toggleColumn('changes')
   const refetched = h.getState()
-  assert.equal(refetched.highlightSha, 'c200', '统计重拉保留 refs 高亮')
-  assert.equal(refetched.emphasizeLane, 0)
   assert.equal(refetched.expandedRefsSha, 'c200')
   assert.equal(refetched.selectedSha, 'c0')
 })
 
-test('TC-013-3 异常：切分支与搜索首载清除三者（高亮改由 branchFilter 派生）', async () => {
+test('TC-013-3 异常：切分支与搜索首载清除展开行与选中（聚焦改由 branchFilter 派生）', async () => {
   const h = harness({ answers: endlessWithHeadAnswers() })
   await h.controller.loadAll()
-  h.controller.worktreePress('c0')
   h.controller.toggleRefsExpand('c0')
-  assert.equal(h.getState().emphasizeLane, 0, '前置：泳道强调已设置')
   await h.controller.switchBranch('feature')
   const branch = h.getState()
-  assert.equal(branch.highlightSha, null, '状态里不再写分支锚点高亮')
+  assert.equal(branch.branchFilter, 'feature', '聚焦来源是分支筛选')
+  assert.equal('highlightSha' in branch, false, '状态里不再写分支锚点高亮')
+  assert.equal('emphasizeLane' in branch, false, '泳道强调状态已删除')
   assert.equal(branch.expandedRefsSha, null, '展开行清空')
-  assert.equal(branch.emphasizeLane, null, '泳道强调清空')
-  h.controller.worktreePress('c0')
   h.controller.toggleRefsExpand('c0')
   h.controller.searchInput('')
   await flush()
   const search = h.getState()
-  assert.equal(search.highlightSha, null)
-  assert.equal(search.expandedRefsSha, null)
-  assert.equal(search.emphasizeLane, null)
+  assert.equal(search.expandedRefsSha, null, '搜索重置清空展开行')
   assert.equal(search.selectedSha, null, '搜索重置清空选中')
 })
 
@@ -996,8 +980,7 @@ test('TC-004-2 边界：WIP 文件行按已暂存优先携带 staged 标记', as
           { path: 'staged.txt', staged: 'M', unstaged: null, untracked: false },
           { path: 'unstaged.txt', staged: null, unstaged: 'M', untracked: false }
         ],
-        summary: { add: 0, mod: 2, del: 0 },
-        branchInfo: { head: 'h1', ahead: 0, behind: 0 }
+        summary: { add: 0, mod: 2, del: 0 }
       }
     })
   })
@@ -1089,7 +1072,6 @@ test('TC-008 附带：shaPress 揭示全 SHA', async () => {
   await h.controller.loadAll()
   h.controller.shaPress('h1')
   assert.equal(h.getState().revealedSha, 'h1')
-  assert.equal(h.getState().highlightSha, null)
 })
 
 // ---- DP-20261130-03 (REQ-004 / REQ-005): column visibility drives the graph.load flag and reload ----
@@ -1151,36 +1133,9 @@ test('TC-004-3 异常：未知列 id 的 toggleColumn 不持久化也不重载',
   assert.equal((h.api.storageWrites ?? []).length, writesBefore)
 })
 
-// ---- DP-20261130-03 (REQ-006 / REQ-007): worktree icon and notice lifecycle ----
+// ---- DP-20261130-03 (REQ-007): the sha notice lifecycle ----
 // REQ-008 (clipboard probe) is out of scope by D-005: the plugin partition denies the async
 // clipboard API, so shaPress keeps the manual-copy notice only (TC-009 is not applicable).
-
-test('TC-006-1 正常：worktreePress 高亮该行与泳道，不写 revealedSha', async () => {
-  const h = harness({ answers: baseAnswers() })
-  await h.controller.loadAll()
-  assert.equal(h.getState().revealedSha, null)
-  h.controller.worktreePress('h1')
-  assert.equal(h.getState().highlightSha, 'h1')
-  assert.equal(h.getState().emphasizeLane, 0, 'h1 在 lane 0')
-  assert.equal(h.getState().revealedSha, null, '工作树图标不揭 SHA')
-})
-
-test('TC-006-2 边界：同一行再次点击取消高亮', async () => {
-  const h = harness({ answers: baseAnswers() })
-  await h.controller.loadAll()
-  h.controller.worktreePress('h1')
-  h.controller.worktreePress('h1')
-  assert.equal(h.getState().highlightSha, null)
-  assert.equal(h.getState().emphasizeLane, null)
-})
-
-test('TC-006-3 异常：未知 sha 不抛错且状态不变', async () => {
-  const h = harness({ answers: baseAnswers() })
-  await h.controller.loadAll()
-  const before = h.getState()
-  h.controller.worktreePress('nope')
-  assert.equal(h.getState(), before, '无法定位泳道时不写任何定位状态')
-})
 
 test('TC-007 提示条：shaPress 揭示完整 SHA，dismissShaReveal 清空提示', async () => {
   const h = harness({ answers: baseAnswers() })

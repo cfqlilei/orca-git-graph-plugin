@@ -44,8 +44,8 @@ export interface CommitTableProps {
   /** Lane-geometry width of the graph column: its drag handle never goes below it. */
   graphMinWidth: number
   selectedSha: string | null
-  highlightSha: string | null
-  emphasizeLane: number | null
+  /** Focused branch tip (the highlighted row); null without a concrete branch focus. */
+  focusSha: string | null
   /** Rows outside the focused branch lane; null disables dimming (no branch focus). */
   dimmedShas: Set<string> | null
   expandedRefsSha: string | null
@@ -68,19 +68,16 @@ export interface CommitTableProps {
     laneTier: string
     resizeHandle: string
     refsMore: string
-    worktree: string
     wipBadge: string
     loading: string
     allLoaded: string
   }
-  /** refs-cell presentation per row (already truncated by the caller's budget). */
-  refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; label: string; extra: number; aheadBehind: string }
+  /** refs-cell presentation per row (primary badge plus the folded count; no pre-truncation). */
+  refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number }
   /** Ref names of an expanded row with their dot tones. */
   expandedRefsOf: (row: TableRowVM) => Array<{ label: string; tone: string }>
   onRowSelect: (sha: string) => void
   onShaPress: (sha: string) => void
-  /** Worktree-marker press: highlight the row and its lane (never reveals the SHA). */
-  onWorktreePress: (sha: string) => void
   onToggleRefsExpand: (sha: string) => void
   onColFitPress: (colId: HeadColId) => void
   /** Handle double press: fit the column left of the handle at once (no name-press pairing). */
@@ -273,7 +270,7 @@ export function CommitTable(props: CommitTableProps) {
         }
         const refs = props.refsViewOf(row)
         const selected = props.selectedSha === row.sha
-        const highlighted = props.highlightSha === row.sha
+        const highlighted = props.focusSha === row.sha
         const dimmed = props.dimmedShas?.has(row.sha) === true
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
@@ -286,22 +283,16 @@ export function CommitTable(props: CommitTableProps) {
               {visibleCols.map((col) => {
                 if (col === 'refs') {
                   return (
-                    <span key={col} className="refs-cell">
-                      <RefsCell
-                        isWip={row.kind === 'wip'}
-                        primary={refs.primary}
-                        primaryLabel={refs.label}
-                        extra={refs.extra}
-                        worktree={row.worktree}
-                        aheadBehind={refs.aheadBehind}
-                        wipBadge={props.labels.wipBadge}
-                        refsMoreLabel={props.labels.refsMore}
-                        worktreeLabel={props.labels.worktree}
-                        onBadgePress={() => props.onRowSelect(row.sha)}
-                        onMorePress={() => props.onToggleRefsExpand(row.sha)}
-                        onWorktreePress={() => props.onWorktreePress(row.sha)}
-                      />
-                    </span>
+                    <RefsCell
+                      key={col}
+                      isWip={row.kind === 'wip'}
+                      primary={refs.primary}
+                      extra={refs.extra}
+                      wipBadge={props.labels.wipBadge}
+                      refsMoreLabel={props.labels.refsMore}
+                      onBadgePress={() => props.onRowSelect(row.sha)}
+                      onMorePress={() => props.onToggleRefsExpand(row.sha)}
+                    />
                   )
                 }
                 if (col === 'graph') {

@@ -453,6 +453,8 @@ body.col-resizing * {
   gap: 4px;
   min-width: 0;
   overflow: hidden;
+  /* 4px inner gap to the graph column, on top of the 6px grid gap (REQ-007) */
+  padding-right: 4px;
 }
 
 .badge {
@@ -464,6 +466,13 @@ body.col-resizing * {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+/* Primary badge takes the rest of the cell and shrink-clips its label (REQ-006) */
+.badge-primary {
+  flex: 0 1 auto;
 }
 
 .badge-accent {
@@ -488,12 +497,6 @@ body.col-resizing * {
 
 .badge-more {
   font-size: 10px;
-}
-
-.ahead-behind {
-  font-size: 10px;
-  color: var(--orca-muted-foreground, #999);
-  white-space: nowrap;
 }
 
 .message-cell,
