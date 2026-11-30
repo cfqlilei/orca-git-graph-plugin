@@ -53,6 +53,7 @@ export interface Strings {
     columnsMenuTitle: string
     showChangesColumn: string
     laneTierLabel: string
+    graphScroll: string
     refsMoreLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string

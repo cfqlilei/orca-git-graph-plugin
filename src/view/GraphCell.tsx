@@ -7,8 +7,10 @@ import type { SceneRow } from '../graph/scene.mjs'
 export interface GraphCellProps {
   /** Scene row (paths + circles) of this line. */
   row: SceneRow
-  /** Column width (lane count × slot width + padding). */
+  /** Content width (lane count × slot width + padding), independent of the rendered column width. */
   width: number
+  /** Horizontal translation (px): the centered position while it fits, the scroll offset once it overflows. */
+  offset: number
 }
 
 /**
@@ -17,6 +19,9 @@ export interface GraphCellProps {
  *
  * The viewBox starts at this row's own y: scene coordinates are in whole-scene space, so a fixed
  * origin would clip every row below the first (rowViewBox explains the failure it prevents).
+ *
+ * The SVG is always as wide as the content; the caller centers or slides it through `offset` and
+ * clips it with the column's own overflow window.
  */
 export function GraphCell(props: GraphCellProps) {
   return (
@@ -24,6 +29,7 @@ export function GraphCell(props: GraphCellProps) {
       width={props.width}
       height={24}
       viewBox={rowViewBox(props.row, props.width)}
+      style={{ transform: `translateX(${props.offset}px)` }}
       aria-hidden="true"
     >
       {props.row.paths.map((path, index) => (
