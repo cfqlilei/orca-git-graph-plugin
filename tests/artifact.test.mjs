@@ -99,3 +99,33 @@ test('TC-009-1 正常：产物含底部路径与远端新文案，不再含旧�
   assert.equal(html.includes('Workspace loaded'), false, '旧英文状态文案应已移除')
   assert.equal(html.includes('已加载工作区'), false, '旧中文状态文案应已移除')
 })
+
+// ---- DP-20261201-02 (REQ-001 / REQ-002 / REQ-004): the upper scroll body hugs the region border,
+// while the lower body and the panel frame keep their current padding ----
+
+test('TC-001-4 正常：产物上区覆盖块贴边并裁剪横向溢出', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  // esbuild keeps the source declaration order inside a rule: overflow-anchor -> padding ->
+  // overflow-x. The upper override must not touch the vertical `overflow: auto` from the shared
+  // rule, so only the horizontal axis is overridden.
+  assert.match(
+    html,
+    /\.upper-body\{[^}]*overflow-anchor:none[^}]*padding:0 0 6px[^}]*overflow-x:hidden/,
+    '上区覆盖块应贴边内边距并裁剪横向溢出'
+  )
+  // The last column's resize handle must sit fully inside the table: the 6px target keeps its
+  // size, but its right edge no longer overhangs the table border, so the table cannot gain
+  // horizontal scroll width (esbuild minified form, checked against the built artifact).
+  assert.match(html, /\.col-head:last-child \.col-resize\{right:0\}/, '最后一列把手应收回表格右缘内')
+})
+
+test('TC-004-1 边界：下区与面板外层间距保持现状', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  // The shared rule keeps the vertical auto overflow and the 4px/6px padding the lower body uses.
+  assert.match(html, /\.upper-body,\.lower-body\{[^}]*overflow:auto[^}]*padding:4px 6px 6px/, '共用规则应保留原滚动与内边距')
+  // A standalone `.lower-body{` rule (preceded by a rule end or the start of the style block)
+  // would mean the lower body got an override of its own; the shared selector's comma keeps the
+  // upper body's `.upper-body{` override out of this probe.
+  assert.equal(/(^|\})\.lower-body\{/.test(html), false, '下区不应有独立覆盖块')
+  assert.match(html, /(^|\})body\{margin:0;padding:12px/, '面板外层应保持 12px 内边距')
+})

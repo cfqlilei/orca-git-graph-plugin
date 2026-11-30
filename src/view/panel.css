@@ -192,9 +192,16 @@ main.main {
   padding: 4px 6px 6px;
 }
 
-/* The anchor-row compensation owns the scroll position: browser scroll anchoring would double it */
+/* The anchor-row compensation owns the scroll position: browser scroll anchoring would double it.
+   The upper table hugs the region border (no top/side padding). At the preset widths the table has
+   no horizontal overflow — the last column's handle sits inside the table (rule below) — so the
+   hidden horizontal overflow only guards the case where a fixed column is dragged wider than the
+   body, which would otherwise add a horizontal scrollbar.
+   DP-20261201-02 REQ-001/REQ-002/REQ-003. */
 .upper-body {
   overflow-anchor: none;
+  padding: 0 0 6px;
+  overflow-x: hidden;
 }
 
 /* ---- commit table ---- */
@@ -260,6 +267,13 @@ main.main {
   touch-action: none;
 }
 
+/* The last column has no right neighbour, so its handle stays fully inside the column (same 6px
+   target, just no overhang): the table's right edge keeps flush with the region border and the
+   handle can no longer add horizontal scroll width for the body to scroll programmatically. */
+.col-head:last-child .col-resize {
+  right: 0;
+}
+
 .col-resize::after {
   content: '';
   position: absolute;
@@ -268,6 +282,14 @@ main.main {
   bottom: 2px;
   width: 1px;
   background: color-mix(in srgb, var(--orca-border, #444) 70%, transparent);
+}
+
+/* The last column's handle sits fully inside the table, so its separator line is pinned to the
+   handle's right edge instead of its mid-point: the line stays on the column boundary (the table's
+   right edge) exactly like the separators of the columns with a right neighbour. */
+.col-head:last-child .col-resize::after {
+  left: auto;
+  right: 0;
 }
 
 .col-resize:hover::after {
