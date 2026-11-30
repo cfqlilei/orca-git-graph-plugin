@@ -1,7 +1,8 @@
 // CMP-007 App: the panel skeleton — toolbar, notices, upper commit table (collapsible) and the
 // lower change region. Every async flow goes through the controller; this file only wires props and
-// computes the render-time selections (scene, rows, widths, labels).
-import { useMemo } from 'react'
+// computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
+// anchor: both triggers (header context menu, toolbar button) open this one menu.
+import { useMemo, useState } from 'react'
 import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
@@ -25,6 +26,7 @@ import {
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
+import { ColumnsMenu } from './ColumnsMenu'
 import { LowerRegion } from './LowerRegion'
 
 /** App props: one state snapshot plus the controller actions. */
@@ -54,6 +56,8 @@ function errorTextOf(kind: string, detail: string, t: ReturnType<typeof stringsF
 export function App(props: AppProps) {
   const { state, controller, locale } = props
   const t = stringsFor(locale)
+  /** Open columns menu anchor (viewport coordinates); null while the menu is closed. */
+  const [columnsMenu, setColumnsMenu] = useState<{ x: number; y: number } | null>(null)
   const theme = paletteFor(state.theme)
   const compiled = useMemo(
     () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
@@ -148,7 +152,8 @@ export function App(props: AppProps) {
           widthCompact: t.ui.widthCompact,
           widthNormal: t.ui.widthNormal,
           widthWide: t.ui.widthWide,
-          resetWidths: t.ui.resetWidths
+          resetWidths: t.ui.resetWidths,
+          columnsMenu: t.ui.columnsMenuTitle
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
         onRepoChange={(key) => void controller.switchRepo(key)}
@@ -159,11 +164,28 @@ export function App(props: AppProps) {
         onRegexToggle={() => controller.regexToggle()}
         onWidthPresetChange={(preset) => void controller.setWidthPreset(preset)}
         onResetWidths={() => void controller.resetColWidths()}
+        onColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
       />
+      {columnsMenu !== null ? (
+        <ColumnsMenu
+          x={columnsMenu.x}
+          y={columnsMenu.y}
+          changesVisible={state.visibleColumns.changes}
+          labels={{ title: t.ui.columnsMenuTitle, showChanges: t.ui.showChangesColumn }}
+          onToggleChanges={() => {
+            setColumnsMenu(null)
+            void controller.toggleColumn('changes')
+          }}
+          onClose={() => setColumnsMenu(null)}
+        />
+      ) : null}
       {state.revealedSha !== null ? (
         <div className="notice accent">
           <strong>{t.ui.shaRevealLabel}</strong>
           <span>{state.revealedSha}</span>
+          <button type="button" className="notice-dismiss" onClick={() => controller.dismissShaReveal()}>
+            {t.ui.dismiss}
+          </button>
         </div>
       ) : null}
       {!compiled.ok ? (
@@ -235,6 +257,8 @@ export function App(props: AppProps) {
                   emptyDesc={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
                   hasMore={state.nextCursor !== null}
                   hasNewer={state.pageStart > 0}
+                  visibleColumns={state.visibleColumns}
+                  changesTitleWords={{ unit: t.ui.filesChangedUnit, gap: t.ui.changesTitleGap }}
                   labels={{
                     columns: t.columns,
                     colFit: t.ui.colFitLabel,
@@ -251,12 +275,16 @@ export function App(props: AppProps) {
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}
                   onShaPress={(sha) => void controller.shaPress(sha)}
+                  onWorktreePress={(sha) => controller.worktreePress(sha)}
                   onRefHighlight={(sha) => controller.refHighlight(sha)}
                   onToggleRefsExpand={(sha) => controller.toggleRefsExpand(sha)}
                   onColFitPress={(col) => {
                     // The paired double press is resolved by the controller's fit gesture state
                     controller.colFitPress(col)
                   }}
+                  onColFitNow={(col) => controller.fitColumn(col)}
+                  onToggleColumn={(col) => void controller.toggleColumn(col)}
+                  onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
                   onColResize={(colId, width) => void controller.setColWidth(colId, width)}
                   onLoadOlder={() => void controller.loadOlder()}
                   onLoadNewer={() => void controller.loadNewer()}

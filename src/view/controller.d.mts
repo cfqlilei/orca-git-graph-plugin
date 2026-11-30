@@ -37,6 +37,8 @@ export interface PanelController {
   refHighlight(sha: string): void
   toggleRefsExpand(sha: string): void
   colFitPress(colId: string): void
+  /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */
+  fitColumn(colId: string): void
   selectFile(path: string): Promise<void>
   setDiffMode(mode: 'side-by-side' | 'inline'): Promise<void>
   loadMoreHunks(): Promise<void>
@@ -50,6 +52,12 @@ export interface PanelController {
   toggleUpperCollapsed(): Promise<void>
   toggleLowerCollapsed(): Promise<void>
   setFileView(view: 'tree' | 'list'): Promise<void>
+  /** Toggle one column's visibility, persist it and reload the current page (unknown ids no-op). */
+  toggleColumn(colId: string): Promise<void>
+  /** Dismiss the full-SHA notice (no-op when none is shown). */
+  dismissShaReveal(): void
+  /** Worktree-marker press: highlight the row and emphasize its lane, never reveal the SHA. */
+  worktreePress(sha: string): void
   cycleLaneTier(tierCount: number): Promise<void>
   onGitChanged(payload: { workspaceId?: string; repoId?: string }): void
   setTheme(colorScheme: 'light' | 'dark'): void

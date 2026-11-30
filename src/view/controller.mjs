@@ -55,7 +55,21 @@ export function createController(ports) {
     return stringsFor(locale())
   }
 
-  /** graph.load input with the current workspace, branch anchor and compiled search. */
+  /** Lane index of one row on the current page, or null when the row is not in the page graph. */
+  function laneOf(sha) {
+    const state = getState()
+    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+    const flow = layoutInputOf(state.commits, { wipVisible: wipVisibleOf(state.wip, headSha), headSha })
+    const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE })
+    for (const item of layout.items) {
+      if (item.sha === sha) {
+        return item.laneIndex
+      }
+    }
+    return null
+  }
+
+  /** graph.load input with the current workspace, branch anchor, compiled search and statistics flag. */
   function graphInput(cursor, branchOverride) {
     const state = getState()
     const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
@@ -65,6 +79,7 @@ export function createController(ports) {
       cursor,
       limit: PAGE_ROWS,
       branch: branchOverride ?? state.branchFilter,
+      includeStatistics: state.visibleColumns.changes,
       search: searchParamOf(compiled, state.caseSensitive)
     })
   }
@@ -239,13 +254,18 @@ export function createController(ports) {
     }
   }
 
-  /** Paging: the cursor page replaces the render (window browsing, both directions). */
-  async function loadPage(cursor) {
+  /**
+   * Paging: the cursor page replaces the render (window browsing, both directions).
+   * @param {number} cursor page start
+   * @param {{keepSelection?: boolean}} options `keepSelection` keeps the selected row across a
+   *   re-fetch of the page the panel is already on
+   */
+  async function loadPage(cursor, options = {}) {
     const state = getState()
     if (state.repoKey === null) {
       return
     }
-    dispatch({ type: 'loadPage', cursor })
+    dispatch({ type: 'loadPage', cursor, keepSelection: options.keepSelection === true })
     try {
       const result = await api.request('graph.load', graphInput(cursor))
       dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
@@ -364,6 +384,39 @@ export function createController(ports) {
     await persist('layout.colWidths', getState().colWidths)
   }
 
+  /**
+   * Fit one column to its page content, or restore its preset width when an override already
+   * exists (DP-20261130-03 REQ-002 handle double press). The graph column has no content metric:
+   * naming or double-pressing it cycles the lane tier instead (plan §6.2.3 item 2, the column-name
+   * gesture), so it never gets a fit width.
+   * @param {string} colId metric column id or 'graph'
+   */
+  function fitColumn(colId) {
+    if (colId === 'graph') {
+      void cycleTier(LANE_TIERS.length)
+      return
+    }
+    const state = getState()
+    if (state.colWidths[colId] !== undefined) {
+      void applyColWidth(colId, null)
+      return
+    }
+    const rows = autofitRowsOf(
+      rowsOf(state.commits, {
+        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
+        branchList: state.branchList,
+        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+        wip: state.wip,
+        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
+        wipLabel: strings().ui.wipRowMessage
+      })
+    )
+    const width = autofitWidth(rows, colId)
+    if (width > 0) {
+      void applyColWidth(colId, width)
+    }
+  }
+
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll,
@@ -381,7 +434,7 @@ export function createController(ports) {
     async rowPress(sha) {
       await selectRow(sha)
     },
-    /** Short-SHA press: reveal the full SHA and select the row. */
+    /** Short-SHA press: reveal the full SHA (the guest denies the async clipboard API, D-005). */
     async shaPress(sha) {
       const state = getState()
       dispatch({ type: 'shaPress', sha, wipSha: 'WIP', wipLabel: strings().ui.wipRowMessage })
@@ -389,20 +442,24 @@ export function createController(ports) {
         await selectRow(sha)
       }
     },
+    /** Notice dismiss: clears the revealed SHA (the reducer keeps a no-op press a no-op). */
+    dismissShaReveal() {
+      dispatch({ type: 'dismissSha' })
+    },
     /** Ref badge press: highlight the row and emphasize its lane (same target cancels). */
     refHighlight(sha) {
-      const state = getState()
-      const flow = layoutInputOf(state.commits, {
-        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
-        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-      })
-      const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE })
-      let lane = null
-      for (const item of layout.items) {
-        if (item.sha === sha) {
-          lane = item.laneIndex
-          break
-        }
+      dispatch({ type: 'refHighlight', sha, lane: laneOf(sha) })
+    },
+    /**
+     * Worktree marker press: the icon marks a checkout, so it only highlights the row and
+     * emphasizes its lane (DP-20261130-03 REQ-006) and never reveals the SHA. A row that is not
+     * on the page has no lane to emphasize, so nothing changes.
+     * @param {string} sha row sha
+     */
+    worktreePress(sha) {
+      const lane = laneOf(sha)
+      if (lane === null) {
+        return
       }
       dispatch({ type: 'refHighlight', sha, lane })
     },
@@ -418,30 +475,15 @@ export function createController(ports) {
         return
       }
       lastFitPress = null
-      const state = getState()
-      if (colId === 'graph') {
-        void cycleTier(LANE_TIERS.length)
-        return
-      }
-      if (state.colWidths[colId] !== undefined) {
-        void applyColWidth(colId, null)
-        return
-      }
-      const rows = autofitRowsOf(
-        rowsOf(state.commits, {
-          headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
-          branchList: state.branchList,
-          repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
-          wip: state.wip,
-          wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
-          wipLabel: strings().ui.wipRowMessage
-        })
-      )
-      const width = autofitWidth(rows, colId)
-      if (width > 0) {
-        void applyColWidth(colId, width)
-      }
+      fitColumn(colId)
     },
+    /**
+     * Fit one column at once (the handle double press): autofit when no override exists, restore
+     * the preset width when one does; the graph column cycles the lane tier instead. It never
+     * touches the column-name pairing state.
+     * @param {string} colId metric column id or 'graph'
+     */
+    fitColumn,
     /** Refs '+N' toggle (single row open). */
     toggleRefsExpand(sha) {
       dispatch({ type: 'toggleRefsExpand', sha })
@@ -512,6 +554,27 @@ export function createController(ports) {
     async setFileView(view) {
       dispatch({ type: 'setFileView', view })
       await persist('layout.fileView', view)
+    },
+    /**
+     * Toggle one column's visibility and persist it: showing the changes column re-fetches the
+     * current page (its statistics ride the graph.load request), hiding only re-renders
+     * (DP-20261130-03 REQ-004 / REQ-005). An unknown column id changes nothing.
+     * @param {string} colId column id ('changes' is the only toggleable one)
+     */
+    async toggleColumn(colId) {
+      const before = getState().visibleColumns
+      dispatch({ type: 'toggleColumn', column: colId })
+      const after = getState().visibleColumns
+      if (after === before) {
+        return
+      }
+      await persist('layout.visibleColumns', after)
+      const state = getState()
+      // Only turning a column on changes what the page must carry: the per-commit statistics ride
+      // the graph.load request, so the loaded page has none. Hiding costs no request at all.
+      if (state.repoKey !== null && after[colId] === true) {
+        await loadPage(state.pageStart, { keepSelection: true })
+      }
     },
     async cycleLaneTier(tierCount) {
       await cycleTier(tierCount)

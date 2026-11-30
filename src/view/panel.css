@@ -136,6 +136,12 @@ main.main {
   background: color-mix(in srgb, var(--orca-muted, #999) 20%, transparent);
 }
 
+/* Notices with an action keep it at the trailing edge, away from the copy. */
+.notice-dismiss {
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
 /* ---- regions ---- */
 .upper-region,
 .lower-region {
@@ -236,7 +242,8 @@ main.main {
   min-width: 0;
 }
 
-/* 6px pointer target straddling the column boundary; a 1px line marks it on hover/focus. */
+/* 6px pointer target straddling the column boundary; the 1px line stays visible at low contrast
+   and lights up on hover/focus (DP-20261130-03 REQ-001). */
 .col-resize {
   position: absolute;
   top: 0;
@@ -255,10 +262,13 @@ main.main {
   top: 2px;
   bottom: 2px;
   width: 1px;
-  background: transparent;
+  background: color-mix(in srgb, var(--orca-border, #444) 70%, transparent);
 }
 
-.col-resize:hover::after,
+.col-resize:hover::after {
+  background: var(--orca-ring, #5af);
+}
+
 .col-resize:focus-visible::after {
   background: var(--orca-ring, #5af);
 }
@@ -273,6 +283,38 @@ body.col-resizing,
 body.col-resizing * {
   cursor: col-resize !important;
   user-select: none;
+}
+
+/* Column-visibility menu: anchored at the trigger's viewport point, above the table. The width is
+   a token so the anchor can stay inside the viewport when the trigger sits near the right edge. */
+.col-menu {
+  position: fixed;
+  z-index: 10;
+  --col-menu-width: 168px;
+  min-width: var(--col-menu-width);
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  background: var(--orca-background, #222);
+  border: 1px solid var(--orca-border, #444);
+  border-radius: 6px;
+  box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent);
+}
+
+.col-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 3px;
+}
+
+.col-menu-check {
+  width: 10px;
+  flex: 0 0 auto;
+  font-size: 10px;
 }
 
 .table-row.head-row {

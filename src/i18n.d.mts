@@ -37,16 +37,20 @@ export interface Strings {
     rootRepoSuffix: string
     workspaceLoaded: string
     shaRevealLabel: string
+    dismiss: string
     lowerRegionTitle: string
     upperRegionTitle: string
     upperCollapseLabel: string
     upperExpandLabel: string
     colFitLabel: string
+    columnsMenuTitle: string
+    showChangesColumn: string
     laneTierLabel: string
     refsMoreLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string
     filesChangedUnit: string
+    changesTitleGap: string
     noFilesDesc: string
     filesLoadFailed: string
     fileBinary: string

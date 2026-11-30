@@ -14,10 +14,14 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   repository is selected by default.
 - **Branch topology graph** — lane-based graph column with commit nodes, elbows and a WIP virtual
   row on top of HEAD; branch/tag/HEAD badges with ahead/behind counts.
-- **Seven-column commit table** — date/time, refs, graph, message, author, changes (`files
-  +insertions -deletions`, WIP row included) and a short SHA; drag any header edge to resize a
-  column (arrow keys work too), double-click a column name to fit its content, and reset every
-  override from the toolbar. Column widths, the width preset and collapse memory are persisted.
+- **Seven-column commit table** — date/time, refs, graph, message, author, changes and a short
+  SHA; drag any header edge to resize a column (arrow keys work too), double-click a column name
+  to fit its content, and reset every override from the toolbar. Column widths, the width preset
+  and collapse memory are persisted.
+- **Changes column, hidden by default** — turn it on from the header right-click menu or the
+  toolbar **Columns** button; the choice is persisted. A cell then carries only the changed file
+  count, with the full statistics (`N files changed, +X −Y`, WIP row included) in its tooltip. A
+  hidden column asks the worker for no per-commit statistics, so history loads cost no extra diffs.
 - **Branch filter & anchored loading** — all branches, current branch (HEAD) or a specific branch
   tip as the anchor, with the anchored row highlighted.
 - **Search** — debounced search over messages, authors and SHA, with case-sensitive and regex

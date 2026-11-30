@@ -1,16 +1,19 @@
-// CMP-002 CommitTable: seven-column commit table (refs → graph → message → author → datetime → sha
-// → changes), a per-row SVG graph cell, refs expansion rows and the older/newer paging footer.
+// CMP-002 CommitTable: the commit table (refs → graph → message → author → datetime → sha →
+// changes), a per-row SVG graph cell, refs expansion rows and the older/newer paging footer.
 // Column widths come from the selectors (preset scaling + drag overrides + per-column floors); each
 // header cell carries a pointer/keyboard resize handle, and the paired double press on a column name
-// still toggles its fit (the graph name cycles the lane tier).
+// still toggles its fit (the graph name cycles the lane tier). A handle double press fits the
+// column on its left at once, and the header context menu asks the caller to open the columns menu
+// (DP-20261130-03 REQ-002 / REQ-004). The changes column is the one toggleable column, so every
+// grid (header, row, elbow) renders from the same visible-column list.
 import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
-import { RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
-import { changesTextOf } from '../logic/changes-cell.mjs'
+import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
+import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
@@ -20,6 +23,9 @@ type ColId = 'refs' | 'message' | 'author' | 'datetime' | 'sha' | 'changes'
 
 /** One header column id (the graph column resizes too, but carries no metric width). */
 type HeadColId = ColId | 'graph'
+
+/** Column ids the visibility toggle knows (the changes column is the only toggleable one). */
+type ToggleColId = 'changes'
 
 /** Every header column in render order (the resize-handle set). */
 const HEAD_COLS: ReadonlyArray<HeadColId> = ['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes']
@@ -46,6 +52,10 @@ export interface CommitTableProps {
   emptyDesc: string
   hasMore: boolean
   hasNewer: boolean
+  /** Visibility of the toggleable columns (the changes column defaults to hidden). */
+  visibleColumns: { changes: boolean }
+  /** Changes-cell tooltip words (localized 'files changed' unit and separator). */
+  changesTitleWords: { unit: string; gap: string }
   /** Locale-resolved labels. */
   labels: {
     columns: Record<ColId | 'graph', string>
@@ -65,9 +75,17 @@ export interface CommitTableProps {
   expandedRefsOf: (row: TableRowVM) => Array<{ label: string; tone: string }>
   onRowSelect: (sha: string) => void
   onShaPress: (sha: string) => void
+  /** Worktree-marker press: highlight the row and its lane (never reveals the SHA). */
+  onWorktreePress: (sha: string) => void
   onRefHighlight: (sha: string) => void
   onToggleRefsExpand: (sha: string) => void
   onColFitPress: (colId: HeadColId) => void
+  /** Handle double press: fit the column left of the handle at once (no name-press pairing). */
+  onColFitNow: (colId: HeadColId) => void
+  /** Column-visibility toggle (the columns menu's one item). */
+  onToggleColumn: (colId: ToggleColId) => void
+  /** Header context-menu request with viewport coordinates (the caller anchors its menu). */
+  onOpenColumnsMenu: (x: number, y: number) => void
   /** Commit one resized column width (px); the controller persists the layout map. */
   onColResize: (colId: HeadColId, width: number) => void
   onLoadOlder: () => void
@@ -76,13 +94,17 @@ export interface CommitTableProps {
 
 /**
  * Grid template of the table row: fixed px columns; a column without a width (message while it
- * grows) takes the remaining space.
+ * grows) takes the remaining space. Only the rendered columns contribute a track.
+ * @param cols visible column ids in render order
+ * @param widthOf effective width of one column (null = the growing column)
  */
-function gridTemplate(widthOf: (colId: HeadColId) => number | null): string {
-  return HEAD_COLS.map((colId) => {
-    const width = widthOf(colId)
-    return width === null ? 'minmax(0, 1fr)' : `${width}px`
-  }).join(' ')
+function gridTemplate(cols: ReadonlyArray<HeadColId>, widthOf: (colId: HeadColId) => number | null): string {
+  return cols
+    .map((colId) => {
+      const width = widthOf(colId)
+      return width === null ? 'minmax(0, 1fr)' : `${width}px`
+    })
+    .join(' ')
 }
 
 /** Scene row of one glyph line (the scene and line arrays share the index). */
@@ -113,7 +135,9 @@ export function CommitTable(props: CommitTableProps) {
     }
     return preview !== null && preview.colId === colId ? preview.width : props.widths[colId]
   }
-  const template = { gridTemplateColumns: gridTemplate(widthOf) }
+  /** Rendered columns: the fixed set minus every hidden toggleable column. */
+  const visibleCols: ReadonlyArray<HeadColId> = HEAD_COLS.filter((col) => col !== 'changes' || props.visibleColumns.changes)
+  const template = { gridTemplateColumns: gridTemplate(visibleCols, widthOf) }
 
   /** End the gesture: clear the preview, the drag record and the body cursor class. */
   function finishDrag(): void {
@@ -175,6 +199,17 @@ export function CommitTable(props: CommitTableProps) {
     props.onColResize(colId, width)
   }
 
+  /**
+   * Handle double press: the separator on a column's right edge fits that column's LEFT neighbour
+   * at once (the first column's handle has none). It never enters the column-name pairing state.
+   */
+  function onHandleDoubleClick(colId: HeadColId): void {
+    const left = leftColumnOf(visibleCols, colId)
+    if (left !== null) {
+      props.onColFitNow(left)
+    }
+  }
+
   if (props.loading) {
     return <div className="table-state">{props.labels.loading}</div>
   }
@@ -188,8 +223,15 @@ export function CommitTable(props: CommitTableProps) {
   }
   return (
     <div className="commit-table">
-      <div className="table-head" style={template}>
-        {HEAD_COLS.map((col) => (
+      <div
+        className="table-head"
+        style={template}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          props.onOpenColumnsMenu(event.clientX, event.clientY)
+        }}
+      >
+        {visibleCols.map((col) => (
           <div key={col} className="col-head">
             <button
               type="button"
@@ -211,6 +253,7 @@ export function CommitTable(props: CommitTableProps) {
               onPointerUp={(event) => onHandlePointerUp(col, event)}
               onPointerCancel={() => onHandlePointerCancel(col)}
               onKeyDown={(event) => onHandleKeyDown(col, event)}
+              onDoubleClick={() => onHandleDoubleClick(col)}
             />
           </div>
         ))}
@@ -220,15 +263,15 @@ export function CommitTable(props: CommitTableProps) {
           // Elbow line: the same grid skeleton; only the graph cell paints
           return (
             <div key={`elbow-${index}`} className="table-row elbow" style={template}>
-              <span />
-              <span className="graph-cell">
-                <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
-              </span>
-              <span />
-              <span />
-              <span />
-              <span />
-              <span />
+              {visibleCols.map((col) =>
+                col === 'graph' ? (
+                  <span key={col} className="graph-cell">
+                    <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
+                  </span>
+                ) : (
+                  <span key={col} />
+                )
+              )}
             </div>
           )
         }
@@ -241,42 +284,73 @@ export function CommitTable(props: CommitTableProps) {
         const highlighted = props.highlightSha === row.sha
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
+        const changesTitle = changesTitleOf(row, props.changesTitleWords)
         const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${row.isHead ? ' head-row' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             <div className={className} style={template}>
-              <span className="refs-cell">
-                <RefsCell
-                  isWip={row.kind === 'wip'}
-                  primary={refs.primary}
-                  primaryLabel={refs.label}
-                  extra={refs.extra}
-                  worktree={row.worktree}
-                  aheadBehind={refs.aheadBehind}
-                  wipBadge={props.labels.wipBadge}
-                  refsMoreLabel={props.labels.refsMore}
-                  worktreeLabel={props.labels.worktree}
-                  onBadgePress={() => props.onRefHighlight(row.sha)}
-                  onMorePress={() => props.onToggleRefsExpand(row.sha)}
-                  onWorktreePress={() => props.onShaPress(row.sha)}
-                />
-              </span>
-              <span className="graph-cell">
-                <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
-              </span>
-              <button type="button" className="message-cell" title={row.message} onClick={() => props.onRowSelect(row.sha)}>
-                {row.message}
-              </button>
-              <span className="author-cell" title={row.author}>
-                {row.author}
-              </span>
-              <span className="datetime-cell">{row.datetime || '–'}</span>
-              <button type="button" className="sha-cell" onClick={() => props.onShaPress(row.sha)}>
-                {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
-              </button>
-              <span className="changes-cell" title={changesText === '' ? undefined : changesText}>
-                {changesText}
-              </span>
+              {visibleCols.map((col) => {
+                if (col === 'refs') {
+                  return (
+                    <span key={col} className="refs-cell">
+                      <RefsCell
+                        isWip={row.kind === 'wip'}
+                        primary={refs.primary}
+                        primaryLabel={refs.label}
+                        extra={refs.extra}
+                        worktree={row.worktree}
+                        aheadBehind={refs.aheadBehind}
+                        wipBadge={props.labels.wipBadge}
+                        refsMoreLabel={props.labels.refsMore}
+                        worktreeLabel={props.labels.worktree}
+                        onBadgePress={() => props.onRefHighlight(row.sha)}
+                        onMorePress={() => props.onToggleRefsExpand(row.sha)}
+                        onWorktreePress={() => props.onWorktreePress(row.sha)}
+                      />
+                    </span>
+                  )
+                }
+                if (col === 'graph') {
+                  return (
+                    <span key={col} className="graph-cell">
+                      <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
+                    </span>
+                  )
+                }
+                if (col === 'message') {
+                  return (
+                    <button key={col} type="button" className="message-cell" title={row.message} onClick={() => props.onRowSelect(row.sha)}>
+                      {row.message}
+                    </button>
+                  )
+                }
+                if (col === 'author') {
+                  return (
+                    <span key={col} className="author-cell" title={row.author}>
+                      {row.author}
+                    </span>
+                  )
+                }
+                if (col === 'datetime') {
+                  return (
+                    <span key={col} className="datetime-cell">
+                      {row.datetime || '–'}
+                    </span>
+                  )
+                }
+                if (col === 'sha') {
+                  return (
+                    <button key={col} type="button" className="sha-cell" onClick={() => props.onShaPress(row.sha)}>
+                      {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
+                    </button>
+                  )
+                }
+                return (
+                  <span key={col} className="changes-cell" title={changesTitle === '' ? undefined : changesTitle}>
+                    {changesText}
+                  </span>
+                )
+              })}
             </div>
             {expanded ? (
               <div className="refs-expanded">

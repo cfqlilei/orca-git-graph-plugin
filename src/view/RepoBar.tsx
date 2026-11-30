@@ -1,5 +1,7 @@
-// CMP-001 RepoBar: repository and branch dropdowns, refresh, search with the Aa/.* toggles and the
-// column-width preset (the components toolbar's control set, now native form elements).
+// CMP-001 RepoBar: repository and branch dropdowns, refresh, search with the Aa/.* toggles, the
+// column-width preset and the columns-menu trigger (the components toolbar's control set, now
+// native form elements). The trigger opens the same menu as the table header context menu, so the
+// column toggle also has a keyboard path (DP-20261130-03 REQ-004).
 import type { ChangeEvent } from 'react'
 
 /** Toolbar props. */
@@ -32,6 +34,7 @@ export interface RepoBarProps {
     widthNormal: string
     widthWide: string
     resetWidths: string
+    columnsMenu: string
   }
   repoLabelOf: (repo: { name: string; relPath: string }) => string
   onRepoChange: (key: string) => void
@@ -42,6 +45,8 @@ export interface RepoBarProps {
   onRegexToggle: () => void
   onWidthPresetChange: (preset: string) => void
   onResetWidths: () => void
+  /** Columns-menu request anchored under the trigger (viewport coordinates). */
+  onColumnsMenu: (x: number, y: number) => void
 }
 
 /** Select option value standing for the root repository (its real key is '', which a select refuses). */
@@ -130,6 +135,18 @@ export function RepoBar(props: RepoBarProps) {
         onClick={props.onResetWidths}
       >
         ⟲
+      </button>
+      {/* Keyboard-reachable twin of the header context menu (the same menu component) */}
+      <button
+        type="button"
+        title={props.labels.columnsMenu}
+        aria-label={props.labels.columnsMenu}
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          props.onColumnsMenu(rect.left, rect.bottom + 4)
+        }}
+      >
+        {props.labels.columnsMenu}
       </button>
     </div>
   )

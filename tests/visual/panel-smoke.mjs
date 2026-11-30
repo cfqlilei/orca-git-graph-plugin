@@ -156,7 +156,8 @@ try {
     await page.keyboard.press('ArrowRight')
     await page.waitForTimeout(100)
     const templateAfter = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
-    // Pointer drag evidence (TC-010-1): drag the datetime handle (5th of 7) 20px to the right
+    // Pointer drag evidence (TC-010-1): drag the datetime handle (5th of the 6 default handles —
+    // the changes column starts hidden) 20px to the right
     const handle = await page.locator('.col-resize').nth(4).boundingBox()
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
     await page.mouse.down()
@@ -201,6 +202,55 @@ try {
     await page.click('.file-row')
     await page.waitForSelector('.diff-row', { timeout: 15000 })
     await page.waitForTimeout(300)
+    // Header interactions (DP-20261130-03): double-clicking the sha separator fits the column on
+    // its left (datetime) to its content; the header menu opens on right-click, closes on Escape,
+    // and its one item shows/hides the changes column (default hidden).
+    await page.locator('.col-resize').nth(5).dblclick()
+    await page.waitForTimeout(150)
+    const templateFitted = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    const headBox = await page.locator('.table-head').boundingBox()
+    const rightClickHeader = async () => {
+      await page.mouse.click(headBox.x + headBox.width - 60, headBox.y + 8, { button: 'right' })
+      await page.waitForSelector('.col-menu', { timeout: 5000 })
+    }
+    await rightClickHeader()
+    const menuCopy = await page.textContent('.col-menu')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(100)
+    const menuClosedByEscape = await page.locator('.col-menu').count() === 0
+    await rightClickHeader()
+    await page.click('.col-menu-item')
+    await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 7)
+    const shownColumns = await page.evaluate(() => ({
+      handles: document.querySelectorAll('.col-resize').length,
+      changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].map((cell) => cell.textContent)
+    }))
+    await rightClickHeader()
+    await page.click('.col-menu-item')
+    await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 6)
+    const hiddenColumns = await page.evaluate(() => ({
+      handles: document.querySelectorAll('.col-resize').length,
+      changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].length
+    }))
+    // The growing message track reads back as `minmax(0px, 1fr)`, whose inner `0px` would shift
+    // the `(\d+)px` match indexes; normalize it before reading the fitted datetime width (the 4th
+    // fixed track: refs, graph, author, datetime).
+    const fixedTracks = templateFitted.replace(/minmax\(0px,\s*1fr\)/, 'minmax(0,1fr)')
+    const fittedDatetime = Number((fixedTracks.match(/(\d+)px/g) ?? [])[3]?.replace('px', ''))
+    checks.push({ name: `${scheme} separator double-click fits datetime`, ok: fittedDatetime === 144, detail: templateFitted })
+    checks.push({ name: `${scheme} header menu opens`, ok: menuCopy.includes('Show changes column'), detail: menuCopy })
+    checks.push({ name: `${scheme} header menu closes on Escape`, ok: menuClosedByEscape, detail: menuClosedByEscape })
+    checks.push({ name: `${scheme} showing changes column adds its handle`, ok: shownColumns.handles === 7 && shownColumns.changesTexts.length > 0, detail: shownColumns })
+    checks.push({ name: `${scheme} changes text is a bare file count`, ok: shownColumns.changesTexts.every((text) => /^\d*$/.test(text)), detail: shownColumns.changesTexts })
+    checks.push({ name: `${scheme} hiding changes column removes it`, ok: hiddenColumns.handles === 6 && hiddenColumns.changesTexts === 0, detail: hiddenColumns })
+    // Showing the column re-fetches the page for statistics, but it keeps the selected row (and so
+    // the loaded file list) — the shot below must still show a selected row and a painted diff.
+    checks.push({
+      name: `${scheme} column toggle keeps the selection and its diff`,
+      ok: (await page.locator('.table-row.selected').count()) === 1 && (await page.locator('.diff-row').count()) > 0,
+      detail: { selected: await page.locator('.table-row.selected').count() }
+    })
+    await page.waitForTimeout(300)
     const out = join(outDir, `20261130-visual-${scheme}.png`)
     const stats = await page.evaluate(() => {
       // The panel frame paints the lane graph as inline SVG; the graph column must stay visible
@@ -224,7 +274,7 @@ try {
     await page.screenshot({ path: out, fullPage: false })
     // Picking a file replaces the hint with the diff rows in the same slot
     checks.push({ name: `${scheme} picked file hides the hint`, ok: stats.diffRows > 0, detail: stats.diffRows })
-    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, idleHint, noFilesView, ...stats, consoleErrors })
+    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, idleHint, noFilesView, ...stats, consoleErrors })
     await page.close()
   }
   await browser.close()

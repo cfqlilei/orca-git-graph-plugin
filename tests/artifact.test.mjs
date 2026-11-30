@@ -64,3 +64,27 @@ test('TC-010-4 正常：产物提示文案不绑定视图，新文案存在旧�
   assert.equal(html.includes('Select a file in the tree above'), false, '产物不应含旧英文提示')
   assert.equal(html.includes('在上方文件树中选择文件查看差异'), false, '产物不应含旧中文提示')
 })
+
+// ---- DP-20261130-03 (REQ-001 / REQ-009): separator line always visible in the artifact, and the
+// new header-menu / SHA-notice copy reaches the bundle ----
+
+test('TC-001-1 正常：产物内联样式让分隔线常显低对比并在 hover/focus 提亮', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  // esbuild's CSS minifier writes the legacy one-colon form (`:after`), which browsers treat as
+  // the same pseudo-element, so the contract is checked against either spelling.
+  const sep = '\\.col-resize:{1,2}after\\s*\\{[^}]*'
+  assert.match(html, new RegExp(`${sep}--orca-border`), '分隔线默认用边框色常显')
+  assert.equal(new RegExp(`${sep}background:transparent`).test(html), false, '分隔线不再默认透明')
+  assert.match(html, /\.col-resize:hover:{1,2}after\s*\{[^}]*--orca-ring/, 'hover 提亮为主色')
+  assert.match(html, /\.col-resize:focus-visible:{1,2}after\s*\{[^}]*--orca-ring/, 'focus 提亮为主色')
+})
+
+test('TC-008-2 边界：产物含表头菜单与 SHA 提示条新文案', () => {
+  const html = decodeEscapes(readFileSync(join(repoRoot, 'panel.html'), 'utf8'))
+  // D-005: the guest denies the async clipboard API, so the notice keeps the manual-copy wording
+  // and the new copy is the dismiss button, not a "copied" line.
+  for (const copy of ['Show changes column', 'Columns', 'Dismiss']) {
+    assert.equal(html.includes(copy), true, `产物应含文案：${copy}`)
+  }
+  assert.equal(html.includes('显示变更列'), true, '产物应含中文菜单文案')
+})

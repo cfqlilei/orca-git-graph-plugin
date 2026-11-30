@@ -24,7 +24,7 @@ export interface RefsCellProps {
   onBadgePress: () => void
   /** '+N' press (expand/collapse the full ref list). */
   onMorePress: () => void
-  /** Worktree marker press (select the row + reveal the full SHA). */
+  /** Worktree marker press (highlight the row and its lane). */
   onWorktreePress: () => void
 }
 

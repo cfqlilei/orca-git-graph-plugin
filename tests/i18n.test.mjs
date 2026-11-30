@@ -10,7 +10,7 @@ function hasChinese(value) {
 }
 
 /** Technical tokens that legitimately carry no Chinese in the ZH pack. */
-const ZH_WHITELIST = new Set(['Aa', '.*', 'WIP', 'HEAD', '↑', '↓', 'SHA'])
+const ZH_WHITELIST = new Set(['Aa', '.*', 'WIP', 'HEAD', '↑', '↓', 'SHA', '，'])
 
 /** Key set of a namespace as a comparable sorted string. */
 function keyList(dict) {
@@ -24,10 +24,13 @@ const UI_KEYS = [
   'branchSelectLabel',
   'caseToggle',
   'caseToggleLabel',
+  'changesTitleGap',
   'colFitLabel',
+  'columnsMenuTitle',
   'diffLoadFailed',
   'diffModeInline',
   'diffModeSideBySide',
+  'dismiss',
   'emptyCommitsDesc',
   'emptyCommitsTitle',
   'fileBinary',
@@ -75,6 +78,7 @@ const UI_KEYS = [
   'selectFileHint',
   'selectedCommitLabel',
   'shaRevealLabel',
+  'showChangesColumn',
   'truncatedDesc',
   'truncatedTitle',
   'upperCollapseLabel',
@@ -157,6 +161,24 @@ test('TC-101-2 repo option label wraps the relative path per locale', () => {
   assert.equal(repoOptionLabel('en', 'repo', ''), 'repo (workspace root)', 'EN root repo suffix')
   assert.equal(repoOptionLabel('en', 'repo', 'sub'), 'repo (sub)', 'EN nested repo uses halfwidth parens')
   assert.equal(repoOptionLabel('fr', 'repo', 'sub'), 'repo (sub)', 'unknown locale uses EN wrapping')
+})
+
+// ---- DP-20261130-03 (REQ-003 / REQ-004 / REQ-007 / REQ-008): header menu, SHA notice and the
+// changes-row tooltip words ----
+
+test('TC-008-1 正常：新增文案在 en/zh 两包就位且值互不相同', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(en.columnsMenuTitle, 'Columns')
+  assert.equal(zh.columnsMenuTitle, '列')
+  assert.equal(en.showChangesColumn, 'Show changes column')
+  assert.equal(zh.showChangesColumn, '显示变更列')
+  assert.equal(en.dismiss, 'Dismiss')
+  assert.equal(zh.dismiss, '关闭')
+  assert.equal(en.changesTitleGap, ', ')
+  assert.equal(zh.changesTitleGap, '，')
+  assert.equal(en.filesChangedUnit, 'files changed', '变更 tooltip 复用既有计量单位')
+  assert.equal(zh.filesChangedUnit, '个文件变更')
 })
 
 test('TC-101-3 key-set gate: unequal packs fail the equivalence assertion (no silent missing key)', () => {
