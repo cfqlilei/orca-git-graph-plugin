@@ -65,8 +65,9 @@ function baseAnswers(overrides = {}) {
     },
     'git.refs': {
       refs: [
-        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktreePath: null },
+        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktreePath: '/w/root' },
         { id: 'refs/heads/feat', name: 'feat', revision: SHA1, category: 'branches', worktreePath: null },
+        { id: 'refs/remotes/origin/main', name: 'origin/main', revision: SHA2, category: 'remote branches', worktreePath: null },
         { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktreePath: null }
       ]
     },
@@ -235,13 +236,13 @@ test('TC-004-2 边界：搜索在 worker 内本地过滤，hasMore 与 nextCurso
   assert.equal(page.nextCursor, 2)
 })
 
-test('TC-005-1 正常：branches.list 走 git.refs + git.status，分支项只投影 name/sha/isHead', async () => {
+test('TC-005-1 正常：branches.list 走 git.refs + git.status，分支项投影 name/sha/isHead/pushed/worktree', async () => {
   const orca = await activated({ answers: baseAnswers() })
   const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
-  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'], 'status 只用于取当前分支名')
+  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'], '宿主调用仍为两项')
   assert.deepEqual(result.branches, [
-    { name: 'main', sha: SHA2, isHead: true },
-    { name: 'feat', sha: SHA1, isHead: false }
+    { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: '/w/root' },
+    { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: null }
   ])
   assert.deepEqual(result.tags, [{ name: 'v1', sha: SHA1 }])
 })

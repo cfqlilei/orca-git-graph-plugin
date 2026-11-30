@@ -100,13 +100,18 @@ async function historyOf(repoPath, params) {
   return { commits: page, hasMore: commits.length > limit }
 }
 
-/** Branch/tag refs of one repository, as host git.refs answers them. */
+/**
+ * Branch/tag/remote-tracking refs of one repository, as host git.refs answers them: worktreePath
+ * carries `%(worktreepath)` (the path of a worktree checking the ref out, empty → null).
+ * @param {string} repoPath repository root
+ */
 async function refsOf(repoPath) {
   const out = await git(
     repoPath,
     'for-each-ref',
-    '--format=%(refname)%09%(refname:short)%09%(objectname)',
+    '--format=%(refname)%09%(refname:short)%09%(objectname)%09%(worktreepath)',
     'refs/heads',
+    'refs/remotes',
     'refs/tags'
   )
   const refs = []
@@ -114,14 +119,14 @@ async function refsOf(repoPath) {
     if (line.trim() === '') {
       continue
     }
-    const [id, name, revision] = line.split('\t')
-    const isTag = id.startsWith('refs/tags/')
+    const [id, name, revision, worktreePath] = line.split('\t')
+    const category = id.startsWith('refs/tags/') ? 'tags' : id.startsWith('refs/remotes/') ? 'remote branches' : 'branches'
     refs.push({
       id,
       name,
       revision,
-      category: isTag ? 'tags' : 'branches',
-      worktreePath: null
+      category,
+      worktreePath: worktreePath === '' ? null : worktreePath
     })
   }
   return { refs }

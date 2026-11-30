@@ -116,18 +116,73 @@ test('TC-004-1 正常：search 字段 AND 组合、大小写开关与正则开�
   assert.deepEqual(filterCommits(commits, undefined), commits, '无搜索参数原样返回')
 })
 
-test('TC-005-1 正常：refs 投影为 BranchInfo/TagInfo，只留面板消费的 name/sha/isHead', () => {
+test('TC-005-1 正常：refs 投影为 BranchInfo/TagInfo，分支项含 pushed 与 worktree', () => {
   const { branches, tags } = projectRefs(refsAnswer(), 'main')
-  assert.deepEqual(branches, [{ name: 'main', sha: SHA2, isHead: true }])
+  assert.deepEqual(branches, [{ name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: '/w/root' }])
   assert.deepEqual(tags, [{ name: 'v1', sha: SHA1 }])
 })
 
-test('TC-005-3 异常：宿主 refs 不带 worktreePath 时不抛错且不投影工作树字段', () => {
+test('TC-005-3 异常：宿主 refs 不带 worktreePath 时 worktree 为 null 且不抛错', () => {
   const { branches } = projectRefs(
     { refs: [{ category: 'branches', name: 'feat/x', revision: SHA3 }] },
     'feat/x'
   )
-  assert.deepEqual(branches, [{ name: 'feat/x', sha: SHA3, isHead: true }])
+  assert.deepEqual(branches, [{ name: 'feat/x', sha: SHA3, isHead: true, pushed: false, worktree: null }])
+})
+
+// ---- DP-20261201-05 (REQ-001 / REQ-003 / REQ-007): the branch facts behind the refs status icons ----
+
+test('TC-001-1 正常：同名远端跟踪引用尖端一致即已推送，工作树路径原样投影', () => {
+  const answer = {
+    refs: [
+      { category: 'branches', name: 'main', revision: SHA2, worktreePath: '/w/root' },
+      { category: 'branches', name: 'feat', revision: SHA1, worktreePath: null },
+      { category: 'remote branches', name: 'origin/main', revision: SHA2, worktreePath: null },
+      { category: 'remote branches', name: 'origin/feat', revision: SHA1, worktreePath: null }
+    ]
+  }
+  const { branches } = projectRefs(answer, 'main')
+  assert.deepEqual(branches, [
+    { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: '/w/root' },
+    { name: 'feat', sha: SHA1, isHead: false, pushed: true, worktree: null }
+  ])
+})
+
+test('TC-001-2 边界：斜杠分支只匹配自身远端名，标签与远端引用不产生分支项', () => {
+  const withOwnRemote = {
+    refs: [
+      { category: 'branches', name: 'feat/x', revision: SHA3, worktreePath: null },
+      { category: 'remote branches', name: 'origin/feat/x', revision: SHA3, worktreePath: null },
+      { category: 'remote branches', name: 'origin/feat', revision: SHA3, worktreePath: null },
+      { category: 'tags', name: 'v1', revision: SHA1, worktreePath: null }
+    ]
+  }
+  const { branches, tags } = projectRefs(withOwnRemote, 'feat/x')
+  assert.deepEqual(branches, [{ name: 'feat/x', sha: SHA3, isHead: true, pushed: true, worktree: null }])
+  assert.deepEqual(tags, [{ name: 'v1', sha: SHA1 }])
+  // Only the parent-named remote ref exists: feat/x itself carries no own remote-tracking ref
+  const onlyParentRemote = {
+    refs: [
+      { category: 'branches', name: 'feat/x', revision: SHA3, worktreePath: null },
+      { category: 'remote branches', name: 'origin/feat', revision: SHA3, worktreePath: null }
+    ]
+  }
+  assert.equal(projectRefs(onlyParentRemote, 'feat/x').branches[0].pushed, false, 'origin/feat 不是 feat/x 的远端同名引用')
+})
+
+test('TC-001-3 异常：无远端引用全部未推送；远端名含斜杠不匹配', () => {
+  const noRemote = projectRefs({ refs: [{ category: 'branches', name: 'main', revision: SHA2 }] }, 'main')
+  assert.deepEqual(noRemote.branches, [{ name: 'main', sha: SHA2, isHead: true, pushed: false, worktree: null }])
+  const nestedRemote = projectRefs(
+    {
+      refs: [
+        { category: 'branches', name: 'main', revision: SHA2 },
+        { category: 'remote branches', name: 'team/origin/main', revision: SHA2 }
+      ]
+    },
+    'main'
+  )
+  assert.equal(nestedRemote.branches[0].pushed, false, '远端名含 / 时不匹配')
 })
 
 test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行并聚合文件计数', () => {

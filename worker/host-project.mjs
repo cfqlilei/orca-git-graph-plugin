@@ -4,6 +4,9 @@
 /** Host ref categories that name a branch (the local-branch list source). */
 const BRANCH_CATEGORY = 'branches'
 
+/** Host ref category naming a remote-tracking branch. */
+const REMOTE_CATEGORY = 'remote branches'
+
 /** Host status word → the single letter the panel shows (git name-status style). */
 const STATUS_LETTER = {
   added: 'A',
@@ -150,8 +153,27 @@ export function projectHistory(history, context) {
 }
 
 /**
- * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries only the fields the
- * panel consumes: its name, tip sha and whether it is the checked-out branch.
+ * Whether one remote-tracking ref marks this branch tip as pushed: the ref name is
+ * `<single-segment remote>/<branch>` and it points at the same commit. A remote name carrying '/'
+ * (e.g. `team/origin/main`) does not match, so an ambiguous match never claims a push.
+ * @param {{name: string, revision: string|null}} remoteRef host remote-tracking ref
+ * @param {{name: string, revision: string|null}} branchRef local branch ref
+ * @returns {boolean}
+ */
+function isPushedToRemote(remoteRef, branchRef) {
+  const suffix = `/${branchRef.name}`
+  if (!remoteRef.name.endsWith(suffix)) {
+    return false
+  }
+  const prefix = remoteRef.name.slice(0, -suffix.length)
+  return prefix !== '' && !prefix.includes('/') && remoteRef.revision === branchRef.revision
+}
+
+/**
+ * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries the fields the refs
+ * badge consumes: its name, tip sha, checked-out flag, whether a same-named remote-tracking ref
+ * carries the same tip (the pushed icon) and the worktree path checking it out (the folder icon;
+ * null when no worktree does).
  * @param {{refs: Array}} refsAnswer host git.refs answer
  * @param {string} branch the checked-out branch ('' when detached)
  * @returns {{branches: Array, tags: Array}}
@@ -159,6 +181,7 @@ export function projectHistory(history, context) {
 export function projectRefs(refsAnswer, branch) {
   const branches = []
   const tags = []
+  const remoteRefs = refsAnswer.refs.filter((ref) => ref.category === REMOTE_CATEGORY)
   for (const ref of refsAnswer.refs) {
     if (ref.category === 'tags') {
       tags.push({ name: ref.name, sha: ref.revision })
@@ -167,7 +190,13 @@ export function projectRefs(refsAnswer, branch) {
     if (ref.category !== BRANCH_CATEGORY) {
       continue
     }
-    branches.push({ name: ref.name, sha: ref.revision, isHead: ref.name === branch })
+    branches.push({
+      name: ref.name,
+      sha: ref.revision,
+      isHead: ref.name === branch,
+      pushed: remoteRefs.some((remote) => isPushedToRemote(remote, ref)),
+      worktree: ref.worktreePath ?? null
+    })
   }
   return { branches, tags }
 }
