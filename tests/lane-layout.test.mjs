@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes, layoutSeed } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes, layoutSeed } from '../src/logic/lane-layout.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -70,21 +70,21 @@ test('TC-008-1 分叉+合并：分叉占新高 lane，合并回收最低空 lane
   ])
   const { lines } = buildGlyphLines(commits, { items, laneCount })
   // Node classes (DP-06 REQ-006): m merges two parents → '◎'; a1 forks two children → '◎';
-  // plain commits stay '●'. The cross-lane arms live on the source commit row (no extra row).
+  // plain commits stay '●'. Cross-lane edges are rows-local links, so the target lane carries no
+  // slot on the source row (no extra row either).
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['◎', '│'],
+      ['◎', null],
       ['●', '│'],
       ['│', '●'],
       ['◎', null]
     ]
   )
-  // Cross-lane arms on the commit rows: m turns right toward lane1 (node), the lane1 target slot
-  // carries the left arm (the scene turns it down with a quarter arc); b1 turns left toward lane0.
-  assert.equal(lines[0].slots[0].mask, ARM_DOWN | ARM_RIGHT)
-  assert.equal(lines[0].slots[1].mask, ARM_LEFT)
-  assert.equal(lines[2].slots[1].mask, ARM_UP | ARM_LEFT)
+  // Node slots carry vertical arms only; the cross-lane turn moved into the row's links
+  assert.equal(lines[0].slots[0].mask, ARM_DOWN)
+  assert.deepEqual(lines[0].links, [{ fromLane: 0, toLane: 1, colorIndex: 1 }])
+  assert.deepEqual(lines[2].links, [{ fromLane: 1, toLane: 0, colorIndex: 0 }])
 })
 
 test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () => {
@@ -101,22 +101,23 @@ test('TC-008-2 章鱼合并（3 父）：两个分叉父各占新高 lane', () =
     { toSha: 'p3', toLane: 2, dangling: false }
   ])
   const { lines } = buildGlyphLines(commits, { items, laneCount })
-  // o merges three parents → '◎'; base forks three children → '◎'. Cross-lane arms sit on the
-  // source commit row (TC-001-2 boundary: a 3-lane shift leaves LEFT|RIGHT on the middle lane and
-  // a single LEFT arm — no DOWN bit — on the target lane).
+  // o merges three parents → '◎'; base forks three children → '◎'. Cross-lane edges live in the
+  // row's links (TC-001-2 boundary: the source row hands one link per cross-lane parent edge).
   assert.deepEqual(
     lines.map((l) => l.slots.map((s) => (s == null ? null : s.char))),
     [
-      ['◎', '│', '│'],
+      ['◎', null, null],
       ['●', '│', '│'],
       ['│', '●', '│'],
-      ['│', '│', '●'],
+      ['│', null, '●'],
       ['◎', null, null]
     ]
   )
-  assert.equal(lines[0].slots[1].mask, ARM_LEFT | ARM_RIGHT, '中间泳道直穿横段')
-  assert.equal(lines[0].slots[2].mask, ARM_LEFT, '目标泳道只有单侧横臂，转向由圆弧承担')
-  assert.equal(lines[3].slots[1].mask, ARM_LEFT | ARM_RIGHT, '回程跨道的中间泳道同为直穿横段')
+  assert.deepEqual(lines[0].links, [
+    { fromLane: 0, toLane: 2, colorIndex: 2 },
+    { fromLane: 0, toLane: 1, colorIndex: 1 }
+  ])
+  assert.deepEqual(lines[3].links, [{ fromLane: 2, toLane: 0, colorIndex: 0 }])
 })
 
 test('TC-008-1 交叉：并行支在汇聚点上方交叉穿行', () => {
@@ -189,6 +190,40 @@ test('TC-001-1 正常：提交表行数等于提交数（含 WIP），不再产�
   const wipLines = buildGlyphLines(wip, layoutLanes(wip), { wipSha: 'WIP' })
   assert.equal(wipLines.lines.length, wip.length, '含 WIP 时行数仍等于提交行数')
   assert.deepEqual(wipLines.lines.map((line) => line.kind), ['wip', 'commit', 'commit', 'commit', 'commit'])
+})
+
+// ---- DP-20261201-04 (REQ-002): cross-lane edges are rows-local links colored by the target lane ----
+
+test('TC-001-1 正常：跨道边按行输出 links（fromLane/toLane/colorIndex 取目标泳道）', () => {
+  const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  // m turns right toward lane1 and b1 turns left toward lane0: one link per edge, target color
+  assert.deepEqual(lines[0].links, [{ fromLane: 0, toLane: 1, colorIndex: 1 }])
+  assert.deepEqual(lines[2].links, [{ fromLane: 1, toLane: 0, colorIndex: 0 }])
+  // Same-lane parent edges never become links
+  assert.deepEqual(lines[1].links, [])
+  assert.deepEqual(lines[3].links, [])
+})
+
+test('TC-001-2 边界：章鱼三父按竖跨距离降序输出 links（长边在前）', () => {
+  const commits = [c('o', 'p1', 'p2', 'p3'), c('p1', 'base'), c('p2', 'base'), c('p3', 'base'), c('base')]
+  const layout = layoutLanes(commits)
+  const { lines } = buildGlyphLines(commits, layout)
+  // p1 stays on lane0 (same-lane edge, no link); p3 spans two lanes and is drawn before p2
+  assert.deepEqual(lines[0].links, [
+    { fromLane: 0, toLane: 2, colorIndex: 2 },
+    { fromLane: 0, toLane: 1, colorIndex: 1 }
+  ])
+})
+
+test('TC-001-3 异常：线性历史每行 links 为空数组', () => {
+  const commits = [c('c3', 'c2'), c('c2', 'c1'), c('c1')]
+  const { lines } = buildGlyphLines(commits, layoutLanes(commits))
+  assert.deepEqual(
+    lines.map((line) => line.links),
+    [[], [], []]
+  )
 })
 
 test('TC-008-1 颜色索引对色环取模（默认 8 色，可传入调色板长度）', () => {
@@ -281,14 +316,15 @@ test('TC-008-2 跨页种子：父提交在页内较深位置时上方补通栏�
   assert.ok(lines[1].slots[0].mask & ARM_UP)
 })
 
-test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色（横臂并入提交行后同规则）', () => {
+test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色；跨道边取目标 lane 颜色', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const layout = layoutLanes(commits, { paletteSize: 8 })
   const { lines } = buildGlyphLines(commits, layout)
-  // Cross-lane arms now live on the source commit row: source node takes lane0 color, the target
-  // lane slot takes lane1 color
+  // Cross-lane edges live in links: the m row's link is colored by the target lane (lane1), and
+  // the target lane no longer holds a slot on the source row
   assert.equal(lines[0].slots[0].colorIndex, 0)
-  assert.equal(lines[0].slots[1].colorIndex, 1)
+  assert.equal(lines[0].slots[1], null)
+  assert.deepEqual(lines[0].links, [{ fromLane: 0, toLane: 1, colorIndex: 1 }])
   // The lane1 vertical on the a2 row has color 1
   assert.equal(lines[1].slots[1].colorIndex, 1)
 })
@@ -301,23 +337,24 @@ test('TC-008(r)-1 竖向占用槽位带 UP|DOWN mask，节点竖向臂按 occBel
   const { lines } = buildGlyphLines(commits, layout)
   // a2 row (index 1): slot1 is a pass-through vertical → mask UP|DOWN
   assert.equal(lines[1].slots[1].mask, ARM_UP | ARM_DOWN)
-  // Node slots keep their vertical arms (m heads the page: no up arm; a2 connects both ways) and
-  // add the cross-lane arm bits on the same row
-  assert.equal(lines[0].slots[0].mask, ARM_DOWN | ARM_RIGHT)
+  // Node slots keep their vertical arms only (the cross-lane turn moved to the row's link)
+  assert.equal(lines[0].slots[0].mask, ARM_DOWN)
   assert.equal(lines[1].slots[0].mask, ARM_UP | ARM_DOWN)
 })
 
-test('TC-008(r)-2 跨道横臂并入源提交行：源节点单侧臂、目标泳道单侧臂', () => {
+test('TC-008(r)-2 跨道边按行输出 links：源节点只带竖向臂，目标槽位不再合并横臂', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const layout = layoutLanes(commits)
   const { lines } = buildGlyphLines(commits, layout)
-  // m row: source node turns right (down arm from the trunk), lane1 target slot carries LEFT
-  assert.equal(lines[0].slots[0].mask, ARM_DOWN | ARM_RIGHT)
-  assert.equal(lines[0].slots[1].mask, ARM_LEFT)
-  // b1 row: lane0 is a pass-through vertical plus the right-pointing target arm; the b1 node turns
-  // left toward its parent lane
-  assert.equal(lines[2].slots[0].mask, ARM_UP | ARM_DOWN | ARM_RIGHT)
-  assert.equal(lines[2].slots[1].mask, ARM_UP | ARM_LEFT)
+  // m row: one link to lane1 colored by the target lane; the node keeps its down arm only and the
+  // target lane holds no slot on the source row
+  assert.equal(lines[0].slots[0].mask, ARM_DOWN)
+  assert.equal(lines[0].slots[1], null)
+  assert.deepEqual(lines[0].links, [{ fromLane: 0, toLane: 1, colorIndex: 1 }])
+  // b1 row: lane0 stays a pass-through vertical; the link turns left into the parent lane
+  assert.equal(lines[2].slots[0].mask, ARM_UP | ARM_DOWN)
+  assert.equal(lines[2].slots[1].mask, ARM_UP)
+  assert.deepEqual(lines[2].links, [{ fromLane: 1, toLane: 0, colorIndex: 0 }])
 })
 
 test('TC-008(r)-3 空 lane/单节点无竖臂：mask 归 0（透明占位段）', () => {
@@ -429,15 +466,21 @@ test('TC-003-1 正常：节点字形保留分类字符，节点几何由 SVG 场
   assert.equal(LANE_ROW_PX, 24)
 })
 
-test('TC-003-2 边界：只有跨道源节点带横向臂，同泳道节点不得带 LEFT/RIGHT', () => {
+test('TC-003-2 边界：跨道转向由 links 承担，槽位 mask 只保留竖向臂', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const layout = layoutLanes(commits)
   const { lines } = buildGlyphLines(commits, layout)
-  // m and b1 shift lanes on their own row → they are the only nodes with horizontal arms
-  assert.equal(lines[0].slots[0].mask & ARM_RIGHT, ARM_RIGHT)
-  assert.equal(lines[1].slots[0].mask & (ARM_LEFT | ARM_RIGHT), 0)
-  assert.equal(lines[2].slots[1].mask & ARM_LEFT, ARM_LEFT)
-  assert.equal(lines[3].slots[0].mask & (ARM_LEFT | ARM_RIGHT), 0)
+  // Every slot mask stays inside the vertical bits: horizontal arms no longer exist
+  for (const line of lines) {
+    for (const slot of line.slots) {
+      if (slot !== null) {
+        assert.equal(slot.mask & ~(ARM_UP | ARM_DOWN), 0, `槽位只允许竖向臂：${slot.mask}`)
+      }
+    }
+  }
+  // m and b1 shift lanes on their own row → they emit links instead of horizontal arms
+  assert.equal(lines[0].links.length, 1)
+  assert.equal(lines[2].links.length, 1)
   // WIP virtual node heads the page with no cross-lane arm: no up arm, down arm present
   const wipCommits = [c('WIP', 'h1'), c('h1')]
   const wipLayout = layoutLanes(wipCommits)
