@@ -108,8 +108,12 @@ export function createController(ports) {
     })
   }
 
-  /** Files of the selected commit/WIP: WIP reuses the loaded wip.status (no duplicate request). */
-  async function loadFilesFor(sha) {
+  /**
+   * Files of the selected commit/WIP: WIP reuses the loaded wip.status (no duplicate request).
+   * @param {string} sha selected row ('WIP' or a full commit sha)
+   * @param {number} [gen] workspace generation the call belongs to
+   */
+  async function loadFilesFor(sha, gen = workspaceGen) {
     const state = getState()
     if (state.repoKey === null) {
       return
@@ -137,12 +141,12 @@ export function createController(ports) {
     }
     try {
       const result = await api.request('commit.files', { workspaceId: state.workspaceId, repoKey: state.repoKey, sha })
-      if (getState().selectedSha !== sha) {
+      if (stale(gen) || getState().selectedSha !== sha) {
         return
       }
       dispatch({ type: 'filesLoaded', files: result.files, summary: result.summary })
     } catch (error) {
-      if (getState().selectedSha !== sha) {
+      if (stale(gen) || getState().selectedSha !== sha) {
         return
       }
       dispatch({ type: 'filesError', error: errorOf(error) })
@@ -156,8 +160,9 @@ export function createController(ports) {
    * @param {string} sha selected row ('WIP' or a full commit sha)
    * @param {string} path repository-relative file path
    * @param {boolean} staged WIP rows: whether the row has a staged side
+   * @param {number} [gen] workspace generation the call belongs to
    */
-  async function openFileDiff(sha, path, staged) {
+  async function openFileDiff(sha, path, staged, gen = workspaceGen) {
     const state = getState()
     if (state.repoKey === null || typeof sha !== 'string' || sha === '') {
       return
@@ -173,8 +178,8 @@ export function createController(ports) {
         staged: staged === true
       })
     } catch (error) {
-      // A click that landed after the row switched must not paint its error on the new row
-      if (getState().selectedSha !== sha) {
+      // A click from a row or workspace the panel has since left must not paint its error here
+      if (stale(gen) || getState().selectedSha !== sha) {
         return
       }
       dispatch({ type: 'openFileDiffFailed', error: errorOf(error) })
@@ -212,19 +217,23 @@ export function createController(ports) {
     const wipVisible = wipVisibleOf(wipResult, head)
     const target = wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null)
     if (target !== null) {
-      await selectRow(target)
+      await selectRow(target, gen)
     } else {
       dispatch({ type: 'clearSelection' })
     }
   }
 
-  /** Select a row: upper-region selection and the linked lower-region file load. */
-  async function selectRow(sha) {
+  /**
+   * Select a row: upper-region selection and the linked lower-region file load.
+   * @param {string} sha row sha
+   * @param {number} [gen] workspace generation the call belongs to
+   */
+  async function selectRow(sha, gen = workspaceGen) {
     if (getState().selectedSha === sha) {
       return
     }
     dispatch({ type: 'selectRow', sha })
-    await loadFilesFor(sha)
+    await loadFilesFor(sha, gen)
   }
 
   /** Full load: context → capability probe → repository scan → default root repo. */
@@ -247,6 +256,9 @@ export function createController(ports) {
       // A folder workspace is never a git repository and the host refuses every git call on it
       // (F-006), so the panel shows the dedicated empty state without probing.
       if (context.workspaceId.startsWith('folder:')) {
+        // A refresh can land here without a switch event: drop the previous session first so the
+        // lower region cannot keep rendering the old workspace's files (the reverse of D-004).
+        dispatch({ type: 'workspaceReset' })
         dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
         return
       }
@@ -692,6 +704,16 @@ export function createController(ports) {
       // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
       // still-running load must not repaint the cleared panel.
       workspaceGen += 1
+      // Pending debounces belong to the workspace being left: firing them against the new one
+      // would clear its default selection (search) or reload it a second time (git change).
+      if (searchTimer !== null) {
+        timers.clearTimeout(searchTimer)
+        searchTimer = null
+      }
+      if (gitTimer !== null) {
+        timers.clearTimeout(gitTimer)
+        gitTimer = null
+      }
       dispatch({ type: 'workspaceReset' })
       if (next === null) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })

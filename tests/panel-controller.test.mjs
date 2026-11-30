@@ -70,6 +70,30 @@ function workspaceAnswers() {
   }
 }
 
+/**
+ * Two workspaces whose root repositories share one HEAD sha (two worktrees of one repository), so
+ * the new workspace's default selection lands on the sha the old workspace had selected.
+ */
+function sharedHeadAnswers(overrides = {}) {
+  return baseAnswers({
+    ...workspaceAnswers(),
+    'repos.scan': (input) => ({
+      repos: [{ key: '', name: `repo-${input.workspaceId}`, relPath: '', branch: 'main', head: 'shared-sha', isSubmodule: false }],
+      revision: 'r'
+    }),
+    'branches.list': () => ({
+      branches: [{ name: 'main', sha: 'shared-sha', isHead: true, ahead: 0, behind: 0, worktree: null }],
+      tags: []
+    }),
+    'graph.load': () => ({
+      commits: [{ sha: 'shared-sha', parents: [], refs: ['main'], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
+      nextCursor: null,
+      revision: 'r'
+    }),
+    ...overrides
+  })
+}
+
 /** Controller harness: real reducer, stub api, recording dispatches. */
 function harness(options = {}) {
   const timers = fakeTimers()
@@ -769,6 +793,29 @@ test('TC-203-3 异常：文件夹态切回 Git 工作区恢复加载并清空空
   assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-3'])
 })
 
+test('TC-203-4 边界：已加载 Git 工作区后仅靠刷新进入文件夹工作区，旧会话数据全部清空', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().repoKey, '', '前置：旧工作区已加载根仓库')
+  assert.equal(h.getState().selectedSha, 'head-ws-1', '前置：旧工作区已选中行')
+  assert.equal(h.getState().files.status, 'ready', '前置：旧下区已就绪')
+  const calls = h.api.calls.length
+  // Toolbar refresh (App.tsx reload): no switch event was received, the context is already a folder
+  context = contextOf('folder:ws-2', { displayName: 'notes' })
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, true)
+  assert.equal(state.workspaceId, 'folder:ws-2')
+  assert.deepEqual(state.repos, [])
+  assert.equal(state.repoKey, null)
+  assert.deepEqual(state.commits, [])
+  assert.equal(state.selectedSha, null)
+  assert.equal(state.files.status, 'idle')
+  assert.deepEqual(state.files.files, [])
+  assert.equal(h.api.calls.length, calls, '文件夹工作区不发 git 请求')
+})
+
 test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重置', async () => {
   let context = contextOf('ws-1')
   const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
@@ -788,6 +835,26 @@ test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重�
   assert.equal(state.branchFilter, 'all')
   assert.equal(state.selectedSha, 'head-ws-2', '选中行落到新工作区默认行')
   assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '旧文件列表不再出现')
+})
+
+test('TC-204-4 边界：切换清掉已排队的搜索与 git 变更防抖，不打扰新工作区默认选中', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  h.controller.searchInput('commit-ws-1')
+  h.controller.onGitChanged({ workspaceId: 'ws-1', repoId: 'p' })
+  assert.equal(h.timers.pendingCount(), 2, '前置：搜索与 git 变更两类防抖都在排队')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  assert.equal(h.timers.pendingCount(), 0, '切换即清理待触发计时器（搜索与 git 变更）')
+  await flush()
+  const calls = h.api.calls.length
+  h.timers.flush()
+  await flush()
+  const state = h.getState()
+  assert.equal(h.api.calls.length, calls, '被清理的防抖不再对新工作区发请求')
+  assert.equal(state.selectedSha, 'head-ws-2', '新工作区默认选中保留（过期搜索不得 clearSelection）')
+  assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '下区仍来自新工作区')
 })
 
 test('TC-206-1 正常：切换中旧工作区的首屏响应不写入新工作区', async () => {
@@ -918,6 +985,69 @@ test('TC-206-3 异常：切换前发起的分页响应不覆盖切换后的提�
   assert.equal(state.nextCursor, 100, '游标来自新工作区')
   assert.equal(state.pageStart, 0, '旧分页游标不落到新工作区')
   assert.equal(state.loadingMore, false)
+})
+
+test('TC-206-4 边界：切换后旧 commit.files 返回不覆盖新工作区文件列表（两工作区同一 HEAD）', async () => {
+  let releaseA
+  const gateA = new Promise((resolve) => {
+    releaseA = resolve
+  })
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: sharedHeadAnswers({
+      // Only the old workspace's commit.files is held by the gate; the new one answers at once
+      'commit.files': async (input) => {
+        if (input.workspaceId === 'ws-1') {
+          await gateA
+          return { files: [{ path: 'stale-ws-1.txt', status: 'M', add: 0, del: 0 }], summary: { add: 0, mod: 0, del: 0 } }
+        }
+        return { files: [{ path: 'ws-2.txt', status: 'M', add: 0, del: 0 }], summary: { add: 0, mod: 0, del: 0 } }
+      }
+    })
+  })
+  const first = h.controller.loadAll()
+  await flush()
+  assert.equal(h.getState().selectedSha, 'shared-sha', '前置：旧工作区已选中同一 SHA，文件请求在飞')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  releaseA()
+  await first
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.equal(state.selectedSha, 'shared-sha', '新工作区默认选中同一 SHA')
+  assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '旧响应不覆盖新工作区文件列表')
+})
+
+test('TC-206-5 异常：切换后旧 file.openDiff 失败不写入新工作区 openError', async () => {
+  let releaseA
+  const gateA = new Promise((resolve) => {
+    releaseA = resolve
+  })
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: sharedHeadAnswers({
+      'file.openDiff': async () => {
+        await gateA
+        throw new Error('stale failure from ws-1')
+      }
+    })
+  })
+  await h.controller.loadAll()
+  const pending = h.controller.openFileDiff('shared-sha', 'stale.txt', false)
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  releaseA()
+  await pending
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.equal(state.selectedSha, 'shared-sha', '新工作区默认选中同一 SHA')
+  assert.equal(state.openError, null, '旧失败提示不画到新工作区')
 })
 
 test('TC-207-1 正常：无聚焦工作区清空数据并提示 noContext', async () => {
