@@ -32,6 +32,8 @@ export interface PersistedLayout {
 /** Whole panel state. */
 export interface PanelState {
   workspaceId: string | null
+  /** Focused workspace is a folder (never a git repository): the panel shows the not-a-git empty state. */
+  folderWorkspace: boolean
   repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
   repoKey: string | null
   branchList: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null; worktree: string | null }>

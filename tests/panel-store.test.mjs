@@ -253,3 +253,137 @@ test('TC-007-3 异常：无提示时关闭不改变状态', () => {
   const state = initialPanelState()
   assert.equal(reduce(state, { type: 'dismissSha' }), state)
 })
+
+// ---- DP-20261130-05 (REQ-003 / REQ-007): a workspace switch resets the session, keeps the layout ----
+
+/** One loaded workspace with every session field dirty (search, filter, selection, lower region). */
+function dirtySession() {
+  return run([
+    { type: 'workspace', workspaceId: 'ws-1' },
+    { type: 'reposLoaded', repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }] },
+    { type: 'repoSelected', repoKey: '' },
+    { type: 'repoLoaded', repoKey: '', branchList: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }] },
+    {
+      type: 'rowsLoaded',
+      commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '', statistics: null }],
+      nextCursor: 50,
+      highlightSha: 'h1'
+    },
+    { type: 'wipLoaded', wip: { files: [{ path: 'w.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 }, branchInfo: null } },
+    { type: 'branchSwitch', branch: 'main' },
+    { type: 'searchInput', value: 'abc' },
+    { type: 'loadPage', cursor: 50 },
+    { type: 'pageLoaded', nextCursor: 100 },
+    { type: 'selectRow', sha: 'h1' },
+    { type: 'filesLoaded', files: [{ path: 'a.txt', status: 'M', add: 1, del: 1 }], summary: { add: 1, mod: 1, del: 0 } },
+    { type: 'selectFile', path: 'a.txt' },
+    { type: 'openFileDiffFailed', error: 'boom' },
+    { type: 'toggleDir', path: 'src' }
+  ])
+}
+
+test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态', () => {
+  const reset = reduce(dirtySession(), { type: 'workspaceReset' })
+  assert.equal(reset.workspaceId, null)
+  assert.deepEqual(reset.repos, [])
+  assert.equal(reset.repoKey, null)
+  assert.deepEqual(reset.branchList, [])
+  assert.equal(reset.branchFilter, 'all')
+  assert.deepEqual(reset.commits, [])
+  assert.equal(reset.nextCursor, null)
+  assert.equal(reset.pageStart, 0)
+  assert.equal(reset.wip, null)
+  assert.equal(reset.loading, false)
+  assert.equal(reset.loadingMore, false)
+  assert.equal(reset.error, null)
+  assert.equal(reset.search, '')
+  assert.equal(reset.selectedSha, null)
+  assert.equal(reset.highlightSha, null)
+  assert.equal(reset.emphasizeLane, null)
+  assert.equal(reset.expandedRefsSha, null)
+  assert.equal(reset.revealedSha, null)
+  assert.equal(reset.files.status, 'idle')
+  assert.deepEqual(reset.files.files, [])
+  assert.equal(reset.selectedFile, null)
+  assert.equal(reset.openError, null)
+  assert.equal(reset.collapsedDirs.size, 0)
+  assert.equal(reset.folderWorkspace, false)
+})
+
+test('TC-204-2 边界：非法正则的标记与错误文案一并清空', () => {
+  const invalid = reduce(dirtySession(), { type: 'searchInvalid', error: 'bad regex' })
+  assert.equal(invalid.searchInvalid, true, '前置：红框已亮')
+  const reset = reduce(invalid, { type: 'workspaceReset' })
+  assert.equal(reset.searchInvalid, false)
+  assert.equal(reset.searchError, '')
+})
+
+test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持空闲', () => {
+  const empty = run([
+    { type: 'workspace', workspaceId: 'ws-2' },
+    { type: 'repoSelected', repoKey: 'sub' },
+    { type: 'rowsLoaded', commits: [], nextCursor: null },
+    { type: 'clearSelection' }
+  ])
+  const reset = reduce(empty, { type: 'workspaceReset' })
+  assert.equal(reset.workspaceId, null)
+  assert.equal(reset.selectedSha, null)
+  assert.equal(reset.files.status, 'idle')
+  assert.equal(reset.openError, null)
+  assert.equal(reset.folderWorkspace, false)
+})
+
+/** Non-default layout fields a workspace switch must keep (persisted memory + panel preferences). */
+const LAYOUT_KEYS = ['widthPreset', 'colWidths', 'upperCollapsed', 'lowerCollapsed', 'fileView', 'laneTier', 'visibleColumns']
+
+/** A loaded workspace on top of non-default layout values. */
+function laidOutSession() {
+  return run([
+    { type: 'setWidthPreset', preset: 'wide' },
+    { type: 'setColWidth', colId: 'refs', width: 200 },
+    { type: 'toggleUpperCollapsed' },
+    { type: 'toggleLowerCollapsed' },
+    { type: 'setFileView', view: 'list' },
+    { type: 'cycleLaneTier', tierCount: 2 },
+    { type: 'toggleColumn', column: 'changes' },
+    { type: 'workspace', workspaceId: 'ws-1' }
+  ])
+}
+
+test('TC-205-1 正常：workspaceReset 保留全部布局偏好', () => {
+  const base = laidOutSession()
+  const reset = reduce(base, { type: 'workspaceReset' })
+  assert.equal(reset.workspaceId, null, '前置：重置已生效')
+  for (const key of LAYOUT_KEYS) {
+    assert.equal(reset[key], base[key], `布局字段 ${key} 不得随切换重置`)
+  }
+})
+
+test('TC-205-2 边界：主题与搜索输入模式偏好不随切换重置', () => {
+  // The in-panel diff (and its mode) is gone (E-001 / D-003), so theme is the user setting left.
+  const base = run([
+    { type: 'setTheme', theme: 'light' },
+    { type: 'searchToggleCase' },
+    { type: 'searchToggleRegex' },
+    { type: 'workspace', workspaceId: 'ws-1' }
+  ])
+  const reset = reduce(base, { type: 'workspaceReset' })
+  assert.equal(reset.workspaceId, null, '前置：重置已生效')
+  assert.equal(reset.theme, 'light')
+  assert.equal(reset.caseSensitive, true)
+  assert.equal(reset.regexOn, true)
+})
+
+test('TC-205-3 异常：folderWorkspace 只改 workspaceId 与 folderWorkspace，布局保留', () => {
+  const base = laidOutSession()
+  const folder = reduce(base, { type: 'folderWorkspace', workspaceId: 'folder:ws-2' })
+  assert.equal(folder.workspaceId, 'folder:ws-2')
+  assert.equal(folder.folderWorkspace, true)
+  for (const key of LAYOUT_KEYS) {
+    assert.equal(folder[key], base[key], `布局字段 ${key} 不得随文件夹空态变化`)
+  }
+  const changed = Object.keys(folder)
+    .filter((key) => folder[key] !== base[key])
+    .sort()
+  assert.deepEqual(changed, ['folderWorkspace', 'workspaceId'], '文件夹态只切换这两个字段')
+})
