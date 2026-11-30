@@ -131,8 +131,12 @@ export function App(props: AppProps) {
     fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
-  /** First visible row recorded before a block load: its sha and viewport top (null while none). */
-  const anchorRef = useRef<{ sha: string; top: number } | null>(null)
+  /**
+   * First visible row recorded before a block load: its sha, viewport top and the container
+   * scrollTop at that moment (null while none). The scrollTop baseline is the reference for the
+   * user's own scrolling while the block is in flight.
+   */
+  const anchorRef = useRef<{ sha: string; top: number; scrollTop: number } | null>(null)
 
   /**
    * Record the first row visible at the container top before a block load changes the rows above
@@ -144,7 +148,7 @@ export function App(props: AppProps) {
     for (const row of Array.from(el.querySelectorAll<HTMLElement>('[data-row-sha]'))) {
       const rect = row.getBoundingClientRect()
       if (rect.bottom > containerTop && row.dataset.rowSha !== undefined) {
-        anchorRef.current = { sha: row.dataset.rowSha, top: rect.top }
+        anchorRef.current = { sha: row.dataset.rowSha, top: rect.top, scrollTop: el.scrollTop }
         return
       }
     }
@@ -163,12 +167,16 @@ export function App(props: AppProps) {
       anchorRef.current = null
       const target = el.querySelector<HTMLElement>(`[data-row-sha="${anchor.sha}"]`)
       if (target !== null) {
-        el.scrollTop += target.getBoundingClientRect().top - anchor.top
+        // Fold the user's own scrolling during the request into the shift: the anchor moved by the
+        // row delta plus that scroll, so a plain append under an in-flight scroll is not undone.
+        el.scrollTop += target.getBoundingClientRect().top - anchor.top + (el.scrollTop - anchor.scrollTop)
       }
     }
     // Content shorter than one screen: chain one older block per landed response until the screen
-    // fills, the history ends or the window cap stops the requests (REQ-007).
+    // fills, the history ends or the window cap stops the requests (REQ-007). A reset load owns the
+    // table (its skeleton is shorter than the container), so it never chains here.
     if (
+      !state.loading &&
       shouldFill({
         scrollHeight: el.scrollHeight,
         clientHeight: el.clientHeight,
@@ -179,7 +187,7 @@ export function App(props: AppProps) {
     ) {
       void controller.loadOlderBlock()
     }
-  }, [state.blocks, state.loadingKind, state.hasMoreOlder, controller])
+  }, [state.blocks, state.loadingKind, state.hasMoreOlder, state.loading, controller])
 
   /** Edge-triggered block loads: near the bottom appends older rows, near the top prepends newer. */
   function onUpperScroll(event: ReactUIEvent<HTMLDivElement>): void {
