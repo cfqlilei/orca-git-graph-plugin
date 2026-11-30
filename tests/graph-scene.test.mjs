@@ -53,35 +53,46 @@ test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆
   assert.equal(path.opacity, 1)
 })
 
-test('TC-001-2 边界：跨泳道边产生肘线横段；同泳道边不产生任何横段', () => {
-  // Row 0 is a node in lane 0; the elbow row below it shifts lane 0 to lane 1
+test('TC-001-2 边界：跨泳道边从圆点边缘引出并以 1/4 圆弧转入竖线；同泳道边不产生横段', () => {
+  assert.equal(SCENE_GEOMETRY.bendRadius, 4, '圆弧半径固定 4px')
+  assert.equal('elbowY' in SCENE_GEOMETRY, false, '旧的肘线高度常量已删除')
+  // Row 0: node in lane 0 with a down arm and a cross-lane right arm on the row middle line.
+  // Row 1: target lane slot carrying the single LEFT arm (the quarter arc turns it down).
   const lines = [
-    commitLine('a', [0]),
-    {
-      kind: 'elbow',
-      slots: [
-        { char: '╰', colorIndex: 0, mask: 1 | 8 },
-        { char: '╮', colorIndex: 1, mask: 2 | 4 }
-      ]
-    }
+    { kind: 'commit', sha: 'a', slots: [{ char: '●', colorIndex: 0, mask: 2 | 8 }] },
+    { kind: 'commit', sha: 'p', slots: [null, { char: '│', colorIndex: 1, mask: 4 }] }
   ]
   const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
   assert.equal(scene.rows.length, 2)
-  const elbow = scene.rows[1]
-  assert.equal(elbow.y, 24)
   assert.equal(scene.height, 48)
-  const withHorizontal = elbow.paths.filter((path) => hasHorizontal(path.d))
-  assert.equal(withHorizontal.length, 2, '两条泳道各绘一段横臂')
-  // Both arms run along the elbow band and together span the two lane centers
-  for (const path of withHorizontal) {
-    const arm = pairsOf(path.d).find(([from, to]) => from[1] === to[1] && from[0] !== to[0])
-    assert.equal(arm[0][1], 24 + SCENE_GEOMETRY.elbowY, '横臂 y 落在肘线几何位置')
-  }
-  const xs = withHorizontal
-    .flatMap((path) => pairsOf(path.d).filter(([from, to]) => from[1] === to[1]))
-    .flatMap(([from, to]) => [from[0], to[0]])
-  assert.equal(Math.min(...xs), 5.5, '横臂从源泳道中心起')
-  assert.equal(Math.max(...xs), 16.5, '横臂到目标泳道中心止')
+  const node = scene.rows[0]
+  // Node horizontal arm starts on the dot edge (x ± 3.5), on the row middle line, and stops on
+  // the slot boundary (x ± 5.5); the vertical still follows the arm mask only
+  const nodePaths = node.paths.map((path) => path.d)
+  assert.ok(nodePaths.includes('M 5.5 12 L 5.5 24'), `节点下竖段：${nodePaths.join(' | ')}`)
+  assert.ok(nodePaths.includes('M 9 12 L 11 12'), `节点横臂从圆点边缘引出：${nodePaths.join(' | ')}`)
+  assert.deepEqual(node.circles[0], { cx: 5.5, cy: 12, r: 3.5, fill: PALETTE.lane[0], stroke: null, opacity: 1 })
+  // Target lane: horizontal arm, quarter arc (sweep 1) into the vertical, vertical down to the
+  // row bottom — the vertical starts at the arc end, not at the row middle
+  const target = scene.rows[1]
+  const arcPath = target.paths.find((path) => path.d.includes('A 4 4'))
+  assert.equal(arcPath.d, 'M 11 36 L 12.5 36 A 4 4 0 0 1 16.5 40 L 16.5 48', '单侧取左：圆弧终点 (x, bendY+4)')
+  // Mirrored single RIGHT arm (sweep 0): the horizontal comes from the lane boundary on the right
+  const rightScene = sceneOf([{ kind: 'commit', sha: 'b', slots: [{ char: '│', colorIndex: 0, mask: 8 }] }], { slotPx: 11 }, PALETTE)
+  const rightArc = rightScene.rows[0].paths.find((path) => path.d.includes('A 4 4'))
+  assert.equal(rightArc.d, 'M 11 12 L 9.5 12 A 4 4 0 0 0 5.5 16 L 5.5 24', '单侧取右：反向圆弧')
+  // A single-side slot that also carries UP switches its vertical to the whole row and the arc
+  // ends on that vertical (no duplicated lower stub in the arc path)
+  const upScene = sceneOf([{ kind: 'commit', sha: 'c', slots: [{ char: '│', colorIndex: 0, mask: 1 | 4 }] }], { slotPx: 11 }, PALETTE)
+  const upPaths = upScene.rows[0].paths.map((path) => path.d)
+  assert.ok(upPaths.includes('M 0 12 L 1.5 12 A 4 4 0 0 1 5.5 16'), `UP 槽位弧线止于弧末：${upPaths.join(' | ')}`)
+  assert.ok(upPaths.includes('M 5.5 0 L 5.5 24'), `UP 槽位竖线改为整行：${upPaths.join(' | ')}`)
+  // Both sides: one straight horizontal through the slot; no arc, and UP adds the full vertical
+  const throughScene = sceneOf([{ kind: 'commit', sha: 'd', slots: [null, { char: '│', colorIndex: 1, mask: 1 | 4 | 8 }] }], { slotPx: 11 }, PALETTE)
+  const throughPaths = throughScene.rows[0].paths.map((path) => path.d)
+  assert.ok(throughPaths.includes('M 11 12 L 22 12'), `双侧横臂为直线横段：${throughPaths.join(' | ')}`)
+  assert.ok(throughPaths.includes('M 16.5 0 L 16.5 24'), `双侧另有 UP 时补整行竖线：${throughPaths.join(' | ')}`)
+  assert.equal(throughPaths.some((d) => d.includes('A 4 4')), false, '双侧横臂不产生圆弧')
   // Same-lane pass-through: a single two-point vertical, no horizontal at all
   const plain = sceneOf([commitLine('b', [null, 1])], { slotPx: 11 }, PALETTE)
   for (const path of plain.rows[0].paths) {
