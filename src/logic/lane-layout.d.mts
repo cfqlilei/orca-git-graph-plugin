@@ -77,16 +77,17 @@ export interface GlyphSlot {
   char: string
   colorIndex: number
   /**
-   * Arm bitmask driving the solid Box-segment renderer. Line slots carry their full arm
-   * combination; node slots carry up/down bits only (0 when both arms are missing — the renderer
-   * keeps the geometry with transparent placeholder segments).
+   * Arm bitmask driving the solid Box-segment renderer. UP/DOWN are vertical arms, LEFT/RIGHT are
+   * the cross-lane side arms: line slots carry the arms of their lane, node slots carry up/down
+   * bits plus a side arm when the commit shifts lanes on its own row (0 when both vertical arms
+   * are missing — the renderer keeps the geometry with transparent placeholder segments).
    */
   mask?: number
 }
 
-/** Render row (commit/wip carry a sha; elbow is the elbow line). */
+/** Render row (commit/wip carry a sha; one row per commit, no drawing-only rows). */
 export interface GlyphLine {
-  kind: 'commit' | 'wip' | 'elbow'
+  kind: 'commit' | 'wip'
   sha?: string
   slots: Array<GlyphSlot | null>
 }

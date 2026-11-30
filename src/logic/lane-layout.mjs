@@ -5,9 +5,9 @@
 // slot whose expectation is consumed by a merge is recycled, later commits take the lowest free
 // lane. Rendering rules (after E-04 the glyph layer is a fixed-width lane column + Unicode
 // box-drawing characters): one slot per lane per row, nodes ●/○ plus the junction ring ◎ for
-// merges and fork points (REQ-006 table redesign), vertical │; a lane-shifting
-// edge inserts an elbow line below the child row, slots map to box characters by their
-// up/down/left/right arm combination.
+// merges and fork points (REQ-006 table redesign), vertical │; a lane-shifting edge carries its
+// horizontal arms on the source commit row's middle line (the scene turns them into the target
+// lane with a quarter arc), so the row count always equals the commit count.
 
 /** Arm direction bitmasks: up/down/left/right (exported for the renderer and tests). */
 export const ARM_UP = 1
@@ -55,21 +55,6 @@ export const NODE_ARM_PX = 9
 
 /** Glyph band height (px) occupied in the row layout; the Text line box overflows it by design. */
 export const NODE_DOT_BOX_PX = 6
-
-/** Arm combination → box-drawing character (vertical/horizontal, corners, tees, cross). */
-const ARM_CHARS = {
-  [ARM_UP | ARM_DOWN]: '│',
-  [ARM_LEFT | ARM_RIGHT]: '─',
-  [ARM_UP | ARM_RIGHT]: '╰',
-  [ARM_UP | ARM_LEFT]: '╯',
-  [ARM_DOWN | ARM_RIGHT]: '╭',
-  [ARM_DOWN | ARM_LEFT]: '╮',
-  [ARM_UP | ARM_DOWN | ARM_RIGHT]: '├',
-  [ARM_UP | ARM_DOWN | ARM_LEFT]: '┤',
-  [ARM_UP | ARM_LEFT | ARM_RIGHT]: '┴',
-  [ARM_DOWN | ARM_LEFT | ARM_RIGHT]: '┬',
-  [ARM_UP | ARM_DOWN | ARM_LEFT | ARM_RIGHT]: '┼'
-}
 
 /**
  * Cross-page layout seed: what the previous page still expects. `active` holds, per slot, the sha
@@ -217,13 +202,14 @@ export function layoutSeed(layout) {
 
 /**
  * Per-row glyph slots (render data, the LaneGlyph input after the D-005 change).
- * Commit rows: a node slot ● (○ for WIP) + a │ slot for lanes with vertical occupancy below in
- * the region above. Elbow lines: edges shifting lanes inside the region below the child row,
- * mapped to box characters by arm combination.
+ * One row per commit: a node slot ● (○ for WIP, ◎ for merge/fork) with its vertical arms plus any
+ * cross-lane side arm, and a │ slot for every lane with vertical occupancy below the row. A
+ * lane-shifting edge lands its horizontal arms on the source commit row itself; the scene turns
+ * the target end down with a quarter arc, so no drawing-only row is ever inserted.
  * @param {Array<{sha: string, parents: string[]}>} commits commit sequence in the same order as the layout
  * @param {ReturnType<typeof layoutLanes>} layout layoutLanes result
  * @param {{wipSha?: string}} [opts] wipSha virtual working-tree node sha (rendered ○)
- * @returns {{lines: Array<{kind: 'commit'|'wip'|'elbow', sha?: string,
+ * @returns {{lines: Array<{kind: 'commit'|'wip', sha?: string,
  *   slots: Array<{char: string, colorIndex: number} | null>}>, laneCount: number}}
  */
 export function buildGlyphLines(commits, layout, opts = {}) {
@@ -240,26 +226,15 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       }
     }
   }
-  // Region vertical occupancy splits into upper and lower halves (an elbow line splits the region
-  // in two): a pass edge occupies its lane for the whole region (both halves); a lane-shifting
-  // edge's start lane occupies only the upper half (node to elbow line), the target lane occupies
-  // only the lower half of the start region (elbow line to region bottom), and later regions in
-  // full until the parent row.
-  const occAbove = Array.from({ length: commits.length }, () => new Set())
+  // Lower-half occupancy per region (the band from row r down to row r+1): a pass edge holds its
+  // lane for every region it spans; a lane-shifting edge holds its target lane from the source row
+  // down to the parent row (the scene turns into it with a quarter arc). Each commit row reads
+  // occBelow[r - 1] as the incoming vertical and occBelow[r] as the outgoing one.
   const occBelow = Array.from({ length: commits.length }, () => new Set())
   for (const e of edges) {
-    if (e.a === e.b) {
-      for (let r = e.from; r < e.to; r++) {
-        occAbove[r].add(e.a)
-        occBelow[r].add(e.b)
-      }
-    } else {
-      occAbove[e.from].add(e.a)
-      occBelow[e.from].add(e.b)
-      for (let r = e.from + 1; r < e.to; r++) {
-        occAbove[r].add(e.b)
-        occBelow[r].add(e.b)
-      }
+    occBelow[e.from].add(e.b)
+    for (let r = e.from + 1; r < e.to; r++) {
+      occBelow[r].add(e.b)
     }
   }
   // Seeded up edges (child rows on the previous page) enter at the page top: the parent's lane is
@@ -278,35 +253,23 @@ export function buildGlyphLines(commits, layout, opts = {}) {
   }
   for (let r = 0; r < commits.length; r++) {
     for (const laneIndex of seededThrough[r]) {
-      occAbove[r].add(laneIndex)
       occBelow[r].add(laneIndex)
     }
   }
-  // Arm mask of region r: the halves give U/D arms, lane-shifting edges add horizontal and corner
-  // arms
-  const regionArms = occAbove.map((above, r) => {
-    const arms = new Map()
-    for (const laneIndex of above) {
-      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | ARM_UP)
+  // Cross-lane arms grouped by source commit row: the source lane gets one side arm, every middle
+  // lane the straight-through pair, the target lane the other side arm.
+  const shiftArms = Array.from({ length: commits.length }, () => new Map())
+  for (const e of edges) {
+    if (e.a === e.b) {
+      continue
     }
-    for (const laneIndex of occBelow[r]) {
-      arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | ARM_DOWN)
+    const add = (laneIndex, mask) => shiftArms[e.from].set(laneIndex, (shiftArms[e.from].get(laneIndex) ?? 0) | mask)
+    add(e.a, e.b > e.a ? ARM_RIGHT : ARM_LEFT)
+    for (let m = Math.min(e.a, e.b) + 1; m < Math.max(e.a, e.b); m++) {
+      add(m, ARM_LEFT | ARM_RIGHT)
     }
-    for (const e of edges) {
-      if (e.from !== r || e.a === e.b) {
-        continue
-      }
-      const add = (laneIndex, mask) => arms.set(laneIndex, (arms.get(laneIndex) ?? 0) | mask)
-      add(e.a, ARM_UP | (e.b > e.a ? ARM_RIGHT : ARM_LEFT))
-      const lo = Math.min(e.a, e.b)
-      const hi = Math.max(e.a, e.b)
-      for (let m = lo + 1; m < hi; m++) {
-        add(m, ARM_LEFT | ARM_RIGHT)
-      }
-      add(e.b, ARM_DOWN | (e.b > e.a ? ARM_LEFT : ARM_RIGHT))
-    }
-    return arms
-  })
+    add(e.b, e.b > e.a ? ARM_LEFT : ARM_RIGHT)
+  }
 
   const lines = []
   for (let r = 0; r < commits.length; r++) {
@@ -332,9 +295,9 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     }
     // Node class (REQ-006): merges (≥2 parents) and fork points (≥2 in-page children) render the
     // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first).
-    // Geometry (REQ-003, DP-07): the node slot carries up/down arm bits (a missing arm renders its
-    // Box segment transparent), and its colorIndex derives from the lane slot like every line
-    // slot — one color source per lane (REQ-004), not the item entry snapshot.
+    // Geometry (REQ-003, DP-07): the node slot carries up/down arm bits plus any cross-lane side
+    // arm (a missing arm renders its Box segment transparent), and its colorIndex derives from the
+    // lane slot like every line slot — one color source per lane (REQ-004).
     const isJunction = commits[r].parents.length >= 2 || items[r].upEdges.length >= 2
     const nodeChar = isWip ? '○' : isJunction ? '◎' : '●'
     // Cross-page arms: an off-page child feeds the node's up arm, an off-page parent the down arm
@@ -343,24 +306,20 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     const danglingDown = items[r].downEdges.some((edge) => edge.dangling)
     const nodeArms =
       ((r > 0 && occBelow[r - 1].has(nodeLane)) || seededUp ? ARM_UP : 0) |
-      (occAbove[r].has(nodeLane) || danglingDown ? ARM_DOWN : 0)
+      (occBelow[r].has(nodeLane) || danglingDown ? ARM_DOWN : 0)
     rowSlots[nodeLane] = { char: nodeChar, colorIndex: nodeLane % paletteSize, mask: nodeArms }
-    lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
-    // Elbow line: inserted only when a lane-shifting edge exists in this region
-    if (hasShift(edges, r)) {
-      const elbowSlots = new Array(laneCount).fill(null)
-      for (const [laneIndex, mask] of regionArms[r]) {
-        elbowSlots[laneIndex] = { char: ARM_CHARS[mask], colorIndex: laneIndex % paletteSize, mask }
-      }
-      lines.push({ kind: 'elbow', slots: elbowSlots })
+    // Cross-lane arms of this row land on the commit row itself: the node slot merges its side
+    // arm, every other touched lane becomes a horizontal line slot (the scene draws the arc)
+    for (const [laneIndex, mask] of shiftArms[r]) {
+      const slot = rowSlots[laneIndex]
+      rowSlots[laneIndex] =
+        slot === null
+          ? { char: '│', colorIndex: laneIndex % paletteSize, mask }
+          : { ...slot, mask: (slot.mask ?? 0) | mask }
     }
+    lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
   }
   return { lines, laneCount }
-}
-
-/** Whether a lane-shifting edge exists inside region r. */
-function hasShift(edges, r) {
-  return edges.some((e) => e.from === r && e.a !== e.b)
 }
 
 /**
