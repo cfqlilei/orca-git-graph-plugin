@@ -431,8 +431,10 @@ body.col-resizing * {
   background: color-mix(in srgb, var(--orca-muted-foreground, #999) 16%, transparent);
 }
 
-/* Branch focus: rows outside the focused lane fade, so the focused commit chain stands out. */
-.table-row.dimmed {
+/* Branch focus: the text cells of rows outside the focused lane fade, so the focused commit
+   chain stands out. The graph cell is excluded: the scene already dims it lane by lane, and a
+   row-level opacity here would multiply into it (the focused lane's own vertical would fade too). */
+.table-row.dimmed > *:not(.graph-cell) {
   opacity: 0.4;
 }
 

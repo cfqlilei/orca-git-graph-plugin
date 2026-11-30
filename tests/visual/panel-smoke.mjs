@@ -159,6 +159,14 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    // No-focus baseline (DP-20261201-05 REG-03): both dimming layers stay off until a concrete
+    // branch is picked, so the default "All branches" view must carry no dimmed row at all.
+    const noFocusDimmed = await page.evaluate(() => document.querySelectorAll('.table-row.dimmed').length)
+    checks.push({
+      name: `${scheme} default branch filter dims nothing`,
+      ok: noFocusDimmed === 0,
+      detail: { dimmedRows: noFocusDimmed }
+    })
     // Footer location strip (DP-20261201-01): the path row carries the focused workspace root and a
     // copy button; the remote toggle opens the address row. The copy button follows the text
     // instead of being pinned to the row's right edge — measured on the remote row, whose short
@@ -601,6 +609,53 @@ try {
         focusState.readFailed === false &&
         focusState.branchValue.includes('main'),
       detail: { branchOptionCount, filteredBranch, ...focusState }
+    })
+    // Focused-lane continuity (DP-20261201-05): the scene dims lane by lane, so the graph column
+    // must not inherit the row-level text dim as well. Measure the effective opacity as the product
+    // of the element's own computed value and every ancestor's, then require it to equal the path's
+    // own `opacity` attribute (the focused lane stays 1, the other lanes 0.2) while the text cells
+    // keep the row dim (0.4).
+    const focusOpacity = await page.evaluate(() => {
+      const effectiveOpacity = (el) => {
+        let value = 1
+        for (let node = el; node !== null; node = node.parentElement) {
+          const own = Number(getComputedStyle(node).opacity)
+          if (Number.isFinite(own)) value *= own
+        }
+        return Math.round(value * 1000) / 1000
+      }
+      const rows = [...document.querySelectorAll('.table-row')]
+      const graphPaths = (row) =>
+        [...row.querySelectorAll('.graph-cell svg path')].map((path) => ({
+          effective: effectiveOpacity(path),
+          own: Number(path.getAttribute('opacity')),
+          stroke: path.getAttribute('stroke'),
+          d: path.getAttribute('d')
+        }))
+      const textCells = (row) =>
+        [...row.querySelectorAll('.message-cell')].map((cell) => ({
+          effective: effectiveOpacity(cell),
+          own: Number(getComputedStyle(cell).opacity)
+        }))
+      return {
+        dimmedRows: rows
+          .filter((row) => row.classList.contains('dimmed'))
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row) })),
+        plainRows: rows
+          .filter((row) => !row.classList.contains('dimmed'))
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row) }))
+      }
+    })
+    checks.push({
+      name: `${scheme} branch focus dims text but never the graph column`,
+      ok:
+        focusOpacity.dimmedRows.length > 0 &&
+        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.effective === path.own)) &&
+        focusOpacity.dimmedRows.every((row) => row.graph.some((path) => path.effective === 1)) &&
+        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.own === 1 || path.own === 0.2)) &&
+        focusOpacity.dimmedRows.every((row) => row.text.length > 0 && row.text.every((cell) => cell.effective === 0.4)) &&
+        focusOpacity.plainRows.every((row) => row.graph.every((path) => path.effective === path.own)),
+      detail: focusOpacity
     })
     await page.waitForTimeout(300)
     // Final-state flush (REQ-002): after every interaction above — including the double-click on
