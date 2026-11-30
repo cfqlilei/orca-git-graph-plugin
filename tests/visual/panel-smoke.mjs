@@ -2,6 +2,9 @@
 // with a stubbed `window.orca` frame API, serves real worker answers through the real worker module
 // over a real temp git fixture, and writes light/dark screenshots. This is a visual aid for
 // review, not part of the unit suite (it needs the Playwright browsers).
+// It also guards the diff-pane idle hint on the real artifact: the hint shows only while a file
+// list is ready and unpicked, stays away from the no-files commit, and carries the separating top
+// rule. Any failed check makes the script exit non-zero after printing the collected results.
 // Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
@@ -133,6 +136,7 @@ try {
   const request = await makeRouter(fixture)
   const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true })
   const results = []
+  const checks = []
   for (const scheme of ['dark', 'light']) {
     await serveArtifact(work, scheme)
     const page = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
@@ -164,6 +168,35 @@ try {
     await page.click('[aria-label="Reset column widths"]')
     await page.waitForTimeout(100)
     const templateReset = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    // Idle-hint guard (FIX-01/02): with a file list ready and nothing picked, the diff pane shows
+    // its own empty-state hint below a 1px top rule, never inside the file area.
+    await page.waitForSelector('.file-row', { timeout: 15000 })
+    const idleHint = await page.evaluate(() => {
+      const hints = document.querySelectorAll('.diff-state.hint')
+      const hint = hints[0]
+      const area = document.querySelector('.file-area')
+      return {
+        count: hints.length,
+        text: hint ? hint.textContent : null,
+        borderTopWidth: hint ? getComputedStyle(hint).borderTopWidth : null,
+        marginTop: hint ? getComputedStyle(hint).marginTop : null,
+        separatedFromFiles: Boolean(hint && area && hint.getBoundingClientRect().top >= area.getBoundingClientRect().bottom)
+      }
+    })
+    checks.push({ name: `${scheme} idle hint shows once`, ok: idleHint.count === 1, detail: idleHint })
+    checks.push({ name: `${scheme} idle hint copy`, ok: idleHint.text === 'Select a file to view its diff', detail: idleHint.text })
+    checks.push({ name: `${scheme} idle hint top rule`, ok: idleHint.borderTopWidth === '1px', detail: idleHint.borderTopWidth })
+    checks.push({ name: `${scheme} idle hint sits below the file area`, ok: idleHint.separatedFromFiles, detail: idleHint.separatedFromFiles })
+    // No-files commit guard: the fixture's empty commit lists no file, so the hint must stay away.
+    await page.locator('.table-row', { hasText: 'Mainline second commit' }).first().click()
+    await page.getByText('This commit has no file changes.').waitFor({ timeout: 15000 })
+    const noFilesView = await page.evaluate(() => ({
+      hintCount: document.querySelectorAll('.diff-state.hint').length,
+      fileRows: document.querySelectorAll('.file-row, .dir-row').length
+    }))
+    checks.push({ name: `${scheme} no-files commit hides the hint`, ok: noFilesView.hintCount === 0 && noFilesView.fileRows === 0, detail: noFilesView })
+    // Back to the WIP row so the diff view can paint the dirty file
+    await page.locator('.table-row').first().click()
     // Select the file in the tree so the diff view paints, then let the slice answer land
     await page.click('.file-row')
     await page.waitForSelector('.diff-row', { timeout: 15000 })
@@ -189,11 +222,17 @@ try {
       }
     })
     await page.screenshot({ path: out, fullPage: false })
-    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, ...stats, consoleErrors })
+    // Picking a file replaces the hint with the diff rows in the same slot
+    checks.push({ name: `${scheme} picked file hides the hint`, ok: stats.diffRows > 0, detail: stats.diffRows })
+    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, idleHint, noFilesView, ...stats, consoleErrors })
     await page.close()
   }
   await browser.close()
-  console.log(JSON.stringify({ fixture, results }, null, 2))
+  console.log(JSON.stringify({ fixture, checks, results }, null, 2))
+  const failed = checks.filter((check) => !check.ok)
+  if (failed.length > 0) {
+    throw new Error(`visual smoke checks failed: ${failed.map((check) => check.name).join(', ')}`)
+  }
 } finally {
   await rm(work, { recursive: true, force: true })
   await rm(fixture, { recursive: true, force: true })

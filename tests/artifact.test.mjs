@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stringsFor } from '../src/i18n.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -55,9 +56,11 @@ test('TC-010-3 异常：产物不含内联事件属性与构建期残留', () =>
 })
 
 test('TC-010-4 正常：产物提示文案不绑定视图，新文案存在旧文案缺席', () => {
+  // The Chinese pack value is asserted exactly at its source: the old Chinese copy contains the
+  // new one as a substring, so a plain `includes` on the artifact would pass for the wrong reason.
+  assert.equal(stringsFor('zh-CN').ui.selectFileHint, '选择文件查看差异', '中文包提示应为通用文案')
   const html = decodeEscapes(readFileSync(join(repoRoot, 'panel.html'), 'utf8'))
   assert.equal(html.includes('Select a file to view its diff'), true, '产物应含新英文提示')
-  assert.equal(html.includes('选择文件查看差异'), true, '产物应含新中文提示')
   assert.equal(html.includes('Select a file in the tree above'), false, '产物不应含旧英文提示')
   assert.equal(html.includes('在上方文件树中选择文件查看差异'), false, '产物不应含旧中文提示')
 })
