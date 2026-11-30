@@ -9,7 +9,7 @@ import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import { rowsOf } from '../state/rows.mjs'
 import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes, laneOfSha } from '../logic/lane-layout.mjs'
-import { paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
+import { laneColorOf, paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
 import { fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import { WIDTH_PRESETS } from '../logic/table-metrics.mjs'
@@ -83,6 +83,9 @@ export function App(props: AppProps) {
     [flow, state.windowSeed]
   )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
+  // Lane color of one rendered line: the node circle color of that row (the checked-out row's
+  // connector and badge border reuse it, so both read the same palette source as the graph).
+  const laneColorOfRow = (index: number): string => laneColorOf(theme, layout.items[index]?.laneIndex ?? 0)
   // Focus lane: the tip's lane while the focused row is inside the window, otherwise no focus.
   const focusLane = focus === null ? null : laneOfSha(layout, focus.sha)
   const scene = useMemo(
@@ -378,6 +381,7 @@ export function App(props: AppProps) {
                     allLoaded: t.ui.allLoaded
                   }}
                   refsViewOf={refsViewOf}
+                  laneColorOfRow={laneColorOfRow}
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}
                   onShaPress={(sha) => void controller.shaPress(sha)}

@@ -1,7 +1,9 @@
-// CMP-011 RefsCell: the primary ref badge, its status icons and the '+N' counter — the cell the
-// components panel settled on after the worktree marker and the ahead/behind text were removed
-// (REQ-001 / REQ-002). DP-20261201-05: branch badges carry cloud/check/folder status icons before
-// the label (REQ-004); only the label clips, so a long branch name still ellipsizes inside the badge.
+// CMP-011 RefsCell: the primary ref badge, its status icons, the '+N' counter and the connector
+// segment — the cell the components panel settled on after the worktree marker and the ahead/behind
+// text were removed (REQ-001 / REQ-002). DP-20261201-05: branch badges carry cloud/check/folder
+// status icons before the label (REQ-004); only the label clips, so a long branch name still
+// ellipsizes inside the badge. The connector paints from the badge cluster to the cell's right
+// edge; the graph column's own bridge continues it to the node circle.
 import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
 
 /** RefsCell props. */
@@ -53,6 +55,7 @@ function FolderIcon() {
 }
 
 /**
+/**
  * Status icon group in the fixed order cloud → check → folder (REQ-004); a fact that is off
  * renders no icon. Every icon is an inline stroke SVG with no text node and aria-hidden, so the
  * badge's tooltip stays its label and the badge's accessible name stays the label text.
@@ -80,8 +83,9 @@ function StatusIcons(props: { flags: BadgeFlags; labels: { head: string; pushed:
 }
 
 /**
- * Refs cell: WIP badge → primary badge (status icons + label) → '+N'. The badge text is never
- * pre-truncated: the cell flexes the primary badge and CSS ellipsizes what does not fit (REQ-006).
+ * Refs cell: WIP badge → primary badge (status icons + label) → '+N' → connector. The badge text
+ * is never pre-truncated: the cell flexes the primary badge and CSS ellipsizes what does not fit
+ * (REQ-006).
  */
 export function RefsCell(props: RefsCellProps) {
   return (
@@ -103,6 +107,7 @@ export function RefsCell(props: RefsCellProps) {
           +{props.extra}
         </button>
       ) : null}
+      {props.primary !== null ? <span className="refs-link" aria-hidden="true" /> : null}
     </span>
   )
 }

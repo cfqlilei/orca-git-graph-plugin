@@ -8,7 +8,7 @@
 // column is the one toggleable column, so every grid (header, row) renders from the same
 // visible-column list.
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
@@ -17,6 +17,7 @@ import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-auto
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
 import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
+import { refsLinkOf } from '../state/select.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
@@ -78,6 +79,8 @@ export interface CommitTableProps {
   }
   /** refs-cell presentation per row (primary badge, folded count and badge status facts). */
   refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number; flags: BadgeFlags }
+  /** Lane color of one rendered line (the checked-out row's connector and border color). */
+  laneColorOfRow: (index: number) => string
   /** Ref names of an expanded row with their dot tones. */
   expandedRefsOf: (row: TableRowVM) => Array<{ label: string; tone: string }>
   onRowSelect: (sha: string) => void
@@ -279,11 +282,22 @@ export function CommitTable(props: CommitTableProps) {
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
-        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}${row.isHead ? ' head-row' : ''}`
+        // Row connector state: the tone class colors the badge border and both connector segments;
+        // the checked-out row overrides that one color source with its own lane color at 2px.
+        const link = refsLinkOf(row)
+        const rowStyle: CSSProperties =
+          link !== null && link.current
+            ? ({
+                ...template,
+                '--refs-link': props.laneColorOfRow(index),
+                '--refs-link-w': '2px'
+              } as CSSProperties)
+            : template
+        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}${link === null ? '' : ` refs-tone-${link.tone}`}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}
-            <div className={className} style={template} data-row-sha={row.sha}>
+            <div className={className} style={rowStyle} data-row-sha={row.sha}>
               {visibleCols.map((col) => {
                 if (col === 'refs') {
                   return (
@@ -308,7 +322,7 @@ export function CommitTable(props: CommitTableProps) {
                 if (col === 'graph') {
                   return (
                     <span key={col} className="graph-cell">
-                      <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
+                      <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} hasRefsLink={link !== null} />
                     </span>
                   )
                 }

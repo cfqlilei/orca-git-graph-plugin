@@ -34,6 +34,12 @@ const GIT_ENV = {
   GIT_COMMITTER_DATE: '2026-11-01T10:00:00+08:00'
 }
 const git = async (dir, ...args) => (await exec('git', args, { cwd: dir, env: { ...process.env, ...GIT_ENV } })).stdout
+/** Run git with a committer/author date override (the tag/remote-only commits sort below the rest). */
+const gitDated = async (dir, date, ...args) =>
+  (await exec('git', args, {
+    cwd: dir,
+    env: { ...process.env, ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }
+  })).stdout
 
 async function makeFixture() {
   const dir = await mkdtemp(join(tmpdir(), 'ggp-visual-'))
@@ -58,6 +64,19 @@ async function makeFixture() {
   await git(dir, 'init', '--bare', join(dir, '.git', 'remote.git'))
   await git(dir, 'remote', 'add', 'origin', join(dir, '.git', 'remote.git'))
   await git(dir, 'push', '-u', 'origin', 'main')
+  // Refs-tone fixture (DP-20261201-05): a tag-only commit and a remote-only commit, so the panel
+  // renders the success and neutral connector tones too. Both are empty and a month older, which
+  // keeps them below the branch rows the row-order-sensitive checks above rely on.
+  const olderDate = '2026-10-01T10:00:00+08:00'
+  await git(dir, 'checkout', '-b', 'tag-holder')
+  await gitDated(dir, olderDate, 'commit', '--allow-empty', '-m', 'Tagged release commit')
+  await git(dir, 'tag', 'v0.9.0')
+  await git(dir, 'checkout', 'main')
+  await git(dir, 'checkout', '-b', 'remote-holder')
+  await gitDated(dir, olderDate, 'commit', '--allow-empty', '-m', 'Remote tracking commit')
+  await git(dir, 'update-ref', 'refs/remotes/origin/old', 'HEAD')
+  await git(dir, 'checkout', 'main')
+  await git(dir, 'branch', '-D', 'tag-holder', 'remote-holder')
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
   // panel and resets the branch filter.
@@ -300,7 +319,7 @@ try {
       const rows = [...document.querySelectorAll('.table-row')]
       const setOf = (row) =>
         [...(row.querySelector('.refs-cell')?.children ?? [])].map((el) =>
-          el.classList.contains('badge-more') ? 'more' : el.classList.contains('badge-warning') ? 'wip' : el.classList.contains('badge-primary') ? 'primary' : 'other'
+          el.classList.contains('refs-link') ? 'link' : el.classList.contains('badge-more') ? 'more' : el.classList.contains('badge-warning') ? 'wip' : el.classList.contains('badge-primary') ? 'primary' : 'other'
         )
       const kindOf = (row) => {
         const set = setOf(row)
@@ -326,14 +345,147 @@ try {
           document.querySelectorAll('.refs-cell .icon-button').length === 0 &&
           document.querySelectorAll('.refs-cell .ahead-behind').length === 0 &&
           wipSets.length === 1 &&
-          wipSets.every((set) => same(set, ['wip', 'primary'])) &&
+          wipSets.every((set) => same(set, ['wip', 'primary', 'link'])) &&
           emptySets.length > 0 &&
           emptySets.every((set) => set.length === 0) &&
           refsSets.length > 0 &&
-          refsSets.every((set) => same(set, ['primary']) || same(set, ['primary', 'more']))
+          refsSets.every((set) => same(set, ['primary', 'link']) || same(set, ['primary', 'more', 'link']))
       }
     })
     checks.push({ name: `${scheme} refs cell carries badges only`, ok: refsStructure.ok, detail: refsStructure })
+    // Refs connector (DP-20261201-05, TC-002~TC-005): every primary badge row carries exactly one
+    // `.refs-link` after its badge cluster, the checked-out rows (HEAD commit + WIP) draw it 2px in
+    // the node's lane color, the other tones draw 1px in their own badge border color, and the
+    // retired head-row inset line is gone.
+    const headSha = (await git(fixture, 'rev-parse', 'HEAD')).trim()
+    const connector = await page.evaluate((head) => {
+      const styleOf = (el) => (el === null ? null : getComputedStyle(el))
+      const rows = [...document.querySelectorAll('.table-row')].map((row) => {
+        const cell = row.querySelector('.refs-cell')
+        const cellRect = cell === null ? null : cell.getBoundingClientRect()
+        const primary = row.querySelector('.refs-cell .badge-primary')
+        const link = row.querySelector('.refs-cell > .refs-link')
+        const bridge = row.querySelector('.graph-cell svg .refs-bridge')
+        const circle = row.querySelector('.graph-cell svg circle')
+        const linkStyle = styleOf(link)
+        const primaryStyle = styleOf(primary)
+        const bridgeStyle = styleOf(bridge)
+        const circleStyle = styleOf(circle)
+        const rectOf = (el) => (el === null ? null : el.getBoundingClientRect())
+        const linkRect = rectOf(link)
+        const bridgeRect = rectOf(bridge)
+        const circleRect = rectOf(circle)
+        return {
+          sha: row.dataset.rowSha,
+          isHead: row.dataset.rowSha === head,
+          hasWipBadge: row.querySelector('.refs-cell .badge-warning') !== null,
+          hasMore: row.querySelector('.refs-cell .badge-more') !== null,
+          hasPrimary: primary !== null,
+          toneClass: [...row.classList].find((name) => name.startsWith('refs-tone-')) ?? null,
+          linkWidthVar: row.style.getPropertyValue('--refs-link-w') || null,
+          linkCount: row.querySelectorAll('.refs-cell > .refs-link').length,
+          linkIsLast: cell !== null && cell.lastElementChild !== null && cell.lastElementChild.classList.contains('refs-link'),
+          link: linkStyle === null ? null : { color: linkStyle.backgroundColor, height: linkStyle.height, right: linkRect === null ? null : linkRect.right },
+          primaryTone: primary === null ? [] : [...primary.classList].filter((name) => name.startsWith('badge-') && name !== 'badge-primary'),
+          primary: primaryStyle === null ? null : { color: primaryStyle.borderTopColor, width: primaryStyle.borderTopWidth },
+          bridge: bridgeStyle === null ? null : {
+            stroke: bridgeStyle.stroke,
+            width: bridgeStyle.strokeWidth,
+            left: bridgeRect === null ? null : bridgeRect.left,
+            right: bridgeRect === null ? null : bridgeRect.right
+          },
+          circle: circleStyle === null ? null : {
+            color: circleStyle.fill !== 'none' ? circleStyle.fill : circleStyle.stroke,
+            left: circleRect === null ? null : circleRect.left
+          },
+          cellRight: cellRect === null ? null : cellRect.right,
+          boxShadow: getComputedStyle(row).boxShadow
+        }
+      })
+      return { rows, headRowCount: document.querySelectorAll('.table-row.head-row').length }
+    }, headSha)
+    const headRow = connector.rows.find((row) => row.isHead)
+    const wipRow = connector.rows.find((row) => row.hasWipBadge)
+    const currentRows = connector.rows.filter((row) => row.linkWidthVar === '2px')
+    const otherRows = connector.rows.filter((row) => row.hasPrimary && row.linkWidthVar === null)
+    const tagRows = connector.rows.filter((row) => row.primaryTone.includes('badge-success'))
+    const remoteRows = connector.rows.filter((row) => row.primaryTone.includes('badge-neutral'))
+    const sameColors = (values) => values.length > 0 && values.every((value) => value !== null && value === values[0])
+    checks.push({
+      name: `${scheme} refs connector follows every primary badge`,
+      ok:
+        connector.rows.every((row) =>
+          row.hasPrimary
+            ? row.linkCount === 1 && row.linkIsLast && row.toneClass !== null
+            : row.linkCount === 0 && row.toneClass === null
+        ) &&
+        connector.rows.some((row) => row.hasMore) &&
+        connector.rows.filter((row) => row.hasMore).every((row) => row.linkIsLast),
+      detail: {
+        rows: connector.rows.map((row) => ({ sha: row.sha, hasPrimary: row.hasPrimary, hasMore: row.hasMore, linkCount: row.linkCount, linkIsLast: row.linkIsLast, toneClass: row.toneClass }))
+      }
+    })
+    checks.push({
+      name: `${scheme} refs connector tone matches its badge border`,
+      ok:
+        otherRows.length > 0 &&
+        otherRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color && row.link.height === '1px' && row.primary.width === '1px') &&
+        tagRows.length > 0 &&
+        sameColors(tagRows.map((row) => row.link.color)) &&
+        tagRows.every((row) => row.link.color === row.primary.color) &&
+        remoteRows.length > 0 &&
+        remoteRows.every((row) => row.link !== null && row.link.color === row.primary.color && row.link.height === '1px'),
+      detail: {
+        others: otherRows.map((row) => ({ sha: row.sha, tone: row.primaryTone, link: row.link, primary: row.primary })),
+        tags: tagRows.map((row) => ({ sha: row.sha, link: row.link, primary: row.primary })),
+        remotes: remoteRows.map((row) => ({ sha: row.sha, link: row.link, primary: row.primary }))
+      }
+    })
+    checks.push({
+      name: `${scheme} checked-out rows draw the 2px lane-color connector`,
+      ok:
+        headRow !== undefined &&
+        wipRow !== undefined &&
+        currentRows.length === 2 &&
+        [headRow, wipRow].every(
+          (row) =>
+            row.primary !== null &&
+            row.primary.width === '2px' &&
+            row.link !== null &&
+            row.link.height === '2px' &&
+            row.bridge !== null &&
+            row.bridge.width === '2px' &&
+            row.link.color === row.primary.color &&
+            row.link.color === row.bridge.stroke
+        ) &&
+        headRow.circle !== null &&
+        headRow.link.color === headRow.circle.color &&
+        wipRow.link.color === headRow.link.color,
+      detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
+    })
+    checks.push({
+      name: `${scheme} connector segments meet at the refs cell edge`,
+      ok:
+        headRow !== undefined &&
+        headRow.link !== null &&
+        headRow.bridge !== null &&
+        headRow.circle !== null &&
+        Math.abs(headRow.bridge.left - headRow.cellRight) <= 1 &&
+        Math.abs(headRow.link.right - headRow.cellRight - 6) <= 1 &&
+        Math.abs(headRow.bridge.right - headRow.circle.left) <= 1,
+      detail: {
+        bridgeLeft: headRow?.bridge?.left ?? null,
+        linkRight: headRow?.link?.right ?? null,
+        cellRight: headRow?.cellRight ?? null,
+        circleLeft: headRow?.circle?.left ?? null,
+        bridgeRight: headRow?.bridge?.right ?? null
+      }
+    })
+    checks.push({
+      name: `${scheme} head inset line is gone`,
+      ok: connector.headRowCount === 0 && headRow !== undefined && headRow.boxShadow === 'none',
+      detail: { headRowCount: connector.headRowCount, boxShadow: headRow?.boxShadow ?? null }
+    })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
     // short branch badge shows its full text (no pre-truncating ellipsis, tooltip equals the
     // text) and the over-long branch label only ellipsizes through CSS inside the column. The

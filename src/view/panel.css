@@ -419,10 +419,6 @@ body.col-resizing * {
   color: var(--orca-muted-foreground, #999);
 }
 
-.table-row.head-row {
-  box-shadow: inset 2px 0 0 var(--orca-primary, #888);
-}
-
 .table-row.selected {
   background: color-mix(in srgb, var(--orca-primary, #888) 18%, transparent);
 }
@@ -441,12 +437,19 @@ body.col-resizing * {
 .graph-cell {
   display: flex;
   justify-content: center;
-  overflow: hidden;
+  /* the refs connector's bridge paints left of the column edge, across the grid gap */
+  overflow: visible;
 }
 
 .graph-cell svg {
   display: block;
   overflow: visible;
+}
+
+/* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge. */
+.refs-bridge {
+  stroke: var(--refs-link, currentColor);
+  stroke-width: var(--refs-link-w, 1px);
 }
 
 .refs-cell {
@@ -457,6 +460,38 @@ body.col-resizing * {
   overflow: hidden;
   /* 4px inner gap to the graph column, on top of the 6px grid gap (REQ-007) */
   padding-right: 4px;
+}
+
+/* Connector inside the refs cell: the negative left margin cancels the cell's flex gap so the
+   segment starts on the badge cluster's edge, and the negative right margin paints across the 4px
+   inner padding; the cell's own clip then ends it exactly on the right edge, where the graph
+   column's bridge takes over. */
+.refs-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: center;
+  height: var(--refs-link-w, 1px);
+  background: var(--refs-link, currentColor);
+  margin-left: -4px;
+  margin-right: -10px;
+}
+
+/* Row tone (DP-20261201-05): the badge border and both connector segments share one color source,
+   set per row so the current row can override it with the lane color in one place. */
+.refs-tone-accent {
+  --refs-link: color-mix(in srgb, var(--orca-primary, #888) 40%, transparent);
+}
+
+.refs-tone-success {
+  --refs-link: var(--orca-muted-foreground, #6a6);
+}
+
+.refs-tone-warning {
+  --refs-link: var(--orca-destructive, #e40014);
+}
+
+.refs-tone-neutral {
+  --refs-link: var(--orca-border, #444);
 }
 
 .badge {
@@ -473,12 +508,15 @@ body.col-resizing * {
 }
 
 /* Primary badge takes the rest of the cell; the status icons stay fixed and only the label clips
-   (REQ-004 / REQ-006). The gap mirrors REFS_ICON_GAP_PX in table-metrics.mjs. */
+   (REQ-004 / REQ-006). The gap mirrors REFS_ICON_GAP_PX in table-metrics.mjs. Its border reads the
+   row tone variable, so the border always equals the connector color (DP-20261201-05). */
 .badge-primary {
   flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  border-color: var(--refs-link, currentColor);
+  border-width: var(--refs-link-w, 1px);
 }
 
 /* Label of the primary badge: the one shrinking/clipping part of the badge */
@@ -504,12 +542,10 @@ body.col-resizing * {
 
 .badge-accent {
   color: var(--orca-primary, #888);
-  border-color: color-mix(in srgb, var(--orca-primary, #888) 40%, transparent);
 }
 
 .badge-success {
   color: var(--orca-muted-foreground, #6a6);
-  border-color: currentColor;
 }
 
 .badge-warning,

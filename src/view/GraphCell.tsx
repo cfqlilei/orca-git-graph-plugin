@@ -1,7 +1,13 @@
 // CMP-010 GraphCell: one row's lane glyph as inline SVG. The scene (paths + circles) comes from the
 // pure builder (graph/scene.mjs), so this component only paints what the tests already assert.
+// DP-20261201-05 adds the refs connector bridge: a horizontal segment from the refs cell's right
+// edge (drawn left of the column edge, hence the negative x) to the node circle's outer edge.
 import { rowViewBox } from '../graph/scene.mjs'
 import type { SceneRow } from '../graph/scene.mjs'
+
+/** Bridge end in scene coordinates: x = 0 is the graph column's left edge, the refs cell's right
+ *  edge sits 6px left of it (the table grid gap). */
+const REFS_BRIDGE_END_X = -6
 
 /** GraphCell props: one scene row plus its geometry. */
 export interface GraphCellProps {
@@ -9,6 +15,8 @@ export interface GraphCellProps {
   row: SceneRow
   /** Column width (lane count × slot width + padding). */
   width: number
+  /** Whether the row's refs primary badge draws the connector bridge to its node circle. */
+  hasRefsLink: boolean
 }
 
 /**
@@ -19,6 +27,9 @@ export interface GraphCellProps {
  * origin would clip every row below the first (rowViewBox explains the failure it prevents).
  */
 export function GraphCell(props: GraphCellProps) {
+  // The row's single node carries the lane color, the opacity the bridge fades with and the
+  // geometry the bridge ends on.
+  const node = props.row.circles[0]
   return (
     <svg
       width={props.width}
@@ -26,6 +37,17 @@ export function GraphCell(props: GraphCellProps) {
       viewBox={rowViewBox(props.row, props.width)}
       aria-hidden="true"
     >
+      {/* Bridge under the lane paths: it spans the grid gap, ending at the circle's outer edge */}
+      {props.hasRefsLink ? (
+        <line
+          className="refs-bridge"
+          x1={node.cx - node.r}
+          y1={node.cy}
+          x2={REFS_BRIDGE_END_X}
+          y2={node.cy}
+          opacity={node.opacity}
+        />
+      ) : null}
       {props.row.paths.map((path, index) => (
         <path
           key={`p-${index}`}
