@@ -387,3 +387,34 @@ test('TC-205-3 异常：folderWorkspace 只改 workspaceId 与 folderWorkspace�
     .sort()
   assert.deepEqual(changed, ['folderWorkspace', 'workspaceId'], '文件夹态只切换这两个字段')
 })
+
+// ---- DP-20261201-01 (REQ-001 / REQ-007): footer workspace path and remote metadata ----
+
+test('TC-001 状态：初始字段为空，workspaceLocation / remoteLoaded 写入对应字段', () => {
+  const initial = initialPanelState()
+  assert.equal(initial.workspacePath, null)
+  assert.equal(initial.remoteUrl, null)
+  assert.equal(initial.remoteRepoKey, null)
+  const located = reduce(initial, { type: 'workspaceLocation', path: '/work/repo' })
+  assert.equal(located.workspacePath, '/work/repo')
+  const remote = reduce(located, { type: 'remoteLoaded', repoKey: 'sub', url: 'git@example.com:me/repo.git' })
+  assert.equal(remote.remoteUrl, 'git@example.com:me/repo.git')
+  assert.equal(remote.remoteRepoKey, 'sub')
+  // A failed remote read records the key and clears the address
+  const failed = reduce(remote, { type: 'remoteLoaded', repoKey: '', url: null })
+  assert.equal(failed.remoteUrl, null)
+  assert.equal(failed.remoteRepoKey, '')
+  const noPath = reduce(failed, { type: 'workspaceLocation', path: null })
+  assert.equal(noPath.workspacePath, null)
+})
+
+test('TC-001 边界：workspaceReset 清空路径、远端地址与远端仓库键', () => {
+  const loaded = run([
+    { type: 'workspaceLocation', path: '/work/repo' },
+    { type: 'remoteLoaded', repoKey: '', url: 'git@example.com:me/repo.git' }
+  ])
+  const reset = reduce(loaded, { type: 'workspaceReset' })
+  assert.equal(reset.workspacePath, null, '路径随工作区重置清空')
+  assert.equal(reset.remoteUrl, null, '远端地址随工作区重置清空')
+  assert.equal(reset.remoteRepoKey, null, '远端仓库键随工作区重置清空')
+})

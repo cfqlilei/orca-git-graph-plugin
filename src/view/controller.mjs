@@ -6,6 +6,7 @@
 // (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import { LANE_TIERS, layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
+import { pickRemoteUrl } from '../logic/remote-url.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
@@ -70,6 +71,8 @@ export function createController(ports) {
   let loadedSignature = null
   /** Cross-page layout seeds by page cursor: the seed a page renders with (from the page before it). */
   const seedByCursor = new Map()
+  /** Repository key whose remote URL was already read in this session (null before the first read). */
+  let remoteLoadedFor = null
 
   /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
   function stale(gen) {
@@ -209,6 +212,55 @@ export function createController(ports) {
   }
 
   /**
+   * Footer workspace path for the focused workspace: display-only metadata, so a failed read
+   * leaves `workspacePath` null instead of stopping the graph load (D-001).
+   * @param {string} workspaceId focused workspace id
+   * @param {number} gen workspace generation the call belongs to
+   */
+  async function loadWorkspaceLocation(workspaceId, gen) {
+    try {
+      const result = await api.request('workspace.location', { workspaceId })
+      if (stale(gen)) {
+        return
+      }
+      dispatch({ type: 'workspaceLocation', path: result.path })
+    } catch {
+      if (stale(gen)) {
+        return
+      }
+      dispatch({ type: 'workspaceLocation', path: null })
+    }
+  }
+
+  /**
+   * Footer remote URL of one repository: one read per repository key. Display-only metadata, so a
+   * failed read leaves `remoteUrl` null and hides the toggle (D-002). The key is recorded only
+   * when an answer applies, so a read overtaken by a switch is retried by the next load.
+   * @param {string} key repository key
+   * @param {number} gen workspace generation the call belongs to
+   */
+  async function loadRemote(key, gen) {
+    if (remoteLoadedFor === key) {
+      return
+    }
+    const state = getState()
+    try {
+      const result = await api.request('repo.remote', { workspaceId: state.workspaceId, repoKey: key })
+      if (stale(gen) || getState().repoKey !== key) {
+        return
+      }
+      remoteLoadedFor = key
+      dispatch({ type: 'remoteLoaded', repoKey: key, url: pickRemoteUrl(result.remotes) })
+    } catch {
+      if (stale(gen) || getState().repoKey !== key) {
+        return
+      }
+      remoteLoadedFor = key
+      dispatch({ type: 'remoteLoaded', repoKey: key, url: null })
+    }
+  }
+
+  /**
    * One repository's data plane: branches + page + wip, then the default selection.
    * @param {string} key repository key
    * @param {string} branch branch filter
@@ -252,6 +304,8 @@ export function createController(ports) {
     } else {
       dispatch({ type: 'clearSelection' })
     }
+    // Footer remote metadata: independent of the page load and never rejecting (D-002).
+    await loadRemote(key, gen)
   }
 
   /**
@@ -292,10 +346,18 @@ export function createController(ports) {
         // A refresh can land here without a switch event: drop the previous session first so the
         // lower region cannot keep rendering the old workspace's files (the reverse of D-004).
         dispatch({ type: 'workspaceReset' })
+        remoteLoadedFor = null
         dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
+        // The footer still shows the folder path; folder workspaces have no remote row.
+        await loadWorkspaceLocation(context.workspaceId, gen)
         return
       }
       dispatch({ type: 'workspace', workspaceId: context.workspaceId })
+      // Footer path metadata rides ahead of the probe: a failed read does not stop the load (D-001).
+      await loadWorkspaceLocation(context.workspaceId, gen)
+      if (stale(gen)) {
+        return
+      }
       const ping = await api.request('ping', { workspaceId: context.workspaceId })
       if (stale(gen)) {
         return
@@ -743,6 +805,8 @@ export function createController(ports) {
       // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
       // still-running load must not repaint the cleared panel.
       workspaceGen += 1
+      // The remote read is per workspace session: the next load fetches it for the new workspace.
+      remoteLoadedFor = null
       // Pending debounces belong to the workspace being left: firing them against the new one
       // would clear its default selection (search) or reload it a second time (git change).
       if (searchTimer !== null) {

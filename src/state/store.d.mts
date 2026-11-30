@@ -35,6 +35,12 @@ export interface PanelState {
   workspaceId: string | null
   /** Focused workspace is a folder (never a git repository): the panel shows the not-a-git empty state. */
   folderWorkspace: boolean
+  /** Absolute path of the focused workspace (footer first row); null until the host answers. */
+  workspacePath: string | null
+  /** Selected repository's remote address (origin first); null when none or unreadable. */
+  remoteUrl: string | null
+  /** Repository key the remoteUrl belongs to (null before the first remote read). */
+  remoteRepoKey: string | null
   repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
   repoKey: string | null
   branchList: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null; worktree: string | null }>

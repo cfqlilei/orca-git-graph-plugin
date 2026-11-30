@@ -98,9 +98,19 @@ async function activated(options = {}) {
   return orca
 }
 
-test('TC-004-1 正常：七个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/file.openDiff/wip.status）', async () => {
+test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.list/graph.load/commit.files/file.openDiff/wip.status/workspace.location/repo.remote）', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  for (const name of ['ping', 'repos.scan', 'branches.list', 'graph.load', 'commit.files', 'file.openDiff', 'wip.status']) {
+  for (const name of [
+    'ping',
+    'repos.scan',
+    'branches.list',
+    'graph.load',
+    'commit.files',
+    'file.openDiff',
+    'wip.status',
+    'workspace.location',
+    'repo.remote'
+  ]) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
 })
@@ -246,6 +256,68 @@ test('TC-004-1 正常：wip.status 走 git.status，投影出文件行与汇总'
   assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
 })
 
+// ---- DP-20261201-01 (REQ-001 / REQ-005 / REQ-006): footer workspace path and repository remotes ----
+
+/** Host workspaces answer: one git workspace, one other workspace and one folder workspace. */
+function workspaceListAnswer() {
+  return {
+    workspaces: [
+      { id: 'ws-1', kind: 'git', path: '/work/repo', branch: 'main' },
+      { id: 'ws-2', kind: 'git', path: '/work/other', branch: 'main' },
+      { id: 'folder:notes', kind: 'folder', path: '/work/notes', branch: null }
+    ]
+  }
+}
+
+test('TC-001-1 正常：workspace.location 按聚焦 id 从 workspace.list 精确取路径', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'workspace.list': workspaceListAnswer() }) })
+  const result = await orca.handlers.get('workspace.location')({ workspaceId: 'ws-2' }, ctx)
+  assert.deepEqual(result, { path: '/work/other' })
+  assert.deepEqual(orca.hostCalls, [{ method: 'workspace.list', params: {} }])
+})
+
+test('TC-001-2 边界：文件夹工作区同样返回路径', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'workspace.list': workspaceListAnswer() }) })
+  const result = await orca.handlers.get('workspace.location')({ workspaceId: 'folder:notes' }, ctx)
+  assert.deepEqual(result, { path: '/work/notes' })
+})
+
+test('TC-001-3 异常：workspace.list 未返回该 id 时抛错（不猜路径）', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'workspace.list': workspaceListAnswer() }) })
+  await assert.rejects(() => orca.handlers.get('workspace.location')({ workspaceId: 'ws-9' }, ctx), /workspace not listed: ws-9/)
+})
+
+test('TC-001 异常：workspace.location 缺 workspaceId 时抛错且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'workspace.list': workspaceListAnswer() }) })
+  await assert.rejects(() => orca.handlers.get('workspace.location')({}, ctx), /workspaceId/)
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-004-1 正常：repo.remote 把 workspaceId/repo 转发给 git.remotes 并返回远端列表', async () => {
+  const remotes = [
+    { name: 'origin', url: 'git@example.com:me/repo.git' },
+    { name: 'upstream', url: 'https://example.com/team/repo.git' }
+  ]
+  const orca = await activated({ answers: baseAnswers({ 'git.remotes': { remotes } }) })
+  const result = await orca.handlers.get('repo.remote')({ workspaceId: 'ws-1', repoKey: 'pkg/sub' }, ctx)
+  assert.deepEqual(result, { remotes })
+  assert.deepEqual(orca.hostCalls, [{ method: 'git.remotes', params: { workspaceId: 'ws-1', repo: 'pkg/sub' } }])
+})
+
+test('TC-006-1 正常：宿主无 git.remotes 能力时返回空列表且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const result = await orca.handlers.get('repo.remote')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(result, { remotes: [] })
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-006-3 异常：repo.remote 缺 workspaceId/repoKey 时抛错且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'git.remotes': { remotes: [] } }) })
+  await assert.rejects(() => orca.handlers.get('repo.remote')({ repoKey: '' }, ctx), /workspaceId/)
+  await assert.rejects(() => orca.handlers.get('repo.remote')({ workspaceId: 'ws-1' }, ctx), /repoKey/)
+  assert.deepEqual(orca.hostCalls, [])
+})
+
 test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', async () => {
   const orca = await activated({ answers: baseAnswers() })
   const files = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: SHA2 }, ctx)
@@ -276,8 +348,10 @@ test('TC-004-1 正常：worker 不再向面板推送 graph.changed', async () =>
   assert.deepEqual(orca.posted, [])
 })
 
-test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行、fs 监听与 workspace.list 路径解析', () => {
-  const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/, /workspace\.list/]
+test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行与 fs 监听', () => {
+  // The footer path reads `workspace.list` through the host (workspace.location), so the old
+  // workspace.list ban is gone; local git execution and fs watching stay forbidden.
+  const forbidden = [/child_process/, /execFile\s*\(/, /spawn\s*\(/, /fs\.watch/, /watchFile\s*\(/]
   const offenders = []
   /** Every .mjs/.mts/.ts/.tsx file under dir (recursive). */
   const walk = (dir) => {

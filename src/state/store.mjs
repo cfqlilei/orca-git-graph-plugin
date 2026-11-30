@@ -34,9 +34,10 @@ function idleFiles() {
 
 /**
  * Session fields a workspace switch clears: everything loaded for the previous workspace (data,
- * selection, lower region, paging, search and its errors) plus the folder-workspace flag. Layout
- * memory, theme, the search-input toggles, selectSeq and prefWarning belong to the panel rather
- * than to one workspace, so they stay (DP-20261130-05 §6.2.3 item 4).
+ * selection, lower region, paging, search and its errors), the footer path/remote metadata, plus
+ * the folder-workspace flag. Layout memory, theme, the search-input toggles, selectSeq and
+ * prefWarning belong to the panel rather than to one workspace, so they stay (DP-20261130-05
+ * §6.2.3 item 4).
  * @returns {object} cleared field set for one workspaceReset
  */
 function sessionResetFields() {
@@ -65,7 +66,10 @@ function sessionResetFields() {
     selectedFile: null,
     openError: null,
     collapsedDirs: new Set(),
-    folderWorkspace: false
+    folderWorkspace: false,
+    workspacePath: null,
+    remoteUrl: null,
+    remoteRepoKey: null
   }
 }
 
@@ -78,6 +82,11 @@ export function initialPanelState(persisted = {}) {
   return {
     workspaceId: null,
     folderWorkspace: false,
+    // Focused workspace absolute path (footer first row; null until the host answers).
+    workspacePath: null,
+    // Selected repository's remote address and the repository key it belongs to (footer row).
+    remoteUrl: null,
+    remoteRepoKey: null,
     repos: [],
     repoKey: null,
     branchList: [],
@@ -137,6 +146,12 @@ export function reduce(state, action) {
     case 'folderWorkspace':
       // The focused workspace is a folder (not git): no repository data, dedicated empty state.
       return { ...state, workspaceId: action.workspaceId, folderWorkspace: true }
+    case 'workspaceLocation':
+      // Footer path metadata: null means "not readable" (the footer shows the loading copy).
+      return { ...state, workspacePath: action.path }
+    case 'remoteLoaded':
+      // Footer remote metadata: url null hides the toggle, the key still marks the read as done.
+      return { ...state, remoteUrl: action.url, remoteRepoKey: action.repoKey }
     case 'reposLoaded':
       return { ...state, repos: action.repos }
     case 'repoSwitch':
