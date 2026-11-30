@@ -129,3 +129,14 @@ test('TC-004-1 边界：下区与面板外层间距保持现状', () => {
   assert.equal(/(^|\})\.lower-body\{/.test(html), false, '下区不应有独立覆盖块')
   assert.match(html, /(^|\})body\{margin:0;padding:12px/, '面板外层应保持 12px 内边距')
 })
+
+// ---- DP-20261201-03 (REQ-003 / TC-003-3): the rebuilt artifact carries the arc geometry and no
+// drawing-only elbow row ----
+
+test('TC-003-3 异常：产物含圆弧几何常量且不再残留肘线行', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  assert.equal(html.includes('elbow'), false, '产物不得残留 elbow 符号')
+  assert.equal(html.includes('table-row elbow'), false, '产物不得残留肘线行类名')
+  assert.match(html, /bendRadius:4/, '产物应含 4px 圆弧半径常量')
+  assert.equal(/elbowY:/.test(html), false, '产物不得残留旧肘线高度常量')
+})
