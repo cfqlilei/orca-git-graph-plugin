@@ -11,11 +11,12 @@ export declare function shouldFill(metrics: {
   scrollHeight: number
   clientHeight: number
   hasMoreOlder: boolean
-  loadingDirection: 'older' | 'newer' | null
+  loadingKind: 'older' | 'newer' | 'statistics' | null
+  atCap: boolean
 }): boolean
 
 export declare function pagingLabel(inputs: {
-  loadingDirection: 'older' | 'newer' | null
+  loadingKind: 'older' | 'newer' | 'statistics' | null
   hasMoreOlder: boolean
   loadingLabel: string
   allLoadedLabel: string

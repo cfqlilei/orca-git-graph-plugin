@@ -48,8 +48,8 @@ export interface CommitTableProps {
   emphasizeLane: number | null
   expandedRefsSha: string | null
   loading: boolean
-  /** Direction of the block load in flight ('older' | 'newer'), null while idle. */
-  loadingDirection: 'older' | 'newer' | null
+  /** Kind of the block load in flight ('older' | 'newer' | 'statistics'), null while idle. */
+  loadingKind: 'older' | 'newer' | 'statistics' | null
   /** Whether rows older than the window still exist (the footer shows the end notice when false). */
   hasMoreOlder: boolean
   empty: boolean
@@ -223,7 +223,7 @@ export function CommitTable(props: CommitTableProps) {
   }
   /** Footer status of the scroll window (older load in flight / end of history / nothing). */
   const footerText = pagingLabel({
-    loadingDirection: props.loadingDirection,
+    loadingKind: props.loadingKind,
     hasMoreOlder: props.hasMoreOlder,
     loadingLabel: props.labels.loading,
     allLoadedLabel: props.labels.allLoaded
@@ -295,7 +295,8 @@ export function CommitTable(props: CommitTableProps) {
         const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${row.isHead ? ' head-row' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
-            <div className={className} style={template}>
+            {/* data-row-sha marks the anchor row the upper container re-measures after a load */}
+            <div className={className} style={template} data-row-sha={row.sha}>
               {visibleCols.map((col) => {
                 if (col === 'refs') {
                   return (

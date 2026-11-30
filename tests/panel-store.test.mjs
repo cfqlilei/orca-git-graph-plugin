@@ -63,14 +63,16 @@ test('TC-008-2 边界：重复选中同一行不触发重复加载；toggleRefsE
   assert.equal(collapsed.expandedRefsSha, null, '再按收起')
 })
 
-test('TC-008-3 异常：windowLoading 记录加载方向，windowLoaded 落地后方向复位', () => {
+test('TC-008-3 异常：windowLoading 记录加载种类（older/newer/statistics），windowLoaded 落地后复位', () => {
   const idle = initialPanelState()
-  assert.equal(idle.loadingDirection, null, '初始空闲')
+  assert.equal(idle.loadingKind, null, '初始空闲')
   const older = reduce(idle, { type: 'windowLoading', direction: 'older' })
-  assert.equal(older.loadingDirection, 'older')
+  assert.equal(older.loadingKind, 'older')
   const newer = reduce(older, { type: 'windowLoading', direction: 'newer' })
-  assert.equal(newer.loadingDirection, 'newer', '方向切换与失败复位共用同一动作')
-  assert.equal(reduce(newer, { type: 'windowLoading', direction: null }).loadingDirection, null)
+  assert.equal(newer.loadingKind, 'newer', '方向切换与失败复位共用同一动作')
+  const statistics = reduce(newer, { type: 'windowLoading', direction: 'statistics' })
+  assert.equal(statistics.loadingKind, 'statistics', '统计重拉占用同一忙碌位')
+  assert.equal(reduce(statistics, { type: 'windowLoading', direction: null }).loadingKind, null)
 })
 
 test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗口种子并复位加载方向）', () => {
@@ -91,7 +93,7 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.deepEqual(loaded.commits.map((commit) => commit.sha), ['h2', 'h1'], 'commits 为窗口行的扁平结果')
   assert.equal(loaded.hasMoreOlder, true)
   assert.equal(loaded.windowSeed, null)
-  assert.equal(loaded.loadingDirection, null, '落地复位加载方向')
+  assert.equal(loaded.loadingKind, null, '落地复位加载种类')
   assert.equal(loaded.highlightSha, 'h2')
 
   const highlighted = reduce(loaded, { type: 'refHighlight', sha: 'h1', lane: 1 })
@@ -332,7 +334,7 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.equal(reset.hasMoreOlder, false)
   assert.equal(reset.wip, null)
   assert.equal(reset.loading, false)
-  assert.equal(reset.loadingDirection, null, '加载方向复位')
+  assert.equal(reset.loadingKind, null, '加载种类复位')
   assert.equal(reset.error, null)
   assert.equal(reset.search, '')
   assert.equal(reset.selectedSha, null)

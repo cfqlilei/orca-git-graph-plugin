@@ -50,7 +50,7 @@ function sessionResetFields() {
     blocks: [],
     windowSeed: null,
     hasMoreOlder: false,
-    loadingDirection: null,
+    loadingKind: null,
     wip: null,
     loading: false,
     error: null,
@@ -90,8 +90,8 @@ export function initialPanelState(persisted = {}) {
     blocks: [],
     windowSeed: null,
     hasMoreOlder: false,
-    // Direction of the block load in flight ('older' | 'newer'), null while idle
-    loadingDirection: null,
+    // Kind of the block load in flight ('older' | 'newer' | 'statistics'), null while idle
+    loadingKind: null,
     wip: null,
     loading: false,
     error: null,
@@ -174,7 +174,7 @@ export function reduce(state, action) {
     case 'windowLoaded': {
       // A window snapshot landed (first block, append, prepend or a statistics re-fetch): every
       // block, its flattened rows, the older-direction flag and the window prefix seed arrive
-      // together, and the load direction returns to idle. Appends, prepends and statistics
+      // together, and the load kind returns to idle. Appends, prepends and statistics
       // re-fetches keep the refs highlight, the expanded refs row, the emphasized lane and the
       // selection: those refs are still inside the window (REQ-013). Only the reset paths
       // (repository load, first search block) pass resetView, which clears the three and re-derives
@@ -185,7 +185,7 @@ export function reduce(state, action) {
         commits: action.commits,
         hasMoreOlder: action.hasMoreOlder === true,
         windowSeed: action.windowSeed ?? null,
-        loadingDirection: null
+        loadingKind: null
       }
       if (action.resetView === true) {
         next.highlightSha = action.highlightSha ?? null
@@ -195,7 +195,7 @@ export function reduce(state, action) {
       return next
     }
     case 'windowLoading':
-      return { ...state, loadingDirection: action.direction ?? null }
+      return { ...state, loadingKind: action.direction ?? null }
     case 'wipLoaded':
       return { ...state, wip: action.wip }
     case 'branchSwitch':

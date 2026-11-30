@@ -14,7 +14,7 @@ import { sceneOf } from '../graph/scene.mjs'
 import { aheadBehindText, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
 import { badgeCharBudget, WIDTH_PRESETS } from '../logic/table-metrics.mjs'
 import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
-import { canPrepend, windowStartOf } from '../logic/window.mjs'
+import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs'
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
 import {
@@ -129,32 +129,42 @@ export function App(props: AppProps) {
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
     fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
-  /** Upper table scroll container (edge-triggered block loads and the prepend anchor target). */
+  /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
-  /** scrollHeight the container had when a prepend request started; null while none is in flight. */
-  const prependAnchorRef = useRef<number | null>(null)
-  /** Window head and load direction of the previous render (detects a landed prepend). */
-  const prevWindowRef = useRef<{ start: number; direction: 'older' | 'newer' | null }>({
-    start: windowStartOf(state.blocks),
-    direction: state.loadingDirection
-  })
+  /** First visible row recorded before a block load: its sha and viewport top (null while none). */
+  const anchorRef = useRef<{ sha: string; top: number } | null>(null)
+
+  /**
+   * Record the first row visible at the container top before a block load changes the rows above
+   * it. The same anchor serves an append (a top clip removes rows above it) and a prepend (rows are
+   * inserted above it); a plain append keeps it in place (zero delta).
+   */
+  function recordAnchor(el: HTMLDivElement): void {
+    const containerTop = el.getBoundingClientRect().top
+    for (const row of Array.from(el.querySelectorAll<HTMLElement>('[data-row-sha]'))) {
+      const rect = row.getBoundingClientRect()
+      if (rect.bottom > containerTop && row.dataset.rowSha !== undefined) {
+        anchorRef.current = { sha: row.dataset.rowSha, top: rect.top }
+        return
+      }
+    }
+  }
 
   useLayoutEffect(() => {
     const el = upperBodyRef.current
-    const prev = prevWindowRef.current
-    const head = windowStartOf(state.blocks)
-    prevWindowRef.current = { start: head, direction: state.loadingDirection }
     if (el === null) {
       return
     }
-    // A prepend landed (the head grew, or the 'newer' direction cleared): add the height it
-    // inserted above the viewport so the rows under the viewport keep their position.
-    if (
-      prependAnchorRef.current !== null &&
-      (head < prev.start || (prev.direction === 'newer' && state.loadingDirection === null))
-    ) {
-      el.scrollTop += el.scrollHeight - prependAnchorRef.current
-      prependAnchorRef.current = null
+    // A block landed (the load kind returned to idle): shift scrollTop by the anchor row's
+    // viewport delta so the rows under the viewport keep their position. A failed load keeps the
+    // rows unchanged (zero delta); a stale reset whose anchor row is gone drops the record.
+    const anchor = anchorRef.current
+    if (anchor !== null && state.loadingKind === null) {
+      anchorRef.current = null
+      const target = el.querySelector<HTMLElement>(`[data-row-sha="${anchor.sha}"]`)
+      if (target !== null) {
+        el.scrollTop += target.getBoundingClientRect().top - anchor.top
+      }
     }
     // Content shorter than one screen: chain one older block per landed response until the screen
     // fills, the history ends or the window cap stops the requests (REQ-007).
@@ -163,23 +173,31 @@ export function App(props: AppProps) {
         scrollHeight: el.scrollHeight,
         clientHeight: el.clientHeight,
         hasMoreOlder: state.hasMoreOlder,
-        loadingDirection: state.loadingDirection
+        loadingKind: state.loadingKind,
+        atCap: spanOf(state.blocks) >= CAP_ROWS
       })
     ) {
       void controller.loadOlderBlock()
     }
-  }, [state.blocks, state.loadingDirection, state.hasMoreOlder, controller])
+  }, [state.blocks, state.loadingKind, state.hasMoreOlder, controller])
 
   /** Edge-triggered block loads: near the bottom appends older rows, near the top prepends newer. */
   function onUpperScroll(event: ReactUIEvent<HTMLDivElement>): void {
-    const el = event.currentTarget
-    if (nearBottom(el)) {
-      void controller.loadOlderBlock()
+    if (state.loading) {
       return
     }
-    if (nearTop(el) && canPrepend(state.blocks) && state.loadingDirection === null) {
-      // Record the height before the prepend lands so the layout effect can compensate it
-      prependAnchorRef.current = el.scrollHeight
+    const el = event.currentTarget
+    if (nearBottom(el)) {
+      // These guards mirror the controller's: they decide whether a request will start, so the
+      // anchor is only recorded for a load that will actually land.
+      if (state.hasMoreOlder && state.loadingKind === null) {
+        recordAnchor(el)
+        void controller.loadOlderBlock()
+      }
+      return
+    }
+    if (nearTop(el) && canPrepend(state.blocks) && state.loadingKind === null) {
+      recordAnchor(el)
       void controller.loadNewerBlock()
     }
   }
@@ -292,7 +310,7 @@ export function App(props: AppProps) {
               {state.upperCollapsed ? '▸' : '▾'}
             </button>
             <strong>{t.ui.upperRegionTitle.replace('{repo}', state.repos.find((repo) => repo.key === state.repoKey)?.name ?? '–')}</strong>
-            {state.loadingDirection === 'newer' ? <span className="muted">{t.ui.loading}</span> : null}
+            {state.loadingKind === 'newer' ? <span className="muted">{t.ui.loading}</span> : null}
           </header>
           {state.upperCollapsed ? null : (
             <div className="upper-body" ref={upperBodyRef} onScroll={onUpperScroll}>
@@ -319,7 +337,7 @@ export function App(props: AppProps) {
                   emphasizeLane={state.emphasizeLane}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
-                  loadingDirection={state.loadingDirection}
+                  loadingKind={state.loadingKind}
                   hasMoreOlder={state.hasMoreOlder}
                   empty={state.repos.length > 0 && displayRows.size === 0}
                   emptyTitle={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}

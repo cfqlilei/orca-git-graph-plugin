@@ -62,7 +62,10 @@ function workspaceSignature(context) {
  */
 export function createController(ports) {
   const { api, getState, dispatch, locale } = ports
-  const timers = ports.timers ?? { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout }
+  const timers = ports.timers ?? {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis)
+  }
   const gitChangedDebounceMs = ports.gitChangedDebounceMs ?? GIT_CHANGED_DEBOUNCE_MS
   /** Pending search debounce timer. */
   let searchTimer = null
@@ -74,6 +77,21 @@ export function createController(ports) {
   let workspaceGen = 0
   /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
   let loadedSignature = null
+  /** Seed each in-window block was laid out with, keyed by the block's raw start (kept across clips). */
+  const seedByStart = new Map()
+  /** Seed after the window's last block's rows: the seed the next appended block is laid out with. */
+  let tailSeed = null
+
+  /** Drop every block seed record (window reset paths). */
+  function resetSeeds() {
+    seedByStart.clear()
+    tailSeed = null
+  }
+
+  /** HEAD sha of the selected repository (the WIP row's parent). */
+  function headShaOf(state) {
+    return state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+  }
 
   /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
   function stale(gen) {
@@ -107,18 +125,35 @@ export function createController(ports) {
   }
 
   /**
-   * Window prefix seed after a top clip: the dropped rows extend the seed the clipped window
-   * rendered with, so the surviving rows keep their lanes and colors. The drop happens before the
-   * WIP row leaves the window, so a window that still started at the newest row lays it out here.
-   * @param {Array} droppedRows commits of the dropped blocks (newest→oldest)
-   * @param {object} state panel state the dropped window rendered with
+   * Seed after laying out one block's rows: append it to the per-block seed chain so the block
+   * after it (and the window that later starts at it) continues every lane and color.
+   * @param {{start: number, commits: Array}} block window block
+   * @param {object | null} seed seed the block's rows are laid out with
+   * @param {boolean} wipVisible whether the WIP row belongs to this block's flow (block 0 only)
+   * @param {string | null} headSha the WIP row's parent
    * @returns {object} layoutSeed result
    */
-  function seedAfterDrop(droppedRows, state) {
-    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
-    const flow = layoutInputOf(droppedRows, { wipVisible, headSha })
-    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined }))
+  function seedAfterBlock(block, seed, wipVisible, headSha) {
+    const flow = layoutInputOf(block.commits, { wipVisible, headSha })
+    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: seed ?? undefined }))
+  }
+
+  /**
+   * Window prefix seed: the seed the head block was laid out with (null while the window still
+   * starts at the newest row). A head block without a record breaks the incremental invariant,
+   * so the flow throws instead of laying the window out unseeded.
+   * @param {Array} blocks window blocks newest→oldest
+   * @returns {object | null}
+   */
+  function windowSeedOf(blocks) {
+    if (blocks.length === 0) {
+      return null
+    }
+    const seed = seedByStart.get(blocks[0].start)
+    if (seed === undefined) {
+      throw new Error('window seed missing for block ' + blocks[0].start)
+    }
+    return seed
   }
 
   /** Locale-aware string pack at call time (locale never changes within one panel run). */
@@ -126,12 +161,13 @@ export function createController(ports) {
     return stringsFor(locale())
   }
 
-  /** Lane index of one row on the current page, or null when the row is not in the page graph. */
+  /** Lane index of one row on the current window (same seed and WIP rule the view renders with). */
   function laneOf(sha) {
     const state = getState()
-    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-    const flow = layoutInputOf(state.commits, { wipVisible: wipVisibleOf(state.wip, headSha), headSha })
-    const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE })
+    const headSha = headShaOf(state)
+    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
+    const flow = layoutInputOf(state.commits, { wipVisible, headSha })
+    const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined })
     for (const item of layout.items) {
       if (item.sha === sha) {
         return item.laneIndex
@@ -257,21 +293,25 @@ export function createController(ports) {
     }
     dispatch({ type: 'wipLoaded', wip: wipResult })
     // A repository/branch anchor restarts the window: the reset drops the refs highlight, the
-    // expanded refs row and the lane emphasis of the previous window (REQ-013).
+    // expanded refs row, the lane emphasis of the previous window (REQ-013) and every block seed.
+    resetSeeds()
+    const block = blockOf(graphResult, 0)
+    const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
+    const wipVisible = wipVisibleOf(wipResult, head)
+    seedByStart.set(0, null)
+    tailSeed = seedAfterBlock(block, null, wipVisible, head)
     dispatch({
       type: 'windowLoaded',
-      blocks: [blockOf(graphResult, 0)],
+      blocks: [block],
       commits: graphResult.commits,
       hasMoreOlder: graphResult.nextCursor !== null,
-      windowSeed: null,
+      windowSeed: windowSeedOf([block]),
       highlightSha,
       resetView: true
     })
     if (stale(gen)) {
       return
     }
-    const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
-    const wipVisible = wipVisibleOf(wipResult, head)
     const target = wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null)
     if (target !== null) {
       await selectRow(target, gen)
@@ -316,6 +356,7 @@ export function createController(ports) {
         // A refresh can land here without a switch event: drop the previous session first so the
         // lower region cannot keep rendering the old workspace's files (the reverse of D-004).
         dispatch({ type: 'workspaceReset' })
+        resetSeeds()
         dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
         return
       }
@@ -337,6 +378,7 @@ export function createController(ports) {
       const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
       if (!root) {
         dispatch({ type: 'repoSwitch', repoKey: null })
+        resetSeeds()
         dispatch({ type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null })
         dispatch({ type: 'wipLoaded', wip: null })
         return
@@ -402,13 +444,13 @@ export function createController(ports) {
   }
 
   /**
-   * Append one older block (scroll near the bottom): request at the window end, append, and when
-   * the window clipped its head re-derive the prefix seed from the dropped rows so the surviving
-   * rows keep their lanes. A failure keeps the loaded blocks and surfaces the error (no retry).
+   * Append one older block (scroll near the bottom): request at the window end, append, then
+   * extend the per-block seed chain with the new block. A failure keeps the loaded blocks and
+   * surfaces the error (no retry).
    */
   async function loadOlderBlock() {
     const state = getState()
-    if (state.repoKey === null || state.loadingDirection !== null || !state.hasMoreOlder) {
+    if (state.repoKey === null || state.loadingKind !== null || !state.hasMoreOlder) {
       return
     }
     const gen = workspaceGen
@@ -422,21 +464,25 @@ export function createController(ports) {
       const latest = getState()
       // A branch/repo anchor or workspace switch landed while the block was in flight: its window
       // is the one on screen, so the stale block is dropped instead of appended.
-      if (latest.loadingDirection !== 'older') {
+      if (latest.loadingKind !== 'older') {
         return
       }
-      const { blocks, dropped } = appendBlock(latest.blocks, blockOf(result, cursor))
-      const droppedRows = dropped.flat()
-      const windowSeed = droppedRows.length > 0 ? seedAfterDrop(droppedRows, latest) : latest.windowSeed
+      const block = blockOf(result, cursor)
+      const { blocks } = appendBlock(latest.blocks, block)
+      // The appended block continues the seed chain: record the seed it is laid out with, then
+      // extend the chain with its own rows. Appended blocks never start at 0, so no WIP row.
+      const blockSeed = tailSeed
+      seedByStart.set(block.start, blockSeed)
+      tailSeed = seedAfterBlock(block, blockSeed, false, headShaOf(latest))
       dispatch({
         type: 'windowLoaded',
         blocks,
         commits: flatten(blocks),
         hasMoreOlder: result.nextCursor !== null,
-        windowSeed
+        windowSeed: windowSeedOf(blocks)
       })
     } catch (error) {
-      if (stale(gen) || getState().loadingDirection !== 'older') {
+      if (stale(gen) || getState().loadingKind !== 'older') {
         return
       }
       dispatch({ type: 'windowLoading', direction: null })
@@ -446,11 +492,12 @@ export function createController(ports) {
 
   /**
    * Prepend one newer block (scroll near the top): request at one block before the window start
-   * and prepend. Bottom clipping cannot change the surviving prefix, so the seed stays.
+   * and prepend it with the seed its block recorded when it was first loaded. Bottom clipping can
+   * drop tail blocks, so the seed chain restarts from the surviving last block.
    */
   async function loadNewerBlock() {
     const state = getState()
-    if (state.repoKey === null || state.loadingDirection !== null || !canPrepend(state.blocks)) {
+    if (state.repoKey === null || state.loadingKind !== null || !canPrepend(state.blocks)) {
       return
     }
     const gen = workspaceGen
@@ -462,19 +509,31 @@ export function createController(ports) {
         return
       }
       const latest = getState()
-      if (latest.loadingDirection !== 'newer') {
+      if (latest.loadingKind !== 'newer') {
         return
       }
-      const { blocks } = prependBlock(latest.blocks, blockOf(result, cursor))
+      const block = blockOf(result, cursor)
+      if (!seedByStart.has(block.start)) {
+        throw new Error('window seed missing for block ' + block.start)
+      }
+      const { blocks, dropped } = prependBlock(latest.blocks, block)
+      if (dropped.length > 0) {
+        const last = blocks[blocks.length - 1]
+        const lastSeed = seedByStart.get(last.start)
+        if (lastSeed === undefined) {
+          throw new Error('window seed missing for block ' + last.start)
+        }
+        tailSeed = seedAfterBlock(last, lastSeed, false, headShaOf(latest))
+      }
       dispatch({
         type: 'windowLoaded',
         blocks,
         commits: flatten(blocks),
         hasMoreOlder: latest.hasMoreOlder,
-        windowSeed: latest.windowSeed
+        windowSeed: windowSeedOf(blocks)
       })
     } catch (error) {
-      if (stale(gen) || getState().loadingDirection !== 'newer') {
+      if (stale(gen) || getState().loadingKind !== 'newer') {
         return
       }
       dispatch({ type: 'windowLoading', direction: null })
@@ -484,31 +543,51 @@ export function createController(ports) {
 
   /**
    * Re-fetch the loaded window block by block with statistics (the changes column turned on).
-   * Block boundaries and the window seed stay; a block reporting no further history ends the walk
-   * (the rows beyond it no longer exist). The selection is kept: no selection action is dispatched.
+   * Block boundaries and the seed records stay; a block reporting no further history ends the walk
+   * (the rows beyond it no longer exist) and writes the truncated window's older-availability.
+   * The statistics kind holds the busy slot, so no scroll load can interleave, and a failure
+   * resets the slot and surfaces the existing error notice. The selection is kept: no selection
+   * action is dispatched.
    */
   async function reloadWindowStatistics() {
     const state = getState()
+    if (state.repoKey === null || state.loadingKind !== null) {
+      return
+    }
     const gen = workspaceGen
     const blocks = []
-    for (const block of state.blocks) {
-      const result = await api.request('graph.load', graphInput(block.start))
+    let hasMoreOlder = false
+    dispatch({ type: 'windowLoading', direction: 'statistics' })
+    try {
+      for (const block of state.blocks) {
+        const result = await api.request('graph.load', graphInput(block.start))
+        if (stale(gen)) {
+          return
+        }
+        // A window reset that landed mid-walk owns the panel: this refetch is stale.
+        if (getState().loadingKind !== 'statistics') {
+          return
+        }
+        blocks.push(blockOf(result, block.start))
+        hasMoreOlder = result.nextCursor !== null
+        if (result.nextCursor === null) {
+          break
+        }
+      }
+      dispatch({
+        type: 'windowLoaded',
+        blocks,
+        commits: flatten(blocks),
+        hasMoreOlder,
+        windowSeed: windowSeedOf(blocks)
+      })
+    } catch (error) {
       if (stale(gen)) {
         return
       }
-      blocks.push(blockOf(result, block.start))
-      if (result.nextCursor === null) {
-        break
-      }
+      dispatch({ type: 'windowLoading', direction: null })
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     }
-    const latest = getState()
-    dispatch({
-      type: 'windowLoaded',
-      blocks,
-      commits: flatten(blocks),
-      hasMoreOlder: latest.hasMoreOlder,
-      windowSeed: latest.windowSeed
-    })
   }
 
   /** Search re-fetch: graph.load only, with the current compiled search. */
@@ -529,12 +608,19 @@ export function createController(ports) {
       if (stale(gen)) {
         return
       }
+      // A search re-fetch returns to the newest block: the block seed chain restarts at block 0
+      resetSeeds()
+      const block = blockOf(result, 0)
+      const latest = getState()
+      const headSha = headShaOf(latest)
+      seedByStart.set(0, null)
+      tailSeed = seedAfterBlock(block, null, wipVisibleOf(latest.wip, headSha), headSha)
       dispatch({
         type: 'windowLoaded',
-        blocks: [blockOf(result, 0)],
+        blocks: [block],
         commits: result.commits,
         hasMoreOlder: result.nextCursor !== null,
-        windowSeed: null,
+        windowSeed: windowSeedOf([block]),
         // A new search result set restarts the window: its references leave every view state
         resetView: true
       })
@@ -848,6 +934,7 @@ export function createController(ports) {
         gitTimer = null
       }
       dispatch({ type: 'workspaceReset' })
+      resetSeeds()
       if (next === null) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
         return

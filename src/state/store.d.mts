@@ -57,8 +57,8 @@ export interface PanelState {
   windowSeed: LaneSeed | null
   /** Whether rows older than the window still exist (last response carried a next cursor). */
   hasMoreOlder: boolean
-  /** Direction of the block load in flight; null while idle. */
-  loadingDirection: 'older' | 'newer' | null
+  /** Kind of the block load in flight ('older' | 'newer' | 'statistics'); null while idle. */
+  loadingKind: 'older' | 'newer' | 'statistics' | null
   wip: {
     files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
     summary: { add: number; mod: number; del: number }
