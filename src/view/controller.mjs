@@ -26,6 +26,8 @@ import {
   branchFocusOf,
   branchLookupOf,
   layoutInputOf,
+  refsCellOf,
+  refsIconPxOf,
   searchParamOf,
   wipVisibleOf
 } from '../state/select.mjs'
@@ -808,7 +810,9 @@ export function createController(ports) {
       wipLabel: strings().ui.wipRowMessage
     })
     const lookup = branchLookupOf(state.branchList)
-    const width = autofitWidth(autofitRowsOf(vms, lookup), colId)
+    // The refs column also budgets the status icons this page renders; the widest badge wins
+    const iconPx = colId === 'refs' ? Math.max(0, ...vms.map((row) => refsIconPxOf(refsCellOf(row, lookup).flags))) : 0
+    const width = autofitWidth(autofitRowsOf(vms, lookup), colId, iconPx)
     if (width > 0) {
       void applyColWidth(colId, width)
     }

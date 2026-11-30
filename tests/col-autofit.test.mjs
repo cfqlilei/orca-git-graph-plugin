@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick, leftColumnOf, MAX_COL_PX, RESIZE_KEY_STEP_PX, resizeWidth } from '../src/logic/col-autofit.mjs'
-import { badgeCharBudget, CHAR_PX } from '../src/logic/table-metrics.mjs'
+import { badgeCharBudget, CHAR_PX, REFS_ICON_GAP_PX, REFS_ICON_PX } from '../src/logic/table-metrics.mjs'
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
 
@@ -117,4 +117,22 @@ test('TC-002-3 异常：第一列手柄无左列返回 null；未知列返回 nu
   assert.equal(leftColumnOf(COLS, 'refs'), null)
   assert.equal(leftColumnOf(COLS, 'nope'), null)
   assert.equal(leftColumnOf([], 'refs'), null)
+})
+
+// ---- DP-20261201-05 (REQ-009): the refs fit budgets the status icons the cell renders ----
+
+test('TC-004-1 正常：三枚图标宽度计入 refs 自适应（3×12 + 2×3）', () => {
+  const iconPx = 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX
+  assert.equal(REFS_ICON_PX, 12)
+  assert.equal(REFS_ICON_GAP_PX, 3)
+  assert.equal(autofitWidth([{ refs: 'main' }], 'refs', iconPx), 4 * CHAR_PX + 16 + iconPx)
+})
+
+test('TC-004-2 边界：不传 extraPx 时宽度与既有口径逐字节一致', () => {
+  assert.equal(autofitWidth([{ refs: 'main' }], 'refs'), 4 * CHAR_PX + 16)
+  assert.equal(autofitWidth([{ message: 'feat: add b' }], 'message'), 11 * CHAR_PX + 16)
+})
+
+test('TC-004-3 异常：文本很长时仍封顶 AUTOFIT_MAX_PX', () => {
+  assert.equal(autofitWidth([{ refs: 'x'.repeat(200) }], 'refs', 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX), AUTOFIT_MAX_PX)
 })

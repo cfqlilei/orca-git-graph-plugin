@@ -68,7 +68,10 @@ const UI_KEYS = [
   'prefSaveWarningTitle',
   'readFailedTitle',
   'refreshLabel',
+  'refsHeadLabel',
   'refsMoreLabel',
+  'refsPushedLabel',
+  'refsWorktreeLabel',
   'regexToggle',
   'regexToggleLabel',
   'repoSelectLabel',
@@ -234,4 +237,18 @@ test('TC-015-4 正常：可搜索下拉的占位与无匹配文案在 en/zh 两�
   assert.equal(en.optionNoMatch, 'No matches')
   assert.equal(zh.optionNoMatch, '无匹配项')
   assert.notEqual(en.optionNoMatch, zh.optionNoMatch)
+})
+
+// ---- DP-20261201-05 (REQ-010): the branch badge status icon tooltips ----
+
+test('TC-006-1 正常：分支状态图标文案在 en/zh 两包就位，未知 locale 回落 EN', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(en.refsPushedLabel, 'Pushed to remote')
+  assert.equal(zh.refsPushedLabel, '已推送到远端')
+  assert.equal(en.refsHeadLabel, 'Current branch')
+  assert.equal(zh.refsHeadLabel, '当前分支')
+  assert.equal(en.refsWorktreeLabel, 'Worktree')
+  assert.equal(zh.refsWorktreeLabel, '工作树')
+  assert.equal(stringsFor('fr').ui.refsPushedLabel, 'Pushed to remote')
 })

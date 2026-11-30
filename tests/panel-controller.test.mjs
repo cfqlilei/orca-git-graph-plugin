@@ -1166,6 +1166,20 @@ test('TC-002-5 边界：fitColumn 已有覆盖时还原预设宽度（删除覆�
   assert.deepEqual((h.api.storageWrites ?? []).at(-1), { key: 'layout.colWidths', value: {} })
 })
 
+test('TC-004-1 正常：fitColumn refs 计入当前页最大图标宽', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'branches.list': {
+        branches: [{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' }],
+        tags: []
+      }
+    })
+  })
+  await h.controller.loadAll()
+  h.controller.fitColumn('refs')
+  assert.equal(h.getState().colWidths.refs, 4 * 8 + 16 + 3 * 12 + 2 * 3, 'main 文本 + 三枚图标宽度')
+})
+
 test('TC-002-6 异常：手柄 fit 不写列名配对状态，随后单次列名按压不触发自适应', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()

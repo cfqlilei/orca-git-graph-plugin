@@ -19,6 +19,7 @@ import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
 import {
   branchFocusOf,
+  branchLookupOf,
   colWidthOf,
   filterRowsBySearch,
   graphColumnWidth,
@@ -112,6 +113,9 @@ export function App(props: AppProps) {
     const filtered = filterRowsBySearch(rows, compiled)
     return new Map(filtered.map((row) => [row.sha, row]))
   }, [rows, compiled])
+  // One branch lookup per branch list feeds both the ref classification and the badge icons
+  const branchLookup = useMemo(() => branchLookupOf(state.branchList), [state.branchList])
+  const refsViewOf = useMemo(() => (row: TableRowVM) => refsCellOf(row, branchLookup), [branchLookup])
   const widthScale = (WIDTH_PRESETS as Record<string, number>)[state.widthPreset] ?? 1
   const widths = {
     refs: state.colWidths.refs ?? colWidthOf({}, 'refs', widthScale),
@@ -131,7 +135,10 @@ export function App(props: AppProps) {
       : ''
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
-    fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
+    fullRefsOf(row.refs, branchLookup.names).map((full) => ({
+      label: full,
+      tone: primaryRefOf([full], branchLookup.names)?.tone ?? 'neutral'
+    }))
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
   /**
@@ -363,11 +370,14 @@ export function App(props: AppProps) {
                     laneTier: t.ui.laneTierLabel,
                     resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,
+                    refsPushed: t.ui.refsPushedLabel,
+                    refsHead: t.ui.refsHeadLabel,
+                    refsWorktree: t.ui.refsWorktreeLabel,
                     wipBadge: t.ui.wipBadge,
                     loading: t.ui.loading,
                     allLoaded: t.ui.allLoaded
                   }}
-                  refsViewOf={refsCellOf}
+                  refsViewOf={refsViewOf}
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}
                   onShaPress={(sha) => void controller.shaPress(sha)}
