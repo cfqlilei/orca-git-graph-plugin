@@ -77,10 +77,10 @@ export interface GlyphSlot {
   char: string
   colorIndex: number
   /**
-   * Arm bitmask driving the solid Box-segment renderer. UP/DOWN are vertical arms, LEFT/RIGHT are
-   * the cross-lane side arms: line slots carry the arms of their lane, node slots carry up/down
-   * bits plus a side arm when the commit shifts lanes on its own row (0 when both vertical arms
-   * are missing — the renderer keeps the geometry with transparent placeholder segments).
+   * Arm bitmask driving the SVG scene renderer. UP/DOWN are vertical arms, LEFT/RIGHT are the
+   * cross-lane side arms: line slots carry the arms of their lane, node slots carry up/down bits
+   * plus a side arm when the commit shifts lanes on its own row (0 when the slot carries nothing
+   * — the scene then draws no segment for it).
    */
   mask?: number
 }

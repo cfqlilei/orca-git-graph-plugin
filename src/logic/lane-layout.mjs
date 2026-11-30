@@ -9,7 +9,7 @@
 // horizontal arms on the source commit row's middle line (the scene turns them into the target
 // lane with a quarter arc), so the row count always equals the commit count.
 
-/** Arm direction bitmasks: up/down/left/right (exported for the renderer and tests). */
+/** Arm direction bitmasks: up/down/left/right (the scene mirrors the same bits locally). */
 export const ARM_UP = 1
 export const ARM_DOWN = 2
 export const ARM_LEFT = 4
