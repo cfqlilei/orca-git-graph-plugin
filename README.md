@@ -30,7 +30,10 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   a file opens its diff in an Orca editor tab: a commit against its parent, or the working-tree
   diff with the staged side preferred.
 - **Live refresh** — Orca publishes `workspace.gitChanged` for the workspaces it hosts; the panel
-  reloads the current page from it, and the toolbar refresh button stays the manual path.
+  reloads the current page from it, and the toolbar refresh button stays the manual path. The
+  panel also follows the focused workspace (`workspace.changed`): switching worktrees reloads the
+  new workspace's root repository with a clean session, and a focused folder workspace shows a
+  "not a Git workspace" empty state instead of reading it as a repository.
 
 ## Install
 
