@@ -602,6 +602,53 @@ try {
         focusState.branchValue.includes('main'),
       detail: { branchOptionCount, filteredBranch, ...focusState }
     })
+    // Focused-lane continuity (DP-20261201-05): the scene dims lane by lane, so the graph column
+    // must not inherit the row-level text dim as well. Measure the effective opacity as the product
+    // of the element's own computed value and every ancestor's, then require it to equal the path's
+    // own `opacity` attribute (the focused lane stays 1, the other lanes 0.2) while the text cells
+    // keep the row dim (0.4).
+    const focusOpacity = await page.evaluate(() => {
+      const effectiveOpacity = (el) => {
+        let value = 1
+        for (let node = el; node !== null; node = node.parentElement) {
+          const own = Number(getComputedStyle(node).opacity)
+          if (Number.isFinite(own)) value *= own
+        }
+        return Math.round(value * 1000) / 1000
+      }
+      const rows = [...document.querySelectorAll('.table-row')]
+      const graphPaths = (row) =>
+        [...row.querySelectorAll('.graph-cell svg path')].map((path) => ({
+          effective: effectiveOpacity(path),
+          own: Number(path.getAttribute('opacity')),
+          stroke: path.getAttribute('stroke'),
+          d: path.getAttribute('d')
+        }))
+      const textCells = (row) =>
+        [...row.querySelectorAll('.message-cell')].map((cell) => ({
+          effective: effectiveOpacity(cell),
+          own: Number(getComputedStyle(cell).opacity)
+        }))
+      return {
+        dimmedRows: rows
+          .filter((row) => row.classList.contains('dimmed'))
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row) })),
+        plainRows: rows
+          .filter((row) => !row.classList.contains('dimmed'))
+          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row) }))
+      }
+    })
+    checks.push({
+      name: `${scheme} branch focus dims text but never the graph column`,
+      ok:
+        focusOpacity.dimmedRows.length > 0 &&
+        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.effective === path.own)) &&
+        focusOpacity.dimmedRows.every((row) => row.graph.some((path) => path.effective === 1)) &&
+        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.own === 1 || path.own === 0.2)) &&
+        focusOpacity.dimmedRows.every((row) => row.text.length > 0 && row.text.every((cell) => cell.effective === 0.4)) &&
+        focusOpacity.plainRows.every((row) => row.graph.every((path) => path.effective === path.own)),
+      detail: focusOpacity
+    })
     await page.waitForTimeout(300)
     // Final-state flush (REQ-002): after every interaction above — including the double-click on
     // the last column's handle and the drag/fit steps — the table must still hug the body's

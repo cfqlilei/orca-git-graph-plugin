@@ -140,3 +140,12 @@ test('TC-003-3 异常：产物含圆弧几何常量且不再残留肘线行', ()
   assert.match(html, /bendRadius:4/, '产物应含 4px 圆弧半径常量')
   assert.equal(/elbowY:/.test(html), false, '产物不得残留旧肘线高度常量')
 })
+
+// ---- DP-20261201-05 (REQ-001): the row dim scopes to the text cells only; the graph column is
+// dimmed by the scene lane by lane, so a row-level opacity must never come back. ----
+
+test('TC-005-1 异常：产物行淡化只作用于图形列以外的单元格', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  assert.equal(/\.table-row\.dimmed\{opacity:/.test(html), false, '行淡化不得作用整行')
+  assert.match(html, /\.table-row\.dimmed>\*:not\(\.graph-cell\)\{opacity:/, '行淡化必须排除图形列')
+})
