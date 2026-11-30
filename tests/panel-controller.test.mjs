@@ -6,6 +6,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createController } from '../src/view/controller.mjs'
 import { initialPanelState, restorePanelState } from '../src/state/store.mjs'
+import { spanOf, windowStartOf } from '../src/logic/window.mjs'
+import { layoutLanes } from '../src/logic/lane-layout.mjs'
+import { LANE_PALETTE_SIZE } from '../src/graph/palette.mjs'
 
 /** Deterministic clock/timers for the debounce paths. */
 function fakeTimers() {
@@ -190,6 +193,34 @@ function baseAnswers(overrides = {}) {
   }
 }
 
+/** Commit fixture row (lane layout only reads sha/parents/refs). */
+function row(sha, ...parents) {
+  return { sha, parents, refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }
+}
+
+/** Cursor-aware graph.load answer: one row per 200-row block, history never ends. */
+function endlessAnswers() {
+  return (input) => ({
+    commits: [row(`c${input.cursor}`)],
+    nextCursor: input.cursor + 200,
+    revision: 'r'
+  })
+}
+
+/** Cursor-aware graph.load answer: the block after the first one is the last. */
+function pagedToEnd() {
+  return (input) => ({
+    commits: [row(`c${input.cursor}`)],
+    nextCursor: input.cursor === 0 ? 200 : null,
+    revision: 'r'
+  })
+}
+
+/** graph.load calls of one harness, in order. */
+function graphCalls(h) {
+  return h.api.calls.filter((call) => call.name === 'graph.load')
+}
+
 test('TC-008-1 正常：loadAll 读上下文 → ping → 扫仓 → 默认根仓 → 载入页面并选中首行', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
@@ -275,44 +306,248 @@ test('TC-008-2 附：切分支带定位高亮；切仓库重置分支/搜索/选
   assert.equal(h.getState().selectedSha, 'h1')
 })
 
-test('TC-008-2 附：双向分页（older 用 nextCursor，newer 回退一页）', async () => {
+test('TC-001-1/TC-006-1 正常：loadOlderBlock 以 windowEnd 为 cursor、200 为 limit 追加更旧块', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().blocks.length, 1, '首载只有一个块')
+  assert.equal(h.getState().hasMoreOlder, true, 'nextCursor 非空推出更旧可用')
+  await h.controller.loadOlderBlock()
+  const state = h.getState()
+  assert.equal(state.blocks.length, 2)
+  assert.equal(spanOf(state.blocks), 400)
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['c0', 'c200'], '追加到列表末尾')
+  assert.equal(state.loadingDirection, null, '落地复位加载方向')
+  const call = graphCalls(h).at(-1)
+  assert.equal(call.input.cursor, 200)
+  assert.equal(call.input.limit, 200)
+})
+
+test('TC-001-3 异常：更旧块在途时再次触发不发第二次请求', async () => {
+  let release
+  const gate = new Promise((resolve) => {
+    release = resolve
+  })
+  let gateArmed = false
+  const h = harness({
+    answers: baseAnswers({
+      'graph.load': async (input) => {
+        if (gateArmed && input.cursor === 200) {
+          await gate
+        }
+        return { commits: [row(`c${input.cursor}`)], nextCursor: input.cursor + 200, revision: 'r' }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  gateArmed = true
+  const first = h.controller.loadOlderBlock()
+  assert.equal(h.getState().loadingDirection, 'older', '在途方向已记录')
+  await h.controller.loadOlderBlock()
+  assert.equal(graphCalls(h).length, 2, '首载一次 + 追加一次，在途期间零重复请求')
+  release()
+  await first
+  assert.equal(h.getState().loadingDirection, null)
+  assert.equal(h.getState().blocks.length, 2)
+})
+
+test('TC-006-3 正常：loadNewerBlock 以 windowStart-200 前插；windowStart=0 时零请求', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  const initialCalls = graphCalls(h).length
+  await h.controller.loadNewerBlock()
+  assert.equal(graphCalls(h).length, initialCalls, 'windowStart=0 无可前插内容（canPrepend 为假）')
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  assert.equal(windowStartOf(h.getState().blocks), 200, '前置：裁顶后窗口不再含最新行')
+  assert.equal(h.getState().loadingDirection, null, '前置：更旧加载已落地')
+  const seedBefore = h.getState().windowSeed
+  await h.controller.loadNewerBlock()
+  const call = graphCalls(h).at(-1)
+  assert.equal(call.input.cursor, 0, 'max(0, windowStart-200)')
+  assert.equal(call.input.limit, 200)
+  const state = h.getState()
+  assert.equal(windowStartOf(state.blocks), 0, '前插回最新块')
+  assert.equal(spanOf(state.blocks), 1000, '超限时丢弃尾块')
+  assert.deepEqual(state.windowSeed, seedBefore, '底部裁剪不改前缀种子')
+  assert.equal(state.loadingDirection, null)
+})
+
+test('TC-003-1 正常：向下增长裁顶后剩余行 lane 与颜色与裁剪前一致（窗口前缀种子）', async () => {
+  /** One block's rows: a merge commit opening two lanes that continue into the next block. */
+  const blockRows = (k) => [row(`m${k}`, `l${k}`, `r${k}`), row(`l${k}`, `m${k + 1}`), row(`r${k}`, `m${k + 1}`)]
   const h = harness({
     answers: baseAnswers({
       'graph.load': (input) => ({
-        commits: [{ sha: `c${input.cursor}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
-        nextCursor: input.cursor + 50,
+        commits: blockRows(input.cursor / 200),
+        nextCursor: input.cursor < 1000 ? input.cursor + 200 : null,
         revision: 'r'
       })
     })
   })
   await h.controller.loadAll()
-  await h.controller.loadOlder()
-  assert.equal(h.getState().pageStart, 50)
-  assert.equal(h.getState().nextCursor, 100)
-  await h.controller.loadNewer()
-  assert.equal(h.getState().pageStart, 0)
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  const state = h.getState()
+  assert.equal(windowStartOf(state.blocks), 200, '前置：裁顶已发生')
+  assert.notEqual(state.windowSeed, null, '裁顶续算了窗口前缀种子')
+  const remaining = state.blocks.flatMap((block) => block.commits)
+  const fullFlow = []
+  for (let k = 0; k <= 5; k += 1) {
+    fullFlow.push(...blockRows(k))
+  }
+  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE })
+  const seeded = layoutLanes(remaining, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
+  assert.deepEqual(
+    seeded.items.map((item) => [item.sha, item.laneIndex, item.colorIndex]),
+    full.items.slice(3).map((item) => [item.sha, item.laneIndex, item.colorIndex]),
+    '裁剪前后剩余行 lane 与颜色逐一相同'
+  )
+  assert.equal(seeded.laneCount, full.laneCount, '图形列宽不缩')
 })
 
-test('TC-008-2 附：翻页携带上页布局种子（页首 lane 不重排）', async () => {
-  const row = (sha, ...parents) => ({ sha, parents, refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null })
+test('TC-003-3 异常：被丢弃块无可见行时窗口种子保持不变', async () => {
   const h = harness({
     answers: baseAnswers({
-      'graph.load': (input) =>
-        input.cursor === 0
-          ? { commits: [row('m', 'a1', 'b1'), row('a1', 'a0'), row('b1', 'b0')], nextCursor: 50, revision: 'r' }
-          : { commits: [row('b0'), row('a0')], nextCursor: null, revision: 'r' }
+      'graph.load': (input) => ({
+        commits: input.cursor === 0 ? [row('a'), row('b')] : [],
+        nextCursor: input.cursor + 200,
+        revision: 'r'
+      })
     })
   })
   await h.controller.loadAll()
-  // The newest page carries no seed
-  assert.equal(h.getState().pageSeed, null)
-  await h.controller.loadOlder()
-  // The slots the previous page still waits for become the next page's seed, in order
-  assert.deepEqual(h.getState().pageSeed.active, ['a0', 'b0'])
-  assert.equal(h.getState().pageStart, 50)
-  await h.controller.loadNewer()
-  assert.equal(h.getState().pageSeed, null)
-  assert.equal(h.getState().pageStart, 0)
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  const seeded = h.getState().windowSeed
+  assert.notEqual(seeded, null, '前置：首次裁顶由有行块触发')
+  assert.equal(windowStartOf(h.getState().blocks), 200, '前置：首块已丢弃')
+  await h.controller.loadOlderBlock()
+  assert.equal(h.getState().blocks.length, 5, '前置：第二次裁顶丢弃空块')
+  assert.deepEqual(h.getState().windowSeed, seeded, '空块裁剪不改种子')
+})
+
+test('TC-009-1 正常：切分支把窗口重置为最新单块并清空种子', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  assert.notEqual(h.getState().windowSeed, null, '前置：窗口已裁顶且带种子')
+  await h.controller.switchBranch('feature')
+  const state = h.getState()
+  assert.equal(state.blocks.length, 1, '窗口重置为最新单块')
+  assert.equal(windowStartOf(state.blocks), 0)
+  assert.equal(state.windowSeed, null, '分支锚定重开窗口')
+  assert.equal(graphCalls(h).at(-1).input.cursor, 0, '请求从 cursor=0 起')
+})
+
+test('TC-009-2 边界：搜索去抖后从 cursor=0 重开窗口，只发一次请求', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  await h.controller.loadOlderBlock()
+  assert.equal(h.getState().blocks.length, 2, '前置：窗口已增长')
+  const before = graphCalls(h).length
+  h.controller.searchInput('c2')
+  h.timers.flush()
+  await flush()
+  assert.equal(graphCalls(h).length, before + 1, '去抖后只发一次请求')
+  const state = h.getState()
+  assert.equal(state.blocks.length, 1)
+  assert.equal(state.windowSeed, null)
+  assert.equal(graphCalls(h).at(-1).input.cursor, 0)
+})
+
+test('TC-009-3 异常：git 变更事件去抖后重载最新块并丢弃旧窗口', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  await h.controller.loadOlderBlock()
+  h.controller.onGitChanged({ workspaceId: 'ws-1', repoId: 'p' })
+  assert.equal(h.getState().blocks.length, 2, '前置：去抖期间旧窗口仍在')
+  h.timers.flush()
+  await flush()
+  const state = h.getState()
+  assert.equal(state.blocks.length, 1, '旧窗口不残留')
+  assert.equal(windowStartOf(state.blocks), 0)
+  assert.equal(graphCalls(h).at(-1).input.cursor, 0)
+})
+
+test('TC-011-1/2 正常/边界：追加失败保留窗口行、复位方向，再次触发可重发', async () => {
+  const answers = baseAnswers({ 'graph.load': endlessAnswers() })
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  answers['graph.load'] = new Error('boom')
+  await h.controller.loadOlderBlock()
+  const failed = h.getState()
+  assert.equal(failed.blocks.length, 1, '失败保留已有块')
+  assert.deepEqual(failed.commits.map((commit) => commit.sha), ['c0'])
+  assert.equal(failed.loadingDirection, null, '方向复位')
+  assert.equal(failed.error.kind, 'readFailed')
+  assert.equal(failed.error.detail, 'boom')
+  answers['graph.load'] = endlessAnswers()
+  await h.controller.loadOlderBlock()
+  assert.equal(h.getState().blocks.length, 2, '再次触发发出新请求（非自动重试）')
+  assert.equal(graphCalls(h).length, 3, '首载 + 失败一次 + 重发一次')
+})
+
+test('TC-007-3 异常：窗口到达更旧数据末尾后不再追加请求', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': pagedToEnd() }) })
+  await h.controller.loadAll()
+  await h.controller.loadOlderBlock()
+  assert.equal(h.getState().hasMoreOlder, false, '末页响应收起更旧可用')
+  const before = graphCalls(h).length
+  await h.controller.loadOlderBlock()
+  assert.equal(graphCalls(h).length, before, 'hasMoreOlder=false 后零新请求')
+})
+
+test('TC-012-1 正常：显示变更列按窗口内块逐块重拉，全部携带 includeStatistics', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  const before = h.getState()
+  assert.equal(windowStartOf(before.blocks), 200, '前置：窗口不再含最新块')
+  const callCount = graphCalls(h).length
+  await h.controller.toggleColumn('changes')
+  const refetch = graphCalls(h).slice(callCount)
+  assert.deepEqual(
+    refetch.map((call) => call.input.cursor),
+    [200, 400, 600, 800, 1000],
+    '按块重拉 [windowStart, windowEnd)'
+  )
+  assert.equal(refetch.every((call) => call.input.includeStatistics === true), true, '每块携带统计')
+  assert.equal(refetch.every((call) => call.input.limit === 200), true)
+  assert.deepEqual(
+    h.getState().blocks.map((block) => block.start),
+    [200, 400, 600, 800, 1000],
+    '保持块边界'
+  )
+  assert.deepEqual(h.getState().windowSeed, before.windowSeed, '种子保持')
+})
+
+test('TC-012-2 边界：单块窗口只重拉 1 次', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': endlessAnswers() }) })
+  await h.controller.loadAll()
+  const before = graphCalls(h).length
+  await h.controller.toggleColumn('changes')
+  assert.equal(graphCalls(h).length, before + 1)
+  assert.equal(graphCalls(h).at(-1).input.cursor, 0)
+})
+
+test('TC-012-3 异常：某块响应 hasMore=false 时停止后续请求', async () => {
+  const answers = baseAnswers({ 'graph.load': endlessAnswers() })
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  for (let i = 0; i < 5; i += 1) {
+    await h.controller.loadOlderBlock()
+  }
+  answers['graph.load'] = (input) => ({ commits: [row(`c${input.cursor}`)], nextCursor: null, revision: 'r' })
+  const before = graphCalls(h).length
+  await h.controller.toggleColumn('changes')
+  assert.equal(graphCalls(h).length, before + 1, '首块响应无更多即停止')
 })
 
 test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载，正则开关立即重载', async () => {
@@ -962,7 +1197,7 @@ test('TC-206-2 边界：旧首载的 finally 不清掉新加载的 loading 标�
   assert.deepEqual(h.getState().commits.map((commit) => commit.sha), ['commit-ws-2'])
 })
 
-test('TC-206-3 异常：切换前发起的分页响应不覆盖切换后的提交列表', async () => {
+test('TC-206-3 异常：切换前发起的追加响应不覆盖切换后的提交列表', async () => {
   let releasePage
   const gatePage = new Promise((resolve) => {
     releasePage = resolve
@@ -974,26 +1209,22 @@ test('TC-206-3 异常：切换前发起的分页响应不覆盖切换后的提�
     answers: baseAnswers({
       ...workspaceAnswers(),
       'graph.load': async (input) => {
-        if (pageRequested && input.cursor === 50) {
+        if (pageRequested && input.cursor === 200) {
           await gatePage
-          return {
-            commits: [{ sha: 'stale-page', parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
-            nextCursor: 150,
-            revision: 'r'
-          }
+          return { commits: [row('stale-page')], nextCursor: 400, revision: 'r' }
         }
         return {
           commits: [{ sha: `commit-${input.workspaceId}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
-          nextCursor: input.workspaceId === 'ws-1' ? 50 : 100,
+          nextCursor: input.workspaceId === 'ws-1' ? 200 : 100,
           revision: 'r'
         }
       }
     })
   })
   await h.controller.loadAll()
-  assert.equal(h.getState().nextCursor, 50, '前置：第一页有更旧页游标')
+  assert.equal(h.getState().hasMoreOlder, true, '前置：首块之后还有更旧数据')
   pageRequested = true
-  const page = h.controller.loadOlder()
+  const page = h.controller.loadOlderBlock()
   await flush()
   context = contextOf('ws-2')
   h.controller.onWorkspaceChanged({ context })
@@ -1003,10 +1234,10 @@ test('TC-206-3 异常：切换前发起的分页响应不覆盖切换后的提�
   await flush()
   const state = h.getState()
   assert.equal(state.workspaceId, 'ws-2')
-  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'], '过期分页不覆盖提交列表')
-  assert.equal(state.nextCursor, 100, '游标来自新工作区')
-  assert.equal(state.pageStart, 0, '旧分页游标不落到新工作区')
-  assert.equal(state.loadingMore, false)
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'], '过期追加不覆盖提交列表')
+  assert.equal(state.blocks.length, 1, '旧窗口块不残留')
+  assert.equal(state.hasMoreOlder, true, '更旧可用来自新工作区')
+  assert.equal(state.loadingDirection, null, '加载方向不滞留')
 })
 
 test('TC-206-4 边界：切换后旧 commit.files 返回不覆盖新工作区文件列表（两工作区同一 HEAD）', async () => {

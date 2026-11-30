@@ -34,9 +34,10 @@ function idleFiles() {
 
 /**
  * Session fields a workspace switch clears: everything loaded for the previous workspace (data,
- * selection, lower region, paging, search and its errors) plus the folder-workspace flag. Layout
- * memory, theme, the search-input toggles, selectSeq and prefWarning belong to the panel rather
- * than to one workspace, so they stay (DP-20261130-05 §6.2.3 item 4).
+ * selection, lower region, window blocks and seed, search and its errors) plus the
+ * folder-workspace flag. Layout memory, theme, the search-input toggles, selectSeq and
+ * prefWarning belong to the panel rather than to one workspace, so they stay (DP-20261130-05
+ * §6.2.3 item 4).
  * @returns {object} cleared field set for one workspaceReset
  */
 function sessionResetFields() {
@@ -46,12 +47,12 @@ function sessionResetFields() {
     branchList: [],
     branchFilter: 'all',
     commits: [],
-    nextCursor: null,
-    pageStart: 0,
-    pageSeed: null,
+    blocks: [],
+    windowSeed: null,
+    hasMoreOlder: false,
+    loadingDirection: null,
     wip: null,
     loading: false,
-    loadingMore: false,
     error: null,
     search: '',
     searchInvalid: false,
@@ -83,13 +84,16 @@ export function initialPanelState(persisted = {}) {
     branchList: [],
     branchFilter: 'all',
     commits: [],
-    nextCursor: null,
-    pageStart: 0,
-    // Cross-page layout seed this page renders with (the previous page's end state)
-    pageSeed: null,
+    // Window blocks in newest→oldest order, the flattened visible rows they carry, and the
+    // layout seed the surviving rows render with after a top clip (null while the window
+    // still starts at the newest row)
+    blocks: [],
+    windowSeed: null,
+    hasMoreOlder: false,
+    // Direction of the block load in flight ('older' | 'newer'), null while idle
+    loadingDirection: null,
     wip: null,
     loading: false,
-    loadingMore: false,
     error: null,
     search: '',
     caseSensitive: false,
@@ -167,27 +171,29 @@ export function reduce(state, action) {
         openError: null,
         collapsedDirs: new Set()
       }
-    case 'rowsLoaded':
-      // A page landed: reset the page start (reload/search return to the newest page) and carry
-      // the cross-page seed this page renders with
+    case 'windowLoaded':
+      // A window snapshot landed (first block, append, prepend or a statistics re-fetch): every
+      // block, its flattened rows, the older-direction flag and the window prefix seed arrive
+      // together, and the load direction returns to idle.
       return {
         ...state,
+        blocks: action.blocks,
         commits: action.commits,
-        nextCursor: action.nextCursor ?? null,
-        pageStart: action.cursor ?? state.pageStart,
-        pageSeed: action.pageSeed ?? null,
+        hasMoreOlder: action.hasMoreOlder === true,
+        windowSeed: action.windowSeed ?? null,
+        loadingDirection: null,
         highlightSha: action.highlightSha ?? null,
         expandedRefsSha: null,
         emphasizeLane: null
       }
+    case 'windowLoading':
+      return { ...state, loadingDirection: action.direction ?? null }
     case 'wipLoaded':
       return { ...state, wip: action.wip }
     case 'branchSwitch':
       return { ...state, branchFilter: action.branch }
     case 'loading':
       return { ...state, loading: action.loading }
-    case 'loadingMore':
-      return { ...state, loadingMore: action.loadingMore }
     case 'error':
       return {
         ...state,
@@ -199,26 +205,6 @@ export function reduce(state, action) {
       }
     case 'clearError':
       return state.error === null ? state : { ...state, error: null }
-    // ---- paging ----
-    case 'loadMore':
-      if (state.nextCursor === null) {
-        return state
-      }
-      return { ...state, loadingMore: true }
-    case 'loadPage':
-      // `keepSelection` re-fetches the page the panel is already on (the changes column turned on,
-      // which changes what the page must carry); a paging move still drops the selection.
-      return {
-        ...state,
-        loadingMore: true,
-        pageStart: action.cursor,
-        selectedSha: action.keepSelection === true ? state.selectedSha : null,
-        highlightSha: null,
-        expandedRefsSha: null,
-        emphasizeLane: null
-      }
-    case 'pageLoaded':
-      return { ...state, nextCursor: action.nextCursor, loadingMore: false }
     // ---- selection / linkage ----
     case 'selectRow':
       if (state.selectedSha === action.sha) {

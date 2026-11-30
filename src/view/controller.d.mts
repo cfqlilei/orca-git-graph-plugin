@@ -1,5 +1,4 @@
 // TS-side declarations for view/controller.mjs (panel data plane, P4/P5).
-
 import type { WorkspaceContext } from '../host/api.mjs'
 
 /** Controller ports (injected for the tests; index.tsx binds the real frame). */
@@ -28,8 +27,10 @@ export interface PanelController {
   loadAll(): Promise<void>
   switchRepo(key: string): Promise<void>
   switchBranch(branch: string): Promise<void>
-  loadOlder(): Promise<void>
-  loadNewer(): Promise<void>
+  /** Scroll near the bottom: append one older block (guard: idle direction and remaining history). */
+  loadOlderBlock(): Promise<void>
+  /** Scroll near the top: prepend one newer block (guard: idle direction and windowStart > 0). */
+  loadNewerBlock(): Promise<void>
   searchInput(value: string): void
   caseToggle(): void
   regexToggle(): void
@@ -67,7 +68,6 @@ export interface PanelController {
   dispose(): void
 }
 
-export declare const PAGE_ROWS: number
 export declare const SEARCH_DEBOUNCE_MS: number
 export declare const GIT_CHANGED_DEBOUNCE_MS: number
 

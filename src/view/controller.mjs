@@ -1,12 +1,21 @@
 // Panel controller (P4/P5 data plane): the async flows the components panel ran from atoms — load
-// all, per-repo load, selection with the linked file list, paging, debounced search, layout
-// persistence, the host git-change event and opening a file diff in the editor. Everything goes
-// through injected ports (api, state getter, dispatch, timers), so the whole data plane is testable
-// without a frame (F-008). The worker request names and inputs stay the panel's own protocol
-// (REQ-015).
+// all, per-repo load, selection with the linked file list, scroll-window block loads, debounced
+// search, layout persistence, the host git-change event and opening a file diff in the editor.
+// Everything goes through injected ports (api, state getter, dispatch, timers), so the whole data
+// plane is testable without a frame (F-008). The worker request names and inputs stay the panel's
+// own protocol (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import { LANE_TIERS, layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
+import {
+  appendBlock,
+  BLOCK_ROWS,
+  canPrepend,
+  nextAppendCursor,
+  nextPrependCursor,
+  prependBlock,
+  windowStartOf
+} from '../logic/window.mjs'
 import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
@@ -14,9 +23,6 @@ import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
 import { autofitRowsOf, layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
 import { rowsOf } from '../state/rows.mjs'
 import { loadGraphInput } from '../host/api.mjs'
-
-/** Commits rendered per page (the components panel's paged window). */
-export const PAGE_ROWS = 50
 
 /** Search input debounce (ms). */
 export const SEARCH_DEBOUNCE_MS = 300
@@ -68,8 +74,6 @@ export function createController(ports) {
   let workspaceGen = 0
   /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
   let loadedSignature = null
-  /** Cross-page layout seeds by page cursor: the seed a page renders with (from the page before it). */
-  const seedByCursor = new Map()
 
   /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
   function stale(gen) {
@@ -77,23 +81,44 @@ export function createController(ports) {
   }
 
   /**
-   * Seed the next page inherits from this one: the same flow the view lays out (WIP row included),
-   * reduced to slot expectations, leaving child edges and the width floor.
-   * @param {Array} commits page rows as the view receives them
-   * @returns {object} layoutSeed result
+   * Raw rows one graph.load answer consumed: the cursor before the answer to the next one when
+   * more history follows, the visible rows on the last block (no further append can use it).
+   * @param {{commits: Array, nextCursor: number | null}} result graph.load answer
+   * @param {number} cursor cursor the answer started at
+   * @returns {number}
    */
-  function seedOfPage(commits) {
-    const state = getState()
-    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-    const flow = layoutInputOf(commits, { wipVisible: wipVisibleOf(state.wip, headSha), headSha })
-    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE }))
+  function rawOf(result, cursor) {
+    return result.nextCursor !== null ? result.nextCursor - cursor : result.commits.length
   }
 
-  /** Remember what the page starting at `nextCursor` inherits from the page just landed. */
-  function rememberSeed(result) {
-    if (result.nextCursor !== null) {
-      seedByCursor.set(result.nextCursor, seedOfPage(result.commits))
-    }
+  /**
+   * One window block from a graph.load answer.
+   * @param {{commits: Array, nextCursor: number | null}} result graph.load answer
+   * @param {number} cursor cursor the answer started at
+   * @returns {{start: number, raw: number, commits: Array}}
+   */
+  function blockOf(result, cursor) {
+    return { start: cursor, raw: rawOf(result, cursor), commits: result.commits }
+  }
+
+  /** Visible rows of a whole window (the render input). */
+  function flatten(blocks) {
+    return blocks.flatMap((block) => block.commits)
+  }
+
+  /**
+   * Window prefix seed after a top clip: the dropped rows extend the seed the clipped window
+   * rendered with, so the surviving rows keep their lanes and colors. The drop happens before the
+   * WIP row leaves the window, so a window that still started at the newest row lays it out here.
+   * @param {Array} droppedRows commits of the dropped blocks (newest→oldest)
+   * @param {object} state panel state the dropped window rendered with
+   * @returns {object} layoutSeed result
+   */
+  function seedAfterDrop(droppedRows, state) {
+    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
+    const flow = layoutInputOf(droppedRows, { wipVisible, headSha })
+    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined }))
   }
 
   /** Locale-aware string pack at call time (locale never changes within one panel run). */
@@ -123,7 +148,7 @@ export function createController(ports) {
       workspaceId: state.workspaceId,
       repoKey: state.repoKey,
       cursor,
-      limit: PAGE_ROWS,
+      limit: BLOCK_ROWS,
       branch: branchOverride ?? state.branchFilter,
       includeStatistics: state.visibleColumns.changes,
       search: searchParamOf(compiled, state.caseSensitive)
@@ -209,19 +234,17 @@ export function createController(ports) {
   }
 
   /**
-   * One repository's data plane: branches + page + wip, then the default selection.
+   * One repository's data plane: branches + first window block + wip, then the default selection.
+   * Every repository/branch anchor restarts the window at the newest row.
    * @param {string} key repository key
    * @param {string} branch branch filter
-   * @param {number} cursor page start
    * @param {number} [gen] workspace generation the call belongs to
    */
-  async function loadRepo(key, branch, cursor = 0, gen = workspaceGen) {
+  async function loadRepo(key, branch, gen = workspaceGen) {
     const state = getState()
-    // A repository/branch anchor restarts the paging window: no previous page feeds this one
-    seedByCursor.clear()
     const [branchesResult, graphResult, wipResult] = await Promise.all([
       api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
-      api.request('graph.load', graphInput(cursor, branch)),
+      api.request('graph.load', graphInput(0, branch)),
       api.request('wip.status', { workspaceId: state.workspaceId, repoKey: key })
     ])
     if (stale(gen)) {
@@ -234,13 +257,13 @@ export function createController(ports) {
     }
     dispatch({ type: 'wipLoaded', wip: wipResult })
     dispatch({
-      type: 'rowsLoaded',
+      type: 'windowLoaded',
+      blocks: [blockOf(graphResult, 0)],
       commits: graphResult.commits,
-      nextCursor: graphResult.nextCursor,
-      cursor,
+      hasMoreOlder: graphResult.nextCursor !== null,
+      windowSeed: null,
       highlightSha
     })
-    rememberSeed(graphResult)
     if (stale(gen)) {
       return
     }
@@ -270,8 +293,6 @@ export function createController(ports) {
   /** Full load: context → capability probe → repository scan → default root repo. */
   async function loadAll() {
     const gen = ++workspaceGen
-    // The paging window belongs to the previous workspace: its seeds cannot feed this one
-    seedByCursor.clear()
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     try {
@@ -313,13 +334,13 @@ export function createController(ports) {
       const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
       if (!root) {
         dispatch({ type: 'repoSwitch', repoKey: null })
-        dispatch({ type: 'rowsLoaded', commits: [], nextCursor: null, cursor: 0 })
+        dispatch({ type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null })
         dispatch({ type: 'wipLoaded', wip: null })
         return
       }
       dispatch({ type: 'repoSelected', repoKey: root.key })
       const state = getState()
-      await loadRepo(root.key, state.branchFilter, 0, gen)
+      await loadRepo(root.key, state.branchFilter, gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -340,7 +361,7 @@ export function createController(ports) {
     dispatch({ type: 'clearError' })
     dispatch({ type: 'repoSwitch', repoKey: key })
     try {
-      await loadRepo(key, 'all', 0, gen)
+      await loadRepo(key, 'all', gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -364,7 +385,7 @@ export function createController(ports) {
     dispatch({ type: 'clearError' })
     dispatch({ type: 'branchSwitch', branch })
     try {
-      await loadRepo(state.repoKey, branch, 0, gen)
+      await loadRepo(state.repoKey, branch, gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -378,48 +399,113 @@ export function createController(ports) {
   }
 
   /**
-   * Paging: the cursor page replaces the render (window browsing, both directions).
-   * @param {number} cursor page start
-   * @param {{keepSelection?: boolean}} options `keepSelection` keeps the selected row across a
-   *   re-fetch of the page the panel is already on
+   * Append one older block (scroll near the bottom): request at the window end, append, and when
+   * the window clipped its head re-derive the prefix seed from the dropped rows so the surviving
+   * rows keep their lanes. A failure keeps the loaded blocks and surfaces the error (no retry).
    */
-  async function loadPage(cursor, options = {}) {
+  async function loadOlderBlock() {
     const state = getState()
-    if (state.repoKey === null) {
+    if (state.repoKey === null || state.loadingDirection !== null || !state.hasMoreOlder) {
       return
     }
     const gen = workspaceGen
-    // The page renders with the seed its predecessor recorded (none for the newest page)
-    const seed = seedByCursor.get(cursor) ?? null
-    dispatch({ type: 'loadPage', cursor, keepSelection: options.keepSelection === true })
+    const cursor = nextAppendCursor(state.blocks)
+    dispatch({ type: 'windowLoading', direction: 'older' })
     try {
       const result = await api.request('graph.load', graphInput(cursor))
       if (stale(gen)) {
         return
       }
-      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor, cursor, pageSeed: seed })
-      dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
-      rememberSeed(result)
-    } catch (error) {
-      if (stale(gen)) {
+      const latest = getState()
+      // A branch/repo anchor or workspace switch landed while the block was in flight: its window
+      // is the one on screen, so the stale block is dropped instead of appended.
+      if (latest.loadingDirection !== 'older') {
         return
       }
-      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
-    } finally {
-      if (!stale(gen)) {
-        dispatch({ type: 'loadingMore', loadingMore: false })
+      const { blocks, dropped } = appendBlock(latest.blocks, blockOf(result, cursor))
+      const droppedRows = dropped.flat()
+      const windowSeed = droppedRows.length > 0 ? seedAfterDrop(droppedRows, latest) : latest.windowSeed
+      dispatch({
+        type: 'windowLoaded',
+        blocks,
+        commits: flatten(blocks),
+        hasMoreOlder: result.nextCursor !== null,
+        windowSeed
+      })
+    } catch (error) {
+      if (stale(gen) || getState().loadingDirection !== 'older') {
+        return
       }
+      dispatch({ type: 'windowLoading', direction: null })
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     }
   }
 
-  /** Older page (the stored next cursor) / newer page (one window back). */
-  function loadOlder() {
-    const cursor = getState().nextCursor
-    return cursor === null ? Promise.resolve() : loadPage(cursor)
+  /**
+   * Prepend one newer block (scroll near the top): request at one block before the window start
+   * and prepend. Bottom clipping cannot change the surviving prefix, so the seed stays.
+   */
+  async function loadNewerBlock() {
+    const state = getState()
+    if (state.repoKey === null || state.loadingDirection !== null || !canPrepend(state.blocks)) {
+      return
+    }
+    const gen = workspaceGen
+    const cursor = nextPrependCursor(state.blocks)
+    dispatch({ type: 'windowLoading', direction: 'newer' })
+    try {
+      const result = await api.request('graph.load', graphInput(cursor))
+      if (stale(gen)) {
+        return
+      }
+      const latest = getState()
+      if (latest.loadingDirection !== 'newer') {
+        return
+      }
+      const { blocks } = prependBlock(latest.blocks, blockOf(result, cursor))
+      dispatch({
+        type: 'windowLoaded',
+        blocks,
+        commits: flatten(blocks),
+        hasMoreOlder: latest.hasMoreOlder,
+        windowSeed: latest.windowSeed
+      })
+    } catch (error) {
+      if (stale(gen) || getState().loadingDirection !== 'newer') {
+        return
+      }
+      dispatch({ type: 'windowLoading', direction: null })
+      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+    }
   }
 
-  function loadNewer() {
-    return loadPage(Math.max(0, getState().pageStart - PAGE_ROWS))
+  /**
+   * Re-fetch the loaded window block by block with statistics (the changes column turned on).
+   * Block boundaries and the window seed stay; a block reporting no further history ends the walk
+   * (the rows beyond it no longer exist). The selection is kept: no selection action is dispatched.
+   */
+  async function reloadWindowStatistics() {
+    const state = getState()
+    const gen = workspaceGen
+    const blocks = []
+    for (const block of state.blocks) {
+      const result = await api.request('graph.load', graphInput(block.start))
+      if (stale(gen)) {
+        return
+      }
+      blocks.push(blockOf(result, block.start))
+      if (result.nextCursor === null) {
+        break
+      }
+    }
+    const latest = getState()
+    dispatch({
+      type: 'windowLoaded',
+      blocks,
+      commits: flatten(blocks),
+      hasMoreOlder: latest.hasMoreOlder,
+      windowSeed: latest.windowSeed
+    })
   }
 
   /** Search re-fetch: graph.load only, with the current compiled search. */
@@ -433,17 +519,20 @@ export function createController(ports) {
       return
     }
     const gen = workspaceGen
-    // A search re-fetch returns to the newest page: the paging window restarts
-    seedByCursor.clear()
+    // A search re-fetch returns to the newest block: the window restarts
     dispatch({ type: 'loading', loading: true })
     try {
       const result = await api.request('graph.load', graphInput(0))
       if (stale(gen)) {
         return
       }
-      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor, cursor: 0 })
-      dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
-      rememberSeed(result)
+      dispatch({
+        type: 'windowLoaded',
+        blocks: [blockOf(result, 0)],
+        commits: result.commits,
+        hasMoreOlder: result.nextCursor !== null,
+        windowSeed: null
+      })
       dispatch({ type: 'clearSelection' })
     } catch (error) {
       if (stale(gen)) {
@@ -569,8 +658,8 @@ export function createController(ports) {
     loadAll,
     switchRepo,
     switchBranch,
-    loadOlder,
-    loadNewer,
+    loadOlderBlock,
+    loadNewerBlock,
     searchInput,
     caseToggle,
     regexToggle,
@@ -675,8 +764,8 @@ export function createController(ports) {
     },
     /**
      * Toggle one column's visibility and persist it: showing the changes column re-fetches the
-     * current page (its statistics ride the graph.load request), hiding only re-renders
-     * (DP-20261130-03 REQ-004 / REQ-005). An unknown column id changes nothing.
+     * loaded window block by block (its statistics ride the graph.load request), hiding only
+     * re-renders (DP-20261130-03 REQ-004 / REQ-005). An unknown column id changes nothing.
      * @param {string} colId column id ('changes' is the only toggleable one)
      */
     async toggleColumn(colId) {
@@ -688,10 +777,10 @@ export function createController(ports) {
       }
       await persist('layout.visibleColumns', after)
       const state = getState()
-      // Only turning a column on changes what the page must carry: the per-commit statistics ride
-      // the graph.load request, so the loaded page has none. Hiding costs no request at all.
+      // Only turning a column on changes what the window must carry: the per-commit statistics
+      // ride the graph.load request, so the loaded blocks have none. Hiding costs no request.
       if (state.repoKey !== null && after[colId] === true) {
-        await loadPage(state.pageStart, { keepSelection: true })
+        await reloadWindowStatistics()
       }
     },
     async cycleLaneTier(tierCount) {
@@ -714,7 +803,7 @@ export function createController(ports) {
         }
         const gen = workspaceGen
         dispatch({ type: 'loading', loading: true })
-        loadRepo(now.repoKey, now.branchFilter, 0, gen)
+        loadRepo(now.repoKey, now.branchFilter, gen)
           .catch((error) => {
             if (stale(gen)) {
               return

@@ -1,5 +1,6 @@
 // TS-side declarations for state/store.mjs (panel state reducer, REQ-008 / REQ-010 / REQ-011).
 import type { LaneSeed } from '../logic/lane-layout.mjs'
+import type { WindowBlock } from '../logic/window.mjs'
 
 /** Persisted layout keys (storage-scope atoms in the components panel). */
 export declare const PERSIST_KEYS: string[]
@@ -50,17 +51,20 @@ export interface PanelState {
     /** Per-commit line statistics; null when the host page carries none. */
     statistics: { files: number; insertions: number; deletions: number } | null
   }>
-  nextCursor: number | null
-  pageStart: number
-  /** Cross-page layout seed this page renders with (null on the newest page). */
-  pageSeed: LaneSeed | null
+  /** Window blocks in newest→oldest order (raw cursor spans keep the window edges exact). */
+  blocks: WindowBlock[]
+  /** Window prefix layout seed after a top clip; null while the window starts at the newest row. */
+  windowSeed: LaneSeed | null
+  /** Whether rows older than the window still exist (last response carried a next cursor). */
+  hasMoreOlder: boolean
+  /** Direction of the block load in flight; null while idle. */
+  loadingDirection: 'older' | 'newer' | null
   wip: {
     files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
     summary: { add: number; mod: number; del: number }
     branchInfo: { head: string | null; ahead: number | null; behind: number | null } | null
   } | null
   loading: boolean
-  loadingMore: boolean
   error: PanelError | null
   search: string
   caseSensitive: boolean
