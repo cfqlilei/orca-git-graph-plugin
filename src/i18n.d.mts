@@ -54,6 +54,10 @@ export interface Strings {
     showChangesColumn: string
     laneTierLabel: string
     refsMoreLabel: string
+    /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
+    refsPushedLabel: string
+    refsHeadLabel: string
+    refsWorktreeLabel: string
     lowerCollapseLabel: string
     lowerExpandLabel: string
     filesChangedUnit: string

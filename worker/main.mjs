@@ -74,8 +74,9 @@ export default async function activate(orca) {
     return projectRepos(await orca.host.call('git.workspaceRepos', { workspaceId: workspaceOf(input) }))
   })
 
-  // Branch and tag list: the host status supplies the current branch name (isHead); the panel
-  // does not consume ahead/behind or worktree paths, so neither is projected.
+  // Branch and tag list: the host status supplies the current branch name (isHead); the same
+  // git.refs answer also projects the pushed/worktree facts the refs badge status icons read, so the
+  // host calls stay exactly git.refs + git.status.
   orca.panels.handle('branches.list', async (input) => {
     const workspaceId = workspaceOf(input)
     const repo = repoOf(input)

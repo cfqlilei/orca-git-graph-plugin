@@ -472,9 +472,34 @@ body.col-resizing * {
   min-width: 0;
 }
 
-/* Primary badge takes the rest of the cell and shrink-clips its label (REQ-006) */
+/* Primary badge takes the rest of the cell; the status icons stay fixed and only the label clips
+   (REQ-004 / REQ-006). The gap mirrors REFS_ICON_GAP_PX in table-metrics.mjs. */
 .badge-primary {
   flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* Label of the primary badge: the one shrinking/clipping part of the badge */
+.badge-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status icon of a branch badge: stroke SVG inheriting the badge tone via currentColor */
+.refs-status-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+/* Icon size mirrors REFS_ICON_PX in table-metrics.mjs (the autofit icon budget) */
+.refs-status-icon svg {
+  display: block;
+  width: 12px;
+  height: 12px;
 }
 
 .badge-accent {

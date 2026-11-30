@@ -6,7 +6,7 @@
 // in DP-20261130-04). Any failed check makes the script exit non-zero after printing the results.
 // Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -42,15 +42,22 @@ async function makeFixture() {
   await git(dir, 'add', '.')
   await git(dir, 'commit', '-m', 'Initial commit')
   await git(dir, 'commit', '--allow-empty', '-m', 'Mainline second commit')
-  // A long local branch (no slash: a slash classifies the ref as remote) makes the primary badge
-  // over-long, so the refs width checks can observe the CSS ellipsis.
-  await git(dir, 'checkout', '-b', 'feature-very-long-branch-name-for-refs-cell')
+  // The tag sits on the mainline row (a tag badge without a '+N'): the slash branch row below stays
+  // a single branch badge, which the badge-press check needs once the pushed main tip adds a remote.
+  await git(dir, 'tag', 'v1.0.0')
+  // A long local branch with a slash stays a local branch (the panel classifies by its branch
+  // list), so the refs width checks can observe the CSS ellipsis on a slash name.
+  await git(dir, 'checkout', '-b', 'feature/very-long-branch-name-for-refs-cell')
   await writeFile(join(dir, 'b.txt'), 'feature\n')
   await git(dir, 'add', '.')
   await git(dir, 'commit', '-m', 'Feature work on a long branch')
-  await git(dir, 'tag', 'v1.0.0')
   await git(dir, 'checkout', 'main')
-  await git(dir, 'merge', '--no-ff', 'feature-very-long-branch-name-for-refs-cell', '-m', 'Merge feature branch')
+  await git(dir, 'merge', '--no-ff', 'feature/very-long-branch-name-for-refs-cell', '-m', 'Merge feature branch')
+  // A bare remote inside .git (never scanned as a workspace repo) makes main pushed, so its badge
+  // carries the cloud icon; only main is pushed, so the long branch stays without a remote.
+  await git(dir, 'init', '--bare', join(dir, '.git', 'remote.git'))
+  await git(dir, 'remote', 'add', 'origin', join(dir, '.git', 'remote.git'))
+  await git(dir, 'push', '-u', 'origin', 'main')
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
   // panel and resets the branch filter.
@@ -329,14 +336,17 @@ try {
     checks.push({ name: `${scheme} refs cell carries badges only`, ok: refsStructure.ok, detail: refsStructure })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
     // short branch badge shows its full text (no pre-truncating ellipsis, tooltip equals the
-    // text) and the over-long branch label only ellipsizes through CSS inside the column.
+    // text) and the over-long branch label only ellipsizes through CSS inside the column. The
+    // ellipsis now lives on .badge-label (the icons take their fixed share first).
     const refsMetrics = await page.evaluate(() => {
       const cell = document.querySelector('.table-row .refs-cell')
       const badges = [...document.querySelectorAll('.refs-cell .badge-primary')]
-      const long = badges.find((badge) => badge.title === 'feature-very-long-branch-name-for-refs-cell') ?? null
+      const long = badges.find((badge) => badge.title === 'feature/very-long-branch-name-for-refs-cell') ?? null
       const short = badges.find((badge) => badge.title === 'main') ?? null
-      const metricsOf = (el) =>
-        el === null ? null : { text: el.textContent, title: el.title, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }
+      const metricsOf = (badge) => {
+        const label = badge === null ? null : badge.querySelector('.badge-label')
+        return label === null ? null : { text: label.textContent, clientWidth: label.clientWidth, scrollWidth: label.scrollWidth }
+      }
       return {
         paddingRight: getComputedStyle(cell).paddingRight,
         primaryCount: badges.length,
@@ -359,6 +369,68 @@ try {
         refsMetrics.long.scrollWidth > refsMetrics.long.clientWidth,
       detail: refsMetrics
     })
+    // Branch badge status icons (DP-20261201-05, TC-007-1/2): cloud → check → folder inside the
+    // main badge and the WIP row's badge, each a currentColor stroke SVG with no text node; the
+    // slash-named long branch is a local branch (accent) without any status icon.
+    const worktreeTitle = `Worktree: ${await realpath(fixture)}`
+    const refsIcons = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const badgesOf = (row) => [...row.querySelectorAll('.refs-cell .badge-primary')]
+      const findBadge = (title) => rows.flatMap(badgesOf).find((badge) => badge.title === title) ?? null
+      const iconsOf = (badge) =>
+        badge === null
+          ? []
+          : [...badge.querySelectorAll('.refs-status-icon')].map((icon) => {
+              const svg = icon.querySelector('svg')
+              return {
+                title: icon.title,
+                svgs: icon.querySelectorAll('svg').length,
+                ariaHidden: svg === null ? null : svg.getAttribute('aria-hidden'),
+                stroke: svg === null ? null : svg.getAttribute('stroke'),
+                fill: svg === null ? null : svg.getAttribute('fill'),
+                text: icon.textContent,
+                computedStroke: svg === null ? null : getComputedStyle(svg).stroke,
+                badgeColor: getComputedStyle(icon.closest('.badge-primary')).color
+              }
+            })
+      const wipRow = rows.find((row) => row.querySelector('.refs-cell .badge-warning')) ?? null
+      const wipBadge = wipRow === null ? null : badgesOf(wipRow).find((badge) => badge.title === 'main') ?? null
+      const longBadge = findBadge('feature/very-long-branch-name-for-refs-cell')
+      return {
+        main: iconsOf(findBadge('main')),
+        wip: iconsOf(wipBadge),
+        wipRows: wipRow === null ? 0 : 1,
+        long: iconsOf(longBadge),
+        longClass: longBadge === null ? '' : longBadge.className
+      }
+    })
+    const iconShapeOk = (icons) =>
+      icons.length === 3 &&
+      icons.every(
+        (icon) =>
+          icon.svgs === 1 &&
+          icon.ariaHidden === 'true' &&
+          icon.text === '' &&
+          icon.stroke === 'currentColor' &&
+          icon.fill === 'none' &&
+          (icon.computedStroke === icon.badgeColor || icon.computedStroke === 'currentColor')
+      )
+    const iconOrder = ['Pushed to remote', 'Current branch', worktreeTitle]
+    checks.push({
+      name: `${scheme} refs badge carries the pushed/head/worktree icons in order`,
+      ok:
+        iconShapeOk(refsIcons.main) &&
+        iconShapeOk(refsIcons.wip) &&
+        refsIcons.wipRows === 1 &&
+        JSON.stringify(refsIcons.main.map((icon) => icon.title)) === JSON.stringify(iconOrder) &&
+        JSON.stringify(refsIcons.wip.map((icon) => icon.title)) === JSON.stringify(iconOrder),
+      detail: refsIcons
+    })
+    checks.push({
+      name: `${scheme} slash long branch badge carries no status icons`,
+      ok: refsIcons.long.length === 0 && refsIcons.longClass.includes('badge-accent'),
+      detail: { icons: refsIcons.long, className: refsIcons.longClass }
+    })
     // Narrow refs column (TC-002-3): at the 48px floor the badges shrink inside the cell instead
     // of widening the row — no row or scroll body gains horizontal overflow. The preset widths
     // are restored right after.
@@ -371,7 +443,7 @@ try {
     const refsNarrow = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.table-row')]
       const cells = rows.map((row) => row.querySelector('.refs-cell'))
-      const primaries = rows.flatMap((row) => [...row.querySelectorAll('.refs-cell .badge-primary')])
+      const labels = rows.flatMap((row) => [...row.querySelectorAll('.refs-cell .badge-primary .badge-label')])
       const body = document.querySelector('.upper-body')
       return {
         refsTrack: document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[0],
@@ -379,7 +451,7 @@ try {
         hiddenCells: cells.filter((cell) => getComputedStyle(cell).overflow === 'hidden').length,
         rowsOverflowing: rows.filter((row) => row.scrollWidth > row.clientWidth + 1).length,
         bodyOverflowing: body.scrollWidth > body.clientWidth + 1,
-        shrunkBadges: primaries.filter((badge) => badge.scrollWidth > badge.clientWidth).length
+        shrunkBadges: labels.filter((label) => label.scrollWidth > label.clientWidth).length
       }
     })
     checks.push({
@@ -459,11 +531,13 @@ try {
     await morePress.click()
     await page.waitForSelector('.refs-expanded', { timeout: 5000 })
     const moreExpanded = await page.locator('.refs-expanded').count()
+    // The expanded ref list keeps its plain text rows: no branch badge, so no status icons (REQ-012)
+    const moreIconCount = await page.locator('.refs-expanded .refs-status-icon').count()
     await morePress.click()
     await page.waitForFunction(() => document.querySelectorAll('.refs-expanded').length === 0, undefined, { timeout: 5000 })
     const moreCollapsed = await page.locator('.refs-expanded').count()
     const moreSelection = await page.evaluate(() => document.querySelector('.selected-commit code')?.textContent ?? '')
-    checks.push({ name: `${scheme} more toggle expands and collapses`, ok: moreExpanded === 1 && moreCollapsed === 0 && moreSelection === badgeRow.sha, detail: { expanded: moreExpanded, collapsed: moreCollapsed, selectedSha: moreSelection, sha: moreRow.sha } })
+    checks.push({ name: `${scheme} more toggle expands and collapses`, ok: moreExpanded === 1 && moreIconCount === 0 && moreCollapsed === 0 && moreSelection === badgeRow.sha, detail: { expanded: moreExpanded, icons: moreIconCount, collapsed: moreCollapsed, selectedSha: moreSelection, sha: moreRow.sha } })
     // An expanded item press selects its row and collapses the list.
     await morePress.click()
     await page.waitForSelector('.refs-expanded .expanded-ref', { timeout: 5000 })

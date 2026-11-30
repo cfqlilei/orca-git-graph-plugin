@@ -35,10 +35,12 @@ function unitsOf(text) {
  * Content-driven autofit width of one column over the current page rows.
  * @param {Array<Record<string, string>>} rows row contents keyed by column id (refs/message/author/datetime/sha)
  * @param {string} colId column id
- * @returns {number} min(longest content width + padding, cap); 0 when no row carries content
- *   (the caller keeps the preset default, TC-005-3)
+ * @param {number} [extraPx] fixed pixel allowance beside the text (the refs status icons, REQ-009);
+ *   columns without icons keep the default 0, so their width is unchanged
+ * @returns {number} min(longest content width + extraPx + padding, cap); 0 when no row carries
+ *   content (the caller keeps the preset default, TC-005-3)
  */
-export function autofitWidth(rows, colId) {
+export function autofitWidth(rows, colId, extraPx = 0) {
   let maxUnits = 0
   for (const row of rows) {
     const value = row[colId]
@@ -52,7 +54,7 @@ export function autofitWidth(rows, colId) {
   if (maxUnits === 0) {
     return 0
   }
-  return Math.min(AUTOFIT_MAX_PX, maxUnits * CHAR_PX + AUTOFIT_PADDING_PX)
+  return Math.min(AUTOFIT_MAX_PX, maxUnits * CHAR_PX + extraPx + AUTOFIT_PADDING_PX)
 }
 
 /**

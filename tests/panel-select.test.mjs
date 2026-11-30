@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import {
   autofitRowsOf,
   branchFocusOf,
+  branchLookupOf,
   colWidthOf,
   filterRowsBySearch,
   graphColumnWidth,
@@ -13,12 +14,24 @@ import {
   layoutInputOf,
   messageTextOf,
   refsCellOf,
+  refsIconPxOf,
   searchParamOf,
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
 import { fullRefsOf } from '../src/logic/refs-cell.mjs'
+import { REFS_ICON_GAP_PX, REFS_ICON_PX } from '../src/logic/table-metrics.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
+
+/** Branch lookup fixture: main is checked out, pushed and carried by one worktree. */
+function mainLookup() {
+  return branchLookupOf([{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' }])
+}
+
+/** Lookup without any branch facts (no icons, name-only classification). */
+function emptyLookup() {
+  return branchLookupOf([])
+}
 
 /** Row fixture (TableRowVM-shaped). */
 function row(sha, overrides = {}) {
@@ -52,22 +65,28 @@ test('TC-003-2 边界：graphColumnWidth 为泳道数 × 槽宽 + 两侧留白',
 
 test('TC-003-1 正常：refsCellOf 主徽标取 HEAD 箭头拆出的分支，计数为折叠引用数', () => {
   const refs = ['HEAD -> main', 'main', 'origin/main', 'tag: v1']
-  assert.deepEqual(refsCellOf(row('a', { refs })), {
+  assert.deepEqual(refsCellOf(row('a', { refs }), mainLookup()), {
     primary: { kind: 'head', label: 'main', tone: 'accent' },
-    extra: 2
+    extra: 2,
+    flags: { head: true, pushed: true, worktree: '/w' }
   })
-  assert.equal(fullRefsOf(refs).length, 2, '远端名在折叠列表中，条数与 +N 一致')
+  assert.equal(fullRefsOf(refs, mainLookup().names).length, 2, '远端名在折叠列表中，条数与 +N 一致')
 })
 
 test('TC-003-2 边界：WIP 行 refs 为当前分支时主徽标即该分支，计数 0', () => {
-  assert.deepEqual(refsCellOf(row('WIP', { kind: 'wip', refs: ['main'] })), {
+  assert.deepEqual(refsCellOf(row('WIP', { kind: 'wip', refs: ['main'] }), mainLookup()), {
     primary: { kind: 'branch', label: 'main', tone: 'accent' },
-    extra: 0
+    extra: 0,
+    flags: { head: true, pushed: true, worktree: '/w' }
   })
 })
 
 test('TC-003-3 异常：空引用无主徽标且计数为 0', () => {
-  assert.deepEqual(refsCellOf(row('a')), { primary: null, extra: 0 })
+  assert.deepEqual(refsCellOf(row('a'), mainLookup()), {
+    primary: null,
+    extra: 0,
+    flags: { head: false, pushed: false, worktree: null }
+  })
 })
 
 test('TC-007-1 正常：searchParamOf 只对 message/author 产出 worker 参数，sha 与空查询不发参数', () => {
@@ -174,7 +193,7 @@ test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesText
       deletions: 34
     })
   ]
-  const [projected] = autofitRowsOf(rows)
+  const [projected] = autofitRowsOf(rows, emptyLookup())
   assert.deepEqual(projected, {
     refs: 'main +2',
     message: 'fix: x',
@@ -187,30 +206,69 @@ test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesText
 })
 
 test('TC-013-2 边界：无统计行 changes 为空串，WIP 行 sha 显示 WIP', () => {
-  const [empty] = autofitRowsOf([row('abc1234')])
+  const [empty] = autofitRowsOf([row('abc1234')], emptyLookup())
   assert.equal(empty.changes, '')
-  const [wip] = autofitRowsOf([row('WIP', { kind: 'wip', files: 2, insertions: 3, deletions: 1 })])
+  const [wip] = autofitRowsOf([row('WIP', { kind: 'wip', files: 2, insertions: 3, deletions: 1 })], emptyLookup())
   assert.equal(wip.sha, 'WIP')
   assert.equal(wip.changes, '2', '变更列只按文件数度量')
 })
 
 test('TC-013-3 异常：空行列表返回空数组', () => {
-  assert.deepEqual(autofitRowsOf([]), [])
+  assert.deepEqual(autofitRowsOf([], emptyLookup()), [])
 })
 
 // ---- DP-20261201-04 (REQ-009): the refs autofit text matches what the cell renders ----
 
 test('TC-006-1 正常：refs 测量文本为主徽标 + 计数，不是全部引用拼串', () => {
-  const [projected] = autofitRowsOf([row('a', { refs: ['HEAD -> main', 'main', 'origin/main', 'tag: v1'] })])
+  const [projected] = autofitRowsOf([row('a', { refs: ['HEAD -> main', 'main', 'origin/main', 'tag: v1'] })], emptyLookup())
   assert.equal(projected.refs, 'main +2')
 })
 
 test('TC-006-2 边界：无折叠引用时测量文本只有主徽标', () => {
-  assert.equal(autofitRowsOf([row('a', { refs: ['develop'] })])[0].refs, 'develop')
+  assert.equal(autofitRowsOf([row('a', { refs: ['develop'] })], emptyLookup())[0].refs, 'develop')
 })
 
 test('TC-006-3 异常：空引用测量文本为空串，WIP 行带 WIP 前缀', () => {
-  assert.equal(autofitRowsOf([row('a')])[0].refs, '')
-  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip', refs: ['main'] })])[0].refs, 'WIP main')
-  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip' })])[0].refs, 'WIP', '游离 HEAD 的 WIP 行只有 WIP')
+  assert.equal(autofitRowsOf([row('a')], emptyLookup())[0].refs, '')
+  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip', refs: ['main'] })], emptyLookup())[0].refs, 'WIP main')
+  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip' })], emptyLookup())[0].refs, 'WIP', '游离 HEAD 的 WIP 行只有 WIP')
+})
+
+// ---- DP-20261201-05 (REQ-001..004 / REQ-008 / REQ-009): the branch lookup feeds both the ref
+// classification and the badge status icons; the icon width joins the refs autofit ----
+
+test('TC-003-1 正常：branchLookupOf 以名字集合分类、以事实表驱动图标', () => {
+  const lookup = branchLookupOf([
+    { name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' },
+    { name: 'feat/x', sha: 'f1', isHead: false, pushed: false, worktree: null }
+  ])
+  assert.deepEqual([...lookup.names].sort(), ['feat/x', 'main'])
+  assert.deepEqual(lookup.meta.get('main'), { isHead: true, pushed: true, worktree: '/w' })
+  assert.deepEqual(lookup.meta.get('feat/x'), { isHead: false, pushed: false, worktree: null })
+})
+
+test('TC-003-2 边界：分支不在名单时 flags 全 false 且分类回落到斜杠规则；展开条数与 +N 一致', () => {
+  const lookup = mainLookup()
+  assert.deepEqual(refsCellOf(row('a', { refs: ['feat/x'] }), lookup), {
+    primary: { kind: 'remote', label: 'feat/x', tone: 'neutral' },
+    extra: 0,
+    flags: { head: false, pushed: false, worktree: null }
+  })
+  const refs = ['HEAD -> main', 'main', 'origin/main', 'tag: v1']
+  assert.equal(fullRefsOf(refs, lookup.names).length, refsCellOf(row('a', { refs }), lookup).extra)
+})
+
+test('TC-003-3 异常：空 branchList 不抛错，所有 flags 为 false', () => {
+  assert.deepEqual(refsCellOf(row('a', { refs: ['main'] }), emptyLookup()), {
+    primary: { kind: 'branch', label: 'main', tone: 'accent' },
+    extra: 0,
+    flags: { head: false, pushed: false, worktree: null }
+  })
+})
+
+test('TC-004-2 边界：refsIconPxOf 按图标数量累计，零枚为 0', () => {
+  assert.equal(refsIconPxOf({ head: false, pushed: false, worktree: null }), 0)
+  assert.equal(refsIconPxOf({ head: true, pushed: false, worktree: null }), REFS_ICON_PX)
+  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: null }), 2 * REFS_ICON_PX + REFS_ICON_GAP_PX)
+  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: '/w' }), 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX)
 })

@@ -12,7 +12,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
-import type { RefEntry } from '../logic/refs-cell.mjs'
+import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
@@ -68,12 +68,16 @@ export interface CommitTableProps {
     laneTier: string
     resizeHandle: string
     refsMore: string
+    /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
+    refsPushed: string
+    refsHead: string
+    refsWorktree: string
     wipBadge: string
     loading: string
     allLoaded: string
   }
-  /** refs-cell presentation per row (primary badge plus the folded count; no pre-truncation). */
-  refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number }
+  /** refs-cell presentation per row (primary badge, folded count and badge status facts). */
+  refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number; flags: BadgeFlags }
   /** Ref names of an expanded row with their dot tones. */
   expandedRefsOf: (row: TableRowVM) => Array<{ label: string; tone: string }>
   onRowSelect: (sha: string) => void
@@ -288,8 +292,14 @@ export function CommitTable(props: CommitTableProps) {
                       isWip={row.kind === 'wip'}
                       primary={refs.primary}
                       extra={refs.extra}
+                      flags={refs.flags}
                       wipBadge={props.labels.wipBadge}
                       refsMoreLabel={props.labels.refsMore}
+                      iconLabels={{
+                        head: props.labels.refsHead,
+                        pushed: props.labels.refsPushed,
+                        worktree: props.labels.refsWorktree
+                      }}
                       onBadgePress={() => props.onRowSelect(row.sha)}
                       onMorePress={() => props.onToggleRefsExpand(row.sha)}
                     />
