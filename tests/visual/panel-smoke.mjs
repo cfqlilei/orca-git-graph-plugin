@@ -159,6 +159,14 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    // No-focus baseline (DP-20261201-05 REG-03): both dimming layers stay off until a concrete
+    // branch is picked, so the default "All branches" view must carry no dimmed row at all.
+    const noFocusDimmed = await page.evaluate(() => document.querySelectorAll('.table-row.dimmed').length)
+    checks.push({
+      name: `${scheme} default branch filter dims nothing`,
+      ok: noFocusDimmed === 0,
+      detail: { dimmedRows: noFocusDimmed }
+    })
     // Footer location strip (DP-20261201-01): the path row carries the focused workspace root and a
     // copy button; the remote toggle opens the address row. The copy button follows the text
     // instead of being pinned to the row's right edge — measured on the remote row, whose short
