@@ -694,11 +694,13 @@ body.col-resizing * {
   min-width: 0;
 }
 
+/* Shrinkable but not growing: the copy and toggle buttons sit right after the text on short
+   paths, and a long path still consumes the free width before its head ellipsizes. */
 .location-path,
 .location-remote {
   display: flex;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .location-head {
@@ -716,6 +718,12 @@ body.col-resizing * {
 .location-toggle {
   display: inline-flex;
   align-items: center;
+}
+
+/* The expand toggle stays on the row's right edge whichever path length precedes it; the copy
+   button still follows the text itself. */
+.location-toggle {
+  margin-left: auto;
 }
 
 .location-copy svg {

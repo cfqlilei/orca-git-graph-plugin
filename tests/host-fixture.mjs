@@ -324,6 +324,27 @@ async function workspaceReposOf(root) {
 export function createGitBackedHost(root) {
   const calls = []
   const answers = {
+    'workspace.readContext': () => ({
+      workspaceId: 'ws-visual',
+      branch: 'main',
+      displayName: 'fixture',
+      terminals: []
+    }),
+    'workspace.list': () => ({
+      workspaces: [
+        {
+          id: 'ws-visual',
+          kind: 'worktree',
+          name: 'fixture',
+          project: null,
+          path: root,
+          branch: 'main',
+          hostId: 'local'
+        }
+      ],
+      truncated: false
+    }),
+    'git.remotes': () => ({ remotes: [{ name: 'origin', url: 'git@example.com:acme/fixture.git' }] }),
     'git.workspaceRepos': () => workspaceReposOf(root),
     'git.history': (params) => historyOf(join(root, params.repo ?? ''), params),
     'git.refs': (params) => refsOf(join(root, params.repo ?? '')),

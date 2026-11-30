@@ -157,6 +157,41 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    // Footer location strip (DP-20261201-01): the path row carries the focused workspace root and a
+    // copy button; the remote toggle opens the address row. The copy button follows the text
+    // instead of being pinned to the row's right edge — measured on the remote row, whose short
+    // address leaves free width that a stretched text box would push the button across.
+    const locationPath = page.locator('.location-path')
+    const pathTitle = await locationPath.getAttribute('title')
+    const toggleBeforeExpand = await page.evaluate(() => {
+      const toggle = document.querySelector('.location-toggle').getBoundingClientRect()
+      const copy = document.querySelector('.location-row .location-copy').getBoundingClientRect()
+      const row = document.querySelector('.location-row').getBoundingClientRect()
+      return { copyToToggle: toggle.left - copy.right, toggleToRowEnd: row.right - toggle.right }
+    })
+    await page.locator('.location-toggle').click()
+    await page.waitForSelector('.remote-row', { timeout: 5000 })
+    const remoteTitle = await page.locator('.location-remote').getAttribute('title')
+    const remoteGap = await page.evaluate(() => {
+      const tail = document.querySelector('.remote-row .location-tail').getBoundingClientRect()
+      const copy = document.querySelector('.remote-row .location-copy').getBoundingClientRect()
+      const row = document.querySelector('.remote-row').getBoundingClientRect()
+      return { textToCopy: copy.left - tail.right, copyToRowEnd: row.right - copy.right }
+    })
+    await page.locator('.location-toggle').click()
+    await page.waitForFunction(() => document.querySelectorAll('.remote-row').length === 0, undefined, { timeout: 5000 })
+    checks.push({ name: `${scheme} footer shows the workspace path and remote`, ok: pathTitle === fixture && remoteTitle === 'git@example.com:acme/fixture.git', detail: { pathTitle, remoteTitle, fixture } })
+    checks.push({
+      name: `${scheme} footer copy button follows the text`,
+      // Row gap is 4px; anything past 12px means the text box stretched and pushed the button away.
+      ok: remoteGap.textToCopy <= 12 && remoteGap.copyToRowEnd > 20,
+      detail: remoteGap
+    })
+    checks.push({
+      name: `${scheme} footer expand toggle stays on the right edge`,
+      ok: toggleBeforeExpand.toggleToRowEnd <= 4 && toggleBeforeExpand.copyToToggle > 20,
+      detail: toggleBeforeExpand
+    })
     // Upper-table flush (DP-20261201-02, TC-002): the column header row must sit flush under the
     // region head border and hug the upper scroll body's inner edges (0.5px tolerance), both at
     // rest and while the sticky head is scrolled. The scroll case shrinks the upper region
