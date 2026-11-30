@@ -7,7 +7,8 @@
 //   solid for plain commits, hollow for merge/fork rings and the WIP node
 // - a line slot draws the vertical segments its arm mask carries; a single-sided cross-lane arm
 //   turns into the vertical with a quarter arc on the row middle line, a double-sided one is the
-//   straight horizontal, so a cross-lane edge is one continuous curve out of the source dot
+//   straight horizontal, and a crossed lane that the next row still expects opens with a stub
+//   from the crossing line to the row bottom, so a cross-lane edge stays continuous
 // - every path and circle of a non-target lane takes the dim opacity when dimExceptLane is set
 
 /** Fixed geometry, single source for the renderer and the tests. */
@@ -140,6 +141,11 @@ export function sceneOf(lines, geo, palette, opts = {}) {
         })
         if (up) {
           paths.push({ d: `M ${x} ${y} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
+        } else if (continuesBelow(lines[r + 1], lane)) {
+          // 2026-12-01: restore the lower stub the removed drawing-row model carried for a crossed
+          // lane that is still expected below this row, so the crossing and the lane's own vertical
+          // stay continuous across the row boundary
+          paths.push({ d: `M ${x} ${bendY} L ${x} ${y + rowPx}`, color, strokeWidth: SCENE_GEOMETRY.strokeWidth, opacity })
         }
         continue
       }
@@ -168,6 +174,23 @@ export function sceneOf(lines, geo, palette, opts = {}) {
 /** Whether a glyph char is a node class (solid dot, merge/fork ring, WIP hollow node). */
 function isNodeChar(char) {
   return char === '●' || char === '◎' || char === '○'
+}
+
+/**
+ * Whether a crossed lane keeps a vertical below the current row: the next row opens with that
+ * lane's up arm. buildGlyphLines marks every lane it still expects below a row that way (a
+ * pass-through slot, a down-bearing node, or a seeded page-top slot), so the crossing drops to
+ * the row bottom exactly when the lane actually continues there.
+ * @param {{slots: Array<{mask?: number} | null>} | undefined} nextLine next glyph line (undefined on the last row)
+ * @param {number} lane lane index
+ * @returns {boolean}
+ */
+function continuesBelow(nextLine, lane) {
+  if (nextLine === undefined) {
+    return false
+  }
+  const slot = nextLine.slots[lane]
+  return slot !== null && slot !== undefined && ((slot.mask ?? 0) & ARM_UP) !== 0
 }
 
 /**

@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sceneOf, SCENE_GEOMETRY } from '../src/graph/scene.mjs'
+import { buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
 
 /** Dark-scheme palette stub: distinguishable color per lane index. */
 const PALETTE = {
@@ -32,6 +33,40 @@ function pairsOf(d) {
 /** Whether any sub-path of `d` is horizontal (same y, different x). */
 function hasHorizontal(d) {
   return pairsOf(d).some(([from, to]) => from[1] === to[1] && from[0] !== to[0])
+}
+
+/** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
+function c(sha, ...parents) {
+  return { sha, parents }
+}
+
+/** Octopus merge fixture: m forks into a2/b1/c1 and all three merge back into a1. */
+const OCTOPUS = [c('m', 'a2', 'b1', 'c1'), c('a2', 'a1'), c('b1', 'a1'), c('c1', 'a1'), c('a1')]
+
+/** Fork+merge fixture: m forks into a2/b1, both merge back into a1. */
+const FORK_MERGE = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
+
+/**
+ * Lanes with a continuation below each row: every in-page down edge holds its target lane from
+ * the source row down to the row above the parent (the region occupancy the renderer must ink).
+ * @returns {Array<Set<number>>} per-row lane sets
+ */
+function occupancyBelow(commits, layout) {
+  const index = new Map(commits.map((commit, i) => [commit.sha, i]))
+  const occ = commits.map(() => new Set())
+  for (let i = 0; i < commits.length; i++) {
+    for (const edge of layout.items[i].downEdges) {
+      const j = index.get(edge.toSha)
+      if (j === undefined) {
+        continue
+      }
+      occ[i].add(edge.toLane)
+      for (let r = i + 1; r < j; r++) {
+        occ[r].add(edge.toLane)
+      }
+    }
+  }
+  return occ
 }
 
 test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆点，点线同色', () => {
@@ -149,4 +184,59 @@ test('TC-001 附带：泳道数取最宽行，槽宽变化只改宽度不改行�
 test('TC-001 附带：空输入产出零尺寸场景而不抛错', () => {
   const scene = sceneOf([], { slotPx: 11 }, PALETTE)
   assert.deepEqual(scene, { width: 0, height: 0, laneCount: 0, rows: [] })
+})
+
+test('TC-006-1 正常：章鱼合并被跨越且下方有延续的泳道，从横线补竖段到行底并与下一行相接', () => {
+  const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
+  assert.equal(lines[0].slots[1].mask, 4 | 8, '中间泳道只有直穿横段，无竖向臂')
+  const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
+  const row0Paths = scene.rows[0].paths.map((path) => path.d)
+  assert.ok(row0Paths.includes('M 11 12 L 22 12'), `直穿横段：${row0Paths.join(' | ')}`)
+  assert.equal(row0Paths.filter((d) => d === 'M 16.5 12 L 16.5 24').length, 1, `被跨越泳道恰好一条下行竖段：${row0Paths.join(' | ')}`)
+  // The stub ends on the row boundary and the next row's vertical starts there: no seam
+  const row1Paths = scene.rows[1].paths.map((path) => path.d)
+  assert.ok(row1Paths.includes('M 16.5 24 L 16.5 48'), `下一行竖线从行顶接续：${row1Paths.join(' | ')}`)
+})
+
+test('TC-006-2 边界：被跨越泳道同时带 UP 臂时保持整行竖线，不再补半段', () => {
+  const scene = sceneOf(
+    [
+      { kind: 'commit', sha: 'a', slots: [null, { char: '│', colorIndex: 1, mask: 1 | 4 | 8 }] },
+      { kind: 'commit', sha: 'b', slots: [null, { char: '│', colorIndex: 1, mask: 3 }] }
+    ],
+    { slotPx: 11 },
+    PALETTE
+  )
+  const paths = scene.rows[0].paths.map((path) => path.d)
+  assert.ok(paths.includes('M 11 12 L 22 12'), `直穿横段：${paths.join(' | ')}`)
+  assert.ok(paths.includes('M 16.5 0 L 16.5 24'), `UP 槽位保留整行竖线：${paths.join(' | ')}`)
+  assert.equal(paths.includes('M 16.5 12 L 16.5 24'), false, `UP 槽位不得重复画下半段：${paths.join(' | ')}`)
+})
+
+test('TC-006-3 异常：被跨越泳道下方无延续时只画横段，不产生行底悬空竖段', () => {
+  const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
+  // Row 3 (c1 in lane 2 shifts to a1 in lane 0) crosses lane 1 after b1 merged away; row 4 is
+  // lane-count stable but carries no lane 1 slot, so lane 1 has nothing below the crossing
+  assert.equal(lines[3].slots[1].mask, 4 | 8, '双侧横臂且无竖向臂的槽位确实存在')
+  assert.equal(lines[4].slots[1], null, '被跨越泳道在下一行没有延续')
+  const row3Paths = sceneOf(lines, { slotPx: 11 }, PALETTE).rows[3].paths.map((path) => path.d)
+  assert.ok(row3Paths.includes('M 11 84 L 22 84'), `直穿横段：${row3Paths.join(' | ')}`)
+  assert.equal(row3Paths.some((d) => d.endsWith('L 16.5 96')), false, `无延续的泳道不得补行底竖段：${row3Paths.join(' | ')}`)
+})
+
+test('TC-006-4 回归：下方仍有延续的泳道，行内墨迹都到达行底', () => {
+  for (const commits of [FORK_MERGE, OCTOPUS]) {
+    const layout = layoutLanes(commits)
+    const { lines } = buildGlyphLines(commits, layout)
+    const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
+    const occ = occupancyBelow(commits, layout)
+    for (let r = 0; r < lines.length; r++) {
+      for (const lane of occ[r]) {
+        const x = lane * 11 + 5.5
+        const bottom = (r + 1) * 24
+        const paths = scene.rows[r].paths.map((path) => path.d)
+        assert.ok(paths.some((d) => d.endsWith(`L ${x} ${bottom}`)), `行 ${r} 泳道 ${lane} 的墨迹必须到达行底 y=${bottom}：${paths.join(' | ')}`)
+      }
+    }
+  }
 })
