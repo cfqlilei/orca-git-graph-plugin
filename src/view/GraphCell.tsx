@@ -38,11 +38,14 @@ export function GraphCell(props: GraphCellProps) {
   // opacity is the row dim in CSS, never the lane dim on top of it).
   const node = props.row.circles[0]
   // Bridge geometry: the gap end is pinned in viewport space (the scene coordinates are shifted by
-  // `offset`), and the bridge is drawn only while its node circle still intersects the visible
-  // window — an off-window node would leave a line running to the column edge with nothing on it.
-  const nodeLeft = props.offset + node.cx - node.r
+  // `offset`), and the near end stops at the visible column edge. Four cases, no special casing:
+  // - node inside the column: the bridge runs from the node's outer edge to the refs cell;
+  // - node panned past the RIGHT edge: the bridge still runs, spanning the whole visible column and
+  //   ending on the column's right boundary (the clamp below), never into the message column;
+  // - node crossing the right boundary: same as past-the-edge, the visible part is a full span;
+  // - node panned past the LEFT edge: no bridge at all — the line would point at nothing.
   const nodeRight = props.offset + node.cx + node.r
-  const bridgeVisible = props.hasRefsLink && nodeRight >= REFS_BRIDGE_END_X && nodeLeft <= props.columnWidth
+  const bridgeVisible = props.hasRefsLink && nodeRight >= REFS_BRIDGE_END_X
   return (
     <svg
       width={props.width}
@@ -57,7 +60,7 @@ export function GraphCell(props: GraphCellProps) {
       {bridgeVisible ? (
         <line
           className="refs-bridge"
-          x1={node.cx - node.r}
+          x1={Math.min(node.cx - node.r, props.columnWidth - props.offset)}
           y1={node.cy}
           x2={REFS_BRIDGE_END_X - props.offset}
           y2={node.cy}

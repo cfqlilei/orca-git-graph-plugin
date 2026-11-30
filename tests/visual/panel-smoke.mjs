@@ -47,7 +47,9 @@ async function makeFixture() {
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\n')
   await git(dir, 'add', '.')
   await git(dir, 'commit', '-m', 'Initial commit')
+  const initialSha = (await git(dir, 'rev-parse', 'HEAD')).trim()
   await git(dir, 'commit', '--allow-empty', '-m', 'Mainline second commit')
+  const mainlineSha = (await git(dir, 'rev-parse', 'HEAD')).trim()
   // The tag sits on the mainline row (a tag badge without a '+N'): the slash branch row below stays
   // a single branch badge, which the badge-press check needs once the pushed main tip adds a remote.
   await git(dir, 'tag', 'v1.0.0')
@@ -77,6 +79,26 @@ async function makeFixture() {
   await git(dir, 'update-ref', 'refs/remotes/origin/old', 'HEAD')
   await git(dir, 'checkout', 'main')
   await git(dir, 'branch', '-D', 'tag-holder', 'remote-holder')
+  // Scrolled-connector fixture (20261201 refs connector scroll fix): three tag-only tips newer than
+  // every branch row, so they sit on the top lanes and the right-most node can scroll past the graph
+  // column's right edge while a lane-0 node scrolls past its left edge. Their parents are chosen so
+  // the lanes do not recycle onto one another (the layout hands a child back to the lowest free
+  // lane): a child of the initial commit keeps lane 1 expecting it, a child of the mainline commit
+  // keeps lane 2 busy, and the second initial child lands on lane 3. Tag-only keeps the branch
+  // picker's option list (a row-order-sensitive check below) unchanged.
+  for (const [index, date, base] of [
+    [1, '2026-11-05T10:00:00+08:00', initialSha],
+    [2, '2026-11-06T10:00:00+08:00', mainlineSha],
+    [3, '2026-11-07T10:00:00+08:00', initialSha]
+  ]) {
+    await git(dir, 'checkout', '-b', `extra-tip-${index}`, base)
+    await writeFile(join(dir, `extra-${index}.txt`), `extra ${index}\n`)
+    await git(dir, 'add', `extra-${index}.txt`)
+    await gitDated(dir, date, 'commit', '-m', `Extra tip ${index}`)
+    await git(dir, 'tag', `v0.${index}.0`)
+    await git(dir, 'checkout', 'main')
+    await git(dir, 'branch', '-D', `extra-tip-${index}`)
+  }
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
   // panel and resets the branch filter.
@@ -855,6 +877,71 @@ try {
         thumbDragged.valueNow === thumbDragged.valueMax &&
         thumbDragged.bodyScrolling === false,
       detail: thumbDragged
+    })
+    // Scrolled connector (20261201 refs connector scroll fix): while the graph pans, a node that
+    // leaves the column on the LEFT draws no bridge (the line would point at nothing), while a node
+    // that leaves it on the RIGHT keeps the line: the segment spans the whole visible column and
+    // ends on the column's right boundary, never entering the message column. The scroll position
+    // is put back before the width reset below, so the following checks see the same state.
+    const scrolledConnectorRows = () =>
+      page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.table-row')].map((row) => {
+          const cell = row.querySelector('.graph-cell')
+          const circle = row.querySelector('.graph-cell svg circle')
+          const bridge = row.querySelector('.graph-cell svg .refs-bridge')
+          const refs = row.querySelector('.refs-cell')
+          const rectOf = (el) => (el === null ? null : el.getBoundingClientRect())
+          const cellRect = rectOf(cell)
+          const bridgeRect = rectOf(bridge)
+          return {
+            sha: row.dataset.rowSha,
+            hasPrimary: row.querySelector('.refs-cell .badge-primary') !== null,
+            cellLeft: cellRect === null ? null : cellRect.left,
+            cellRight: cellRect === null ? null : cellRect.right,
+            circleLeft: rectOf(circle)?.left ?? null,
+            circleRight: rectOf(circle)?.right ?? null,
+            refsRight: rectOf(refs)?.right ?? null,
+            bridge: bridgeRect === null ? null : { left: bridgeRect.left, right: bridgeRect.right }
+          }
+        })
+        return {
+          rows,
+          leftOut: rows.filter((row) => row.hasPrimary && row.circleRight !== null && row.circleRight <= row.cellLeft - 6),
+          rightOut: rows.filter((row) => row.hasPrimary && row.circleLeft !== null && row.circleLeft >= row.cellRight - 0.5)
+        }
+      })
+    const scrolledToEnd = await scrolledConnectorRows()
+    checks.push({
+      name: `${scheme} connector disappears when its node pans past the left edge`,
+      ok: scrolledToEnd.leftOut.length > 0 && scrolledToEnd.leftOut.every((row) => row.bridge === null),
+      detail: {
+        leftOut: scrolledToEnd.leftOut.map((row) => ({ sha: row.sha, circleRight: row.circleRight, bridge: row.bridge }))
+      }
+    })
+    await page.hover('.table-row .graph-cell')
+    await page.mouse.wheel(0, -4000)
+    await page.waitForTimeout(150)
+    const scrolledHome = await scrolledConnectorRows()
+    checks.push({
+      name: `${scheme} connector spans the column when its node pans past the right edge`,
+      ok:
+        scrolledHome.rightOut.length > 0 &&
+        scrolledHome.rightOut.every(
+          (row) =>
+            row.bridge !== null &&
+            row.refsRight !== null &&
+            Math.abs(row.bridge.left - row.refsRight) <= 1 &&
+            Math.abs(row.bridge.right - row.cellRight) <= 1
+        ),
+      detail: {
+        rightOut: scrolledHome.rightOut.map((row) => ({
+          sha: row.sha,
+          cellRight: row.cellRight,
+          refsRight: row.refsRight,
+          circleLeft: row.circleLeft,
+          bridge: row.bridge
+        }))
+      }
     })
     await page.click('[aria-label="Reset column widths"]')
     await page.waitForTimeout(150)
