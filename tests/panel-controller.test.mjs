@@ -414,3 +414,136 @@ test('TC-008 附带：refHighlight 由控制器解析泳道；shaPress 揭示全
   assert.equal(h.getState().revealedSha, 'h1')
   assert.equal(h.getState().highlightSha, null)
 })
+
+// ---- DP-20261130-03 (REQ-004 / REQ-005): column visibility drives the graph.load flag and reload ----
+
+test('TC-005-1 正常：变更列默认隐藏时 graph.load 不带 includeStatistics；恢复为显示时带上', async () => {
+  const hidden = harness({ answers: baseAnswers() })
+  await hidden.controller.loadAll()
+  const hiddenCall = hidden.api.calls.filter((call) => call.name === 'graph.load').at(-1)
+  assert.equal('includeStatistics' in hiddenCall.input, false, '隐藏时不请求统计')
+
+  const shown = harness({ answers: baseAnswers(), storage: { 'layout.visibleColumns': { changes: true } } })
+  await shown.controller.loadAll()
+  assert.equal(shown.getState().visibleColumns.changes, true, '启动恢复显示状态')
+  const shownCall = shown.api.calls.filter((call) => call.name === 'graph.load').at(-1)
+  assert.equal(shownCall.input.includeStatistics, true)
+})
+
+test('TC-004-1 正常：显示变更列持久化并重载当前页（统计随显示请求）', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const before = h.api.calls.filter((call) => call.name === 'graph.load').length
+  await h.controller.toggleColumn('changes')
+  assert.equal(h.getState().visibleColumns.changes, true)
+  const write = (h.api.storageWrites ?? []).at(-1)
+  assert.equal(write.key, 'layout.visibleColumns')
+  assert.deepEqual(write.value, { changes: true })
+  const shownCall = h.api.calls.filter((call) => call.name === 'graph.load').at(-1)
+  assert.equal(shownCall.input.includeStatistics, true, '显示后按统计请求')
+  assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before + 1, '显示即重载当前页')
+})
+
+test('TC-004-2 边界：隐藏变更列只重渲染，不发 graph.load（已有统计随行保留）', async () => {
+  const h = harness({ answers: baseAnswers(), storage: { 'layout.visibleColumns': { changes: true } } })
+  await h.controller.loadAll()
+  const before = h.api.calls.filter((call) => call.name === 'graph.load').length
+  await h.controller.toggleColumn('changes')
+  assert.equal(h.getState().visibleColumns.changes, false)
+  assert.equal((h.api.storageWrites ?? []).at(-1).key, 'layout.visibleColumns', '隐藏仍持久化')
+  assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before, '隐藏不触发请求')
+})
+
+test('TC-004-4 边界：显示变更列的重载保留选中行与变更区', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.rowPress('h1')
+  const seq = h.getState().selectSeq
+  await h.controller.toggleColumn('changes')
+  assert.equal(h.getState().selectedSha, 'h1', '换页式重载会清选中，这里必须保留')
+  assert.equal(h.getState().selectSeq, seq, '不得重跑选择流程')
+})
+
+test('TC-004-3 异常：未知列 id 的 toggleColumn 不持久化也不重载', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const before = h.api.calls.filter((call) => call.name === 'graph.load').length
+  const writesBefore = (h.api.storageWrites ?? []).length
+  await h.controller.toggleColumn('message')
+  assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before)
+  assert.equal((h.api.storageWrites ?? []).length, writesBefore)
+})
+
+// ---- DP-20261130-03 (REQ-006 / REQ-007): worktree icon and notice lifecycle ----
+// REQ-008 (clipboard probe) is out of scope by D-005: the plugin partition denies the async
+// clipboard API, so shaPress keeps the manual-copy notice only (TC-009 is not applicable).
+
+test('TC-006-1 正常：worktreePress 高亮该行与泳道，不写 revealedSha', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.getState().revealedSha, null)
+  h.controller.worktreePress('h1')
+  assert.equal(h.getState().highlightSha, 'h1')
+  assert.equal(h.getState().emphasizeLane, 0, 'h1 在 lane 0')
+  assert.equal(h.getState().revealedSha, null, '工作树图标不揭 SHA')
+})
+
+test('TC-006-2 边界：同一行再次点击取消高亮', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  h.controller.worktreePress('h1')
+  h.controller.worktreePress('h1')
+  assert.equal(h.getState().highlightSha, null)
+  assert.equal(h.getState().emphasizeLane, null)
+})
+
+test('TC-006-3 异常：未知 sha 不抛错且状态不变', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const before = h.getState()
+  h.controller.worktreePress('nope')
+  assert.equal(h.getState(), before, '无法定位泳道时不写任何定位状态')
+})
+
+test('TC-007 提示条：shaPress 揭示完整 SHA，dismissShaReveal 清空提示', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.shaPress('h1')
+  assert.equal(h.getState().revealedSha, 'h1')
+  h.controller.dismissShaReveal()
+  assert.equal(h.getState().revealedSha, null)
+  h.controller.dismissShaReveal()
+  assert.equal(h.getState().revealedSha, null, '无提示时关闭不改变状态')
+})
+
+// ---- DP-20261130-03 (REQ-002): handle double press fits the left column without the pairing state ----
+
+test('TC-002-4 正常：fitColumn 无覆盖时按内容自适应并持久化（datetime 16 字符 → 144）', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  h.controller.fitColumn('datetime')
+  assert.equal(h.getState().colWidths.datetime, 16 * 8 + 16, '16 字符 × CHAR_PX + padding')
+  assert.deepEqual((h.api.storageWrites ?? []).at(-1), { key: 'layout.colWidths', value: { datetime: 144 } })
+})
+
+test('TC-002-5 边界：fitColumn 已有覆盖时还原预设宽度（删除覆盖并持久化）', async () => {
+  const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { author: 120 } } })
+  await h.controller.loadAll()
+  assert.equal(h.getState().colWidths.author, 120, '启动恢复覆盖宽度')
+  h.controller.fitColumn('author')
+  assert.equal(h.getState().colWidths.author, undefined, '二次按压删除覆盖')
+  assert.deepEqual((h.api.storageWrites ?? []).at(-1), { key: 'layout.colWidths', value: {} })
+})
+
+test('TC-002-6 异常：手柄 fit 不写列名配对状态，随后单次列名按压不触发自适应', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  h.controller.fitColumn('sha')
+  const fitted = h.getState().colWidths.sha
+  assert.equal(fitted, 2 * 8 + 16, "短 SHA 'h1' 自适应到内容宽")
+  const writes = (h.api.storageWrites ?? []).length
+  h.controller.colFitPress('sha')
+  assert.equal(h.getState().colWidths.sha, fitted, '单次列名按压只记录配对，不触发第二次自适应')
+  assert.equal((h.api.storageWrites ?? []).length, writes)
+})
+
