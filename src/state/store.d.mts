@@ -33,7 +33,8 @@ export interface PersistedLayout {
 /** Whole panel state. */
 export interface PanelState {
   workspaceId: string | null
-  /** Focused workspace is a folder (never a git repository): the panel shows the not-a-git empty state. */
+  /** Focused workspace is a folder (never a git repository): the panel shows the not-a-git empty state.
+   *  A folder project workspace reaches the frame without an id, so this state's workspaceId is null. */
   folderWorkspace: boolean
   /** Absolute path of the focused workspace (footer first row); null until the host answers. */
   workspacePath: string | null

@@ -345,7 +345,9 @@ export function App(props: AppProps) {
       <WorkspaceLocation
         path={state.workspacePath}
         remoteUrl={state.remoteUrl}
-        loading={state.workspaceId === null}
+        // A folder project workspace has a path but no frame workspace id, so the path itself says
+        // whether the footer has something to show.
+        loading={state.workspacePath === null}
         labels={{
           loading: t.ui.loading,
           copyPath: t.ui.copyPathLabel,

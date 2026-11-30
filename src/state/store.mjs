@@ -145,6 +145,7 @@ export function reduce(state, action) {
       return { ...state, ...sessionResetFields(), workspaceId: null }
     case 'folderWorkspace':
       // The focused workspace is a folder (not git): no repository data, dedicated empty state.
+      // A folder project workspace reaches the frame without an id, so the id may be null.
       return { ...state, workspaceId: action.workspaceId, folderWorkspace: true }
     case 'workspaceLocation':
       // Footer path metadata: null means "not readable" (the footer shows the loading copy).

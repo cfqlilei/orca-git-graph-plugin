@@ -4,9 +4,9 @@
 // surface: ping / repos.scan / branches.list / graph.load / commit.files / file.openDiff /
 // wip.status / workspace.location / repo.remote.
 // The worker runs no git and watches no files: repositories, history, refs, status and remotes come
-// from `host.call('git.*', { workspaceId, repo })`, the focused workspace path from
-// `host.call('workspace.list')`, and file diffs open through the host's editor action, so local,
-// SSH and paired workspaces share one path.
+// from `host.call('git.*', { workspaceId, repo })`, the focused workspace path from the worker's own
+// `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's editor
+// action, so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -157,14 +157,20 @@ export default async function activate(orca) {
     return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
   })
 
-  // Focused workspace path for the footer: `workspace.list` is worker-only, so the row whose id
-  // matches the focused workspaceId exactly supplies the path; anything else is an error.
-  orca.panels.handle('workspace.location', async (input) => {
-    const workspaceId = workspaceOf(input)
+  // Focused workspace path for the footer. The worker resolves the focus itself: the frame
+  // projection strips raw workspace ids (folder project workspaces, whose id embeds the path), so
+  // only the worker sees them. `workspace.readContext` and `workspace.list` agree on that id, and
+  // the row whose id matches exactly supplies the path; no focused workspace or no matching row is
+  // an error.
+  orca.panels.handle('workspace.location', async () => {
+    const context = await orca.host.call('workspace.readContext')
+    if (!context || typeof context.workspaceId !== 'string') {
+      throw new Error('no focused workspace')
+    }
     const list = await orca.host.call('workspace.list', {})
-    const row = list.workspaces.find((item) => item.id === workspaceId)
+    const row = list.workspaces.find((item) => item.id === context.workspaceId)
     if (!row) {
-      throw new Error(`workspace not listed: ${workspaceId}`)
+      throw new Error(`workspace not listed: ${context.workspaceId}`)
     }
     return { path: row.path }
   })

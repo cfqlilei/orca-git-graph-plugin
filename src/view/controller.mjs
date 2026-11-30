@@ -212,14 +212,15 @@ export function createController(ports) {
   }
 
   /**
-   * Footer workspace path for the focused workspace: display-only metadata, so a failed read
-   * leaves `workspacePath` null instead of stopping the graph load (D-001).
-   * @param {string} workspaceId focused workspace id
+   * Footer workspace path for the focused workspace. The worker resolves the focus itself (the
+   * frame context can reach the panel without an id), so the request names no workspace id.
+   * Display-only metadata, so a failed read leaves `workspacePath` null instead of stopping the
+   * graph load (D-001).
    * @param {number} gen workspace generation the call belongs to
    */
-  async function loadWorkspaceLocation(workspaceId, gen) {
+  async function loadWorkspaceLocation(gen) {
     try {
-      const result = await api.request('workspace.location', { workspaceId })
+      const result = await api.request('workspace.location', {})
       if (stale(gen)) {
         return
       }
@@ -341,8 +342,22 @@ export function createController(ports) {
       // Record what this load stands for: the subscription replay and repeated events compare
       // against it, so only a real workspace switch reaches the data plane.
       loadedSignature = workspaceSignature(context)
-      if (!context || typeof context.workspaceId !== 'string') {
+      if (!context) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
+        return
+      }
+      // The path read names no panel-side workspace id: start it before any branch decision so a
+      // context without one (folder project workspace) still gets a path. Each branch dispatches
+      // its reset synchronously right after this, so the answer lands after the reset and survives.
+      const location = loadWorkspaceLocation(gen)
+      // A frame context without a workspace id is a folder project workspace: the frame projection
+      // strips path-bearing raw ids, so the panel cannot name it, and it is never a git repository.
+      // It takes the folder empty state with a null id and the path the worker resolved itself.
+      if (typeof context.workspaceId !== 'string') {
+        dispatch({ type: 'workspaceReset' })
+        remoteLoadedFor = null
+        dispatch({ type: 'folderWorkspace', workspaceId: null })
+        await location
         return
       }
       // A folder workspace is never a git repository and the host refuses every git call on it
@@ -354,12 +369,12 @@ export function createController(ports) {
         remoteLoadedFor = null
         dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
         // The footer still shows the folder path; folder workspaces have no remote row.
-        await loadWorkspaceLocation(context.workspaceId, gen)
+        await location
         return
       }
       dispatch({ type: 'workspace', workspaceId: context.workspaceId })
       // Footer path metadata rides ahead of the probe: a failed read does not stop the load (D-001).
-      await loadWorkspaceLocation(context.workspaceId, gen)
+      await location
       if (stale(gen)) {
         return
       }
