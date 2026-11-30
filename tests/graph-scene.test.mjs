@@ -84,13 +84,16 @@ test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆
   assert.equal(row.y, 0, '首行 y = 0')
   // Node: lane center x, row top + 12, r 3.5, filled with the lane color
   assert.deepEqual(row.circles, [{ cx: 5.5, cy: 12, r: 3.5, fill: PALETTE.lane[0], stroke: null, opacity: 1 }])
-  assert.equal(row.paths.length, 1, '单泳道行应只有一条路径')
-  const [path] = row.paths
-  assert.equal(path.d, 'M 5.5 0 L 5.5 24', '竖线贯穿整行（圆点覆盖中段）')
-  assert.equal(path.color, PALETTE.lane[0], '线与点取同一 colorIndex 色板项')
-  assert.equal(path.strokeWidth, SCENE_GEOMETRY.strokeWidth)
-  assert.equal(path.strokeWidth, 1)
-  assert.equal(path.opacity, 1)
+  assert.equal(row.paths.length, 2, '节点双臂两段：上臂止于圆边框，下臂从圆边框到行底')
+  const [up, down] = row.paths
+  assert.equal(up.d, 'M 5.5 0 L 5.5 8.5', '上臂止于圆点边框（圆心上方 r=3.5）')
+  assert.equal(down.d, 'M 5.5 15.5 L 5.5 24', '下臂起于圆点边框（圆心下方 r=3.5）')
+  for (const path of row.paths) {
+    assert.equal(path.color, PALETTE.lane[0], '线与点取同一 colorIndex 色板项')
+    assert.equal(path.strokeWidth, SCENE_GEOMETRY.strokeWidth)
+    assert.equal(path.strokeWidth, 1)
+    assert.equal(path.opacity, 1)
+  }
 })
 
 test('TC-001-2 边界：跨道边一条 path、单色 = 目标泳道色、含 1/4 圆弧', () => {
@@ -114,8 +117,8 @@ test('TC-001-2 边界：跨道边一条 path、单色 = 目标泳道色、含 1/
   // The node keeps its vertical only: no horizontal arm path remains on the source row
   assert.deepEqual(
     right.rows[0].paths.filter((path) => !path.d.includes('A 4 4')).map((path) => path.d),
-    ['M 5.5 12 L 5.5 24'],
-    '节点只剩竖向臂'
+    ['M 5.5 15.5 L 5.5 24'],
+    '节点只剩向下竖臂，且起于圆点边框'
   )
   // Leftward link mirrors the geometry (sweep 0) and takes the left target lane color
   const left = sceneOf(
@@ -174,11 +177,23 @@ test('TC-001 附带：WIP 节点为空心环取固定 WIP 色，merge 节点为�
   const wipCircle = scene.rows[0].circles[0]
   assert.equal(wipCircle.fill, null, 'WIP 节点为空心环')
   assert.equal(wipCircle.stroke, PALETTE.wip, 'WIP 节点取固定 WIP 色')
-  assert.deepEqual(scene.rows[0].paths[0].d, 'M 5.5 12 L 5.5 24', 'WIP 无上臂：竖线只从节点向下')
+  assert.deepEqual(scene.rows[0].paths[0].d, 'M 5.5 15.5 L 5.5 24', 'WIP 无上臂：竖线只从圆边框向下')
   const mergeCircle = scene.rows[1].circles[0]
   assert.equal(mergeCircle.fill, null, 'merge 节点为空心环')
   assert.equal(mergeCircle.stroke, PALETTE.lane[1], 'merge 环与所在泳道同色')
   assert.equal(scene.rows[2].circles[0].fill, PALETTE.lane[2], '普通节点实心取泳道色')
+})
+
+// ---- DP-20261201-06 (REQ-001): the node's own vertical stops on the circle border. A hollow ring
+// (merge/fork ◎, WIP ○) is transparent inside, so ink reaching the center shows through it ----
+
+test('TC-007-1 正常：节点圆内无泳道线墨迹，双臂止于圆点边框', () => {
+  for (const char of ['●', '◎', '○']) {
+    const scene = sceneOf([{ kind: 'commit', sha: 'n', slots: [{ char, colorIndex: 0, mask: 3 }] }], { slotPx: 11 }, PALETTE)
+    const ys = scene.rows[0].paths.flatMap((path) => pairsOf(path.d).flat().map((point) => point[1]))
+    const inside = ys.filter((y) => y > 12 - SCENE_GEOMETRY.nodeRadius && y < 12 + SCENE_GEOMETRY.nodeRadius)
+    assert.deepEqual(inside, [], `${char} 节点圆内的墨迹端点必须为零`)
+  }
 })
 
 test('TC-001 附带：泳道数取最宽行，槽宽变化只改宽度不改行高', () => {
@@ -275,7 +290,7 @@ test('TC-003-1 正常：章鱼三父行三条 path 三种颜色，长边在前',
   )
   assert.ok(row0.paths[0].d.includes('A 4 4'), '长边先画')
   assert.ok(row0.paths[1].d.includes('A 4 4'), '短边后画')
-  assert.equal(row0.paths[2].d, 'M 5.5 12 L 5.5 24', '节点竖段最后画')
+  assert.equal(row0.paths[2].d, 'M 5.5 15.5 L 5.5 24', '节点竖段最后画，且起于圆点边框')
 })
 
 test('TC-004-1 正常：连接线淡化跟随目标泳道', () => {

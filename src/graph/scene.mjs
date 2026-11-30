@@ -4,8 +4,9 @@
 // Rules:
 // - a cross-lane link draws one path: source dot edge -> row middle line -> quarter arc -> target
 //   lane -> row bottom, with the target lane's color and opacity (one edge, one color)
-// - a node slot draws one vertical through the row (only where its arm mask has that side) and its
-//   circle; the circle is solid for plain commits, hollow for merge/fork rings and the WIP node
+// - a node slot draws its arm segments up to the circle border (one per side present in its arm
+//   mask) and its circle; the circle is solid for plain commits, hollow for merge/fork rings and
+//   the WIP node
 // - a line slot carries vertical arms only: either side draws the full row segment, so adjacent
 //   rows tile without a seam (no cross-lane arm or next-row stub remains)
 // - every path and circle of a non-target lane takes the dim opacity when dimExceptLane is set
@@ -95,9 +96,20 @@ export function sceneOf(lines, geo, palette, opts = {}) {
       const up = (mask & ARM_UP) !== 0
       const down = (mask & ARM_DOWN) !== 0
       if (isNodeChar(slot.char)) {
-        if (up || down) {
+        // The node's own vertical stops on the circle border: a hollow ring (merge/fork ◎, WIP ○)
+        // is transparent inside, so an arm reaching the center shows through the ring.
+        const radius = SCENE_GEOMETRY.nodeRadius
+        if (up) {
           paths.push({
-            d: `M ${x} ${up ? y : bendY} L ${x} ${down ? y + rowPx : bendY}`,
+            d: `M ${x} ${y} L ${x} ${bendY - radius}`,
+            color,
+            strokeWidth: SCENE_GEOMETRY.strokeWidth,
+            opacity
+          })
+        }
+        if (down) {
+          paths.push({
+            d: `M ${x} ${bendY + radius} L ${x} ${y + rowPx}`,
             color,
             strokeWidth: SCENE_GEOMETRY.strokeWidth,
             opacity
