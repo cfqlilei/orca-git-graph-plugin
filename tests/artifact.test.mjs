@@ -149,3 +149,22 @@ test('TC-005-1 异常：产物行淡化只作用于图形列以外的单元格',
   assert.equal(/\.table-row\.dimmed\{opacity:/.test(html), false, '行淡化不得作用整行')
   assert.match(html, /\.table-row\.dimmed>\*:not\(\.graph-cell\)\{opacity:/, '行淡化必须排除图形列')
 })
+
+// ---- DP-20261201-08 (REQ-001 / REQ-002): the refs cell gains the same 4px left inset it already
+// keeps on its right, and the refs header carries a column-level class whose name button starts on
+// the same inset as the badges below. ----
+
+test('TC-001-1 正常：产物含 refs 单元格左内边距与表头对齐规则', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const refsCell = html.match(/\.refs-cell\{([^}]*)\}/)
+  assert.notEqual(refsCell, null, '产物应含 .refs-cell 规则')
+  assert.equal(refsCell[1].includes('padding-left:4px'), true, 'refs 单元格应有 4px 左内边距')
+  assert.match(html, /\.col-head-refs \.col-name\{[^}]*padding-left:4px/, 'refs 表头应挂列级类名并带同一左内边距')
+})
+
+test('TC-001-2 边界：产物保留 refs 单元格右内边距', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const refsCell = html.match(/\.refs-cell\{([^}]*)\}/)
+  assert.notEqual(refsCell, null, '产物应含 .refs-cell 规则')
+  assert.equal(refsCell[1].includes('padding-right:4px'), true, 'refs 单元格应保留 4px 右内边距')
+})

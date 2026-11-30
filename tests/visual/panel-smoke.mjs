@@ -552,6 +552,40 @@ try {
         refsMetrics.long.scrollWidth > refsMetrics.long.clientWidth,
       detail: refsMetrics
     })
+    // Refs left inset (DP-20261201-08, TC-002): the refs cell reserves 4px on its left, so the first
+    // badge starts 4px inside the upper body's content edge; the refs header name button carries the
+    // same 4px inset, keeping the column name aligned with the badges below it.
+    const refsInset = await page.evaluate(() => {
+      const body = document.querySelector('.upper-body')
+      const bodyRect = body.getBoundingClientRect()
+      const contentLeft = bodyRect.left + body.clientLeft + parseFloat(getComputedStyle(body).paddingLeft)
+      const row = [...document.querySelectorAll('.table-row')].find((candidate) => {
+        const first = candidate.querySelector('.refs-cell')?.firstElementChild ?? null
+        return first !== null && first.classList.contains('badge')
+      })
+      const cell = row?.querySelector('.refs-cell') ?? null
+      const badge = cell?.firstElementChild ?? null
+      const headName = document.querySelector('.col-head-refs .col-name')
+      const headPadding = headName === null ? null : parseFloat(getComputedStyle(headName).paddingLeft)
+      return {
+        paddingLeft: cell === null ? null : getComputedStyle(cell).paddingLeft,
+        badgeInset: badge === null ? null : badge.getBoundingClientRect().left - contentLeft,
+        headGap:
+          headName === null || badge === null
+            ? null
+            : headName.getBoundingClientRect().left + headPadding - badge.getBoundingClientRect().left
+      }
+    })
+    checks.push({
+      name: `${scheme} refs cell left inset`,
+      ok: refsInset.paddingLeft === '4px' && refsInset.badgeInset !== null && Math.abs(refsInset.badgeInset - 4) <= 1,
+      detail: refsInset
+    })
+    checks.push({
+      name: `${scheme} refs header aligns with its content`,
+      ok: refsInset.headGap !== null && Math.abs(refsInset.headGap) <= 1,
+      detail: refsInset
+    })
     // Branch badge status icons (DP-20261201-05, TC-007-1/2): cloud → check → folder inside the
     // main badge and the WIP row's badge, each a currentColor stroke SVG with no text node; the
     // slash-named long branch is a local branch (accent) without any status icon.
