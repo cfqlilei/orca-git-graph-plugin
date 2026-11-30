@@ -193,8 +193,9 @@ export function reduce(state, action) {
       // together, and the load kind returns to idle. Appends, prepends and statistics
       // re-fetches keep the refs highlight, the expanded refs row, the emphasized lane and the
       // selection: those refs are still inside the window (REQ-013). Only the reset paths
-      // (repository load, first search block) pass resetView, which clears the three and re-derives
-      // the branch anchor highlight from the new window; the selection stays with the caller.
+      // (repository load, first search block) pass resetView, which clears the transient highlight
+      // trio; a branch focus is derived from branchFilter, so no window carries an anchor highlight
+      // of its own, and the selection stays with the caller.
       const next = {
         ...state,
         blocks: action.blocks,
@@ -204,7 +205,7 @@ export function reduce(state, action) {
         loadingKind: null
       }
       if (action.resetView === true) {
-        next.highlightSha = action.highlightSha ?? null
+        next.highlightSha = null
         next.expandedRefsSha = null
         next.emphasizeLane = null
       }
@@ -215,7 +216,25 @@ export function reduce(state, action) {
     case 'wipLoaded':
       return { ...state, wip: action.wip }
     case 'branchSwitch':
-      return { ...state, branchFilter: action.branch }
+      // A branch anchor restarts the session: the previous filter's search, selection, lower
+      // region and transient highlight do not belong to the new branch's window. The repository,
+      // its branch list and the layout memory stay (the pickers still need them).
+      return {
+        ...state,
+        branchFilter: action.branch,
+        search: '',
+        searchInvalid: false,
+        searchError: '',
+        selectedSha: null,
+        highlightSha: null,
+        emphasizeLane: null,
+        expandedRefsSha: null,
+        revealedSha: null,
+        files: idleFiles(),
+        selectedFile: null,
+        openError: null,
+        collapsedDirs: new Set()
+      }
     case 'loading':
       return { ...state, loading: action.loading }
     case 'error':

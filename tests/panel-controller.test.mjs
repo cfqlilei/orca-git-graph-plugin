@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createController } from '../src/view/controller.mjs'
 import { initialPanelState, restorePanelState } from '../src/state/store.mjs'
+import { rowsOf } from '../src/state/rows.mjs'
+import { wipVisibleOf } from '../src/state/select.mjs'
 import { spanOf, windowStartOf } from '../src/logic/window.mjs'
 import { layoutLanes } from '../src/logic/lane-layout.mjs'
 import { LANE_PALETTE_SIZE } from '../src/graph/palette.mjs'
@@ -304,7 +306,8 @@ test('TC-008-2 附：切分支带定位高亮；切仓库重置分支/搜索/选
   const graphCall = h.api.calls.filter((call) => call.name === 'graph.load').at(-1)
   assert.equal(graphCall.input.refs, 'feature')
   assert.equal(h.getState().branchFilter, 'feature')
-  assert.equal(h.getState().highlightSha, null, 'branches.list 无 feature 分支 → 无高亮')
+  assert.equal(h.getState().highlightSha, null, '窗口高亮改由 branchFilter 派生，状态里不再写入')
+  assert.equal(h.getState().selectedSha, 'h1', '分支不在列表时退回 HEAD 行')
   h.timers.flush()
   await new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -313,6 +316,58 @@ test('TC-008-2 附：切分支带定位高亮；切仓库重置分支/搜索/选
   assert.equal(h.getState().search, '')
   assert.equal(h.getState().branchFilter, 'all')
   assert.equal(h.getState().selectedSha, 'h1')
+})
+
+test('TC-014-1 正常：切具体分支锚定 tip、清空搜索并隐藏 WIP', async () => {
+  const answers = baseAnswers({
+    'branches.list': {
+      branches: [
+        { name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null },
+        { name: 'feature', sha: 'f1', isHead: false, ahead: 0, behind: 0, worktree: null }
+      ],
+      tags: []
+    },
+    'graph.load': (input) => ({
+      commits:
+        input.refs === 'feature'
+          ? [
+              { sha: 'f1', parents: ['h0'], refs: ['feature'], message: 'feature work', author: 'A', email: 'a', date: '', statistics: null },
+              { sha: 'h0', parents: [], refs: [], message: 'root', author: 'A', email: 'a', date: '', statistics: null }
+            ]
+          : [{ sha: 'h1', parents: [], refs: ['main'], message: 'main work', author: 'A', email: 'a', date: '', statistics: null }],
+      nextCursor: null,
+      revision: 'r'
+    }),
+    'wip.status': {
+      files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
+      summary: { add: 0, mod: 1, del: 0 },
+      branchInfo: { head: 'h1', ahead: 0, behind: 0 }
+    }
+  })
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP', '前置：全部分支档显示 WIP 行')
+  h.controller.searchInput('abc')
+  await h.controller.switchBranch('feature')
+  const state = h.getState()
+  assert.equal(graphCalls(h).at(-1).input.refs, 'feature', '窗口锚定具体分支')
+  assert.equal(state.branchFilter, 'feature')
+  assert.equal(state.search, '', '切分支清空搜索')
+  assert.equal(state.selectedSha, 'f1', '默认选中分支 tip')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['f1', 'h0'], '窗口从该分支 tip 起步')
+  const head = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+  assert.equal(wipVisibleOf(state.wip, head, state.branchFilter), false, '具体分支档不显示 WIP')
+  const rows = rowsOf(state.commits, {
+    headSha: head,
+    branchList: state.branchList,
+    repoBranch: 'main',
+    wip: state.wip,
+    wipVisible: wipVisibleOf(state.wip, head, state.branchFilter),
+    wipLabel: 'Working changes'
+  })
+  assert.equal(rows.some((row) => row.kind === 'wip'), false, '行模型无 WIP 行')
+  const files = h.api.calls.filter((call) => call.name === 'commit.files').at(-1)
+  assert.equal(files.input.sha, 'f1', '下区加载 tip 的文件')
 })
 
 test('TC-001-1/TC-006-1 正常：loadOlderBlock 以 windowEnd 为 cursor、200 为 limit 追加更旧块', async () => {
@@ -808,7 +863,7 @@ test('TC-013-2 边界：前插与统计重拉同样保留三者与选中行', as
   assert.equal(refetched.selectedSha, 'c0')
 })
 
-test('TC-013-3 异常：切分支与搜索首载清除三者（分支锚点高亮重新计算）', async () => {
+test('TC-013-3 异常：切分支与搜索首载清除三者（高亮改由 branchFilter 派生）', async () => {
   const h = harness({ answers: endlessWithHeadAnswers() })
   await h.controller.loadAll()
   h.controller.worktreePress('c0')
@@ -816,7 +871,7 @@ test('TC-013-3 异常：切分支与搜索首载清除三者（分支锚点高�
   assert.equal(h.getState().emphasizeLane, 0, '前置：泳道强调已设置')
   await h.controller.switchBranch('feature')
   const branch = h.getState()
-  assert.equal(branch.highlightSha, null, '无锚点匹配时旧高亮不残留')
+  assert.equal(branch.highlightSha, null, '状态里不再写分支锚点高亮')
   assert.equal(branch.expandedRefsSha, null, '展开行清空')
   assert.equal(branch.emphasizeLane, null, '泳道强调清空')
   h.controller.worktreePress('c0')
@@ -1409,13 +1464,15 @@ test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重�
   let context = contextOf('ws-1')
   const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
   await h.controller.loadAll()
+  // A branch anchor clears the session by itself (TC-014-1), so the search precondition is set
+  // after the switch; the assertion below still proves the workspace switch clears it.
+  await h.controller.switchBranch('feature')
+  assert.equal(h.getState().branchFilter, 'feature', '前置：分支筛选已存在')
+  assert.equal(h.getState().files.status, 'ready', '前置：下区已就绪')
   h.controller.searchInput('commit-ws-1')
   h.timers.flush()
   await flush()
-  await h.controller.switchBranch('feature')
   assert.equal(h.getState().search, 'commit-ws-1', '前置：搜索词已存在')
-  assert.equal(h.getState().branchFilter, 'feature', '前置：分支筛选已存在')
-  assert.equal(h.getState().files.status, 'ready', '前置：下区已就绪')
   context = contextOf('ws-2')
   h.controller.onWorkspaceChanged({ context })
   await flush()

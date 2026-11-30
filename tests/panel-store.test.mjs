@@ -94,7 +94,7 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   assert.equal(loaded.hasMoreOlder, true)
   assert.equal(loaded.windowSeed, null)
   assert.equal(loaded.loadingKind, null, '落地复位加载种类')
-  assert.equal(loaded.highlightSha, 'h2')
+  assert.equal(loaded.highlightSha, null, 'windowLoaded 不再写一次性高亮（聚焦由 branchFilter 派生）')
 
   const highlighted = reduce(loaded, { type: 'refHighlight', sha: 'h1', lane: 1 })
   const expanded = reduce(highlighted, { type: 'toggleRefsExpand', sha: 'h1' })
@@ -166,6 +166,46 @@ test('TC-008-1 附：仓库/分支切换重置会话状态', () => {
   assert.equal(switched.highlightSha, null)
   assert.equal(switched.search, '')
   assert.equal(switched.files.status, 'idle')
+})
+
+test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留分支列表与布局', () => {
+  const branchList = [
+    { name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null },
+    { name: 'feature', sha: 'f1', isHead: false, ahead: 0, behind: 0, worktree: null }
+  ]
+  const dirty = run([
+    { type: 'repoLoaded', repoKey: '', branchList },
+    { type: 'setWidthPreset', preset: 'wide' },
+    { type: 'setColWidth', colId: 'refs', width: 200 },
+    { type: 'windowLoaded', blocks: [{ start: 0, raw: 200, commits: [{ sha: 'h1', parents: [] }] }], commits: [{ sha: 'h1', parents: [] }], hasMoreOlder: false, windowSeed: null },
+    { type: 'searchInput', value: 'abc' },
+    { type: 'searchInvalid', error: 'bad regex' },
+    { type: 'selectRow', sha: 'h1' },
+    { type: 'refHighlight', sha: 'h1', lane: 0 },
+    { type: 'toggleRefsExpand', sha: 'h1' },
+    { type: 'shaPress', sha: 'h1', wipSha: 'WIP', wipLabel: 'Working changes' },
+    { type: 'filesLoaded', files: [{ path: 'a.txt', status: 'M' }], summary: null },
+    { type: 'selectFile', path: 'a.txt' },
+    { type: 'openFileDiffFailed', error: 'boom' },
+    { type: 'toggleDir', path: 'src' }
+  ])
+  const next = reduce(dirty, { type: 'branchSwitch', branch: 'feature' })
+  assert.equal(next.branchFilter, 'feature', '筛选项切到具体分支')
+  assert.equal(next.search, '', '搜索词清空')
+  assert.equal(next.searchInvalid, false, '非法搜索标记清空')
+  assert.equal(next.searchError, '', '搜索错误清空')
+  assert.equal(next.selectedSha, null, '旧选中清空（默认选中由控制器重新落位）')
+  assert.equal(next.highlightSha, null, '临时高亮清空')
+  assert.equal(next.emphasizeLane, null, '泳道强调清空')
+  assert.equal(next.expandedRefsSha, null, '展开行清空')
+  assert.equal(next.revealedSha, null, 'SHA 提示清空')
+  assert.equal(next.files.status, 'idle', '下区文件清空')
+  assert.equal(next.selectedFile, null)
+  assert.equal(next.openError, null)
+  assert.equal(next.collapsedDirs.size, 0)
+  assert.deepEqual(next.branchList, branchList, '分支列表保留（下拉仍要展示）')
+  assert.equal(next.widthPreset, 'wide', '布局记忆保留')
+  assert.deepEqual(next.colWidths, { refs: 200 })
 })
 
 test('TC-008-2 附：持久化恢复（六个布局键；缺失或非法值走默认）', () => {
@@ -514,17 +554,17 @@ test('TC-013-2 边界：前插与统计重拉（同一 windowLoaded 形状）同
   assert.equal(refetched.expandedRefsSha, 'h1')
 })
 
-test('TC-013-3 异常：resetView 的首载清除三者并重新计算分支锚点高亮（选中由重置路径处理）', () => {
+test('TC-013-3 异常：resetView 的首载清空临时高亮三者（锚点高亮改由 branchFilter 派生）', () => {
   const before = viewStateWithWindow()
   const reset = reduce(before, {
     ...snapshotAction([{ start: 0, raw: 200, commits: [] }]),
     resetView: true,
     highlightSha: 'anchor'
   })
-  assert.equal(reset.highlightSha, 'anchor', '重置路径的分支锚点高亮生效')
+  assert.equal(reset.highlightSha, null, '重置路径清空临时高亮，动作里的旧锚点字段被忽略')
   assert.equal(reset.expandedRefsSha, null, '展开行清空')
   assert.equal(reset.emphasizeLane, null, '泳道强调清空')
   assert.equal(reset.selectedSha, 'h1', '选中不在 reducer 内清除（由重置路径 selectRow/clearSelection 处理）')
   const plain = reduce(before, { ...snapshotAction(before.blocks), resetView: true })
-  assert.equal(plain.highlightSha, null, '无锚点时高亮清空')
+  assert.equal(plain.highlightSha, null, '无锚点时同样清空')
 })

@@ -21,7 +21,7 @@ import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
-import { autofitRowsOf, layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
+import { autofitRowsOf, branchFocusOf, layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
 import { rowsOf } from '../state/rows.mjs'
 import { loadGraphInput } from '../host/api.mjs'
 
@@ -342,17 +342,16 @@ export function createController(ports) {
       return
     }
     dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches })
-    let highlightSha = null
-    if (branch !== 'all' && branch !== 'current') {
-      highlightSha = branchesResult.branches.find((item) => item.name === branch)?.sha ?? null
-    }
     dispatch({ type: 'wipLoaded', wip: wipResult })
-    // A repository/branch anchor restarts the window: the reset drops the refs highlight, the
-    // expanded refs row, the lane emphasis of the previous window (REQ-013) and every block seed.
+    // A repository/branch anchor restarts the window: the reset drops the expanded refs row, the
+    // lane emphasis of the previous window (REQ-013) and every block seed.
     resetSeeds()
     const block = blockOf(graphResult, 0)
     const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
     const wipVisible = wipVisibleOf(wipResult, head, branch)
+    // A concrete branch focuses its tip (derived in the view from branchFilter, never stored);
+    // all/current have no focus and keep the WIP → HEAD → first-row default selection.
+    const focus = branchFocusOf(branch, branchesResult.branches)
     seedByStart.set(0, null)
     tailSeed = seedAfterBlock(block, null, wipVisible, head)
     dispatch({
@@ -361,13 +360,12 @@ export function createController(ports) {
       commits: graphResult.commits,
       hasMoreOlder: graphResult.nextCursor !== null,
       windowSeed: windowSeedOf([block]),
-      highlightSha,
       resetView: true
     })
     if (stale(gen)) {
       return
     }
-    const target = wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null)
+    const target = focus?.sha ?? (wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null))
     if (target !== null) {
       await selectRow(target, gen)
     } else {
