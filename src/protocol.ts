@@ -31,14 +31,8 @@ export interface CommitRow {
   email: string
   /** Strict ISO timestamp. */
   date: string
-  /** Changed file count; null when the host page carries no statistics (no made-up zero). */
-  files: number | null
-  /** Total added lines; null when unknown. */
-  add: number | null
-  /** Total modified lines; null when unknown. */
-  mod: number | null
-  /** Total deleted lines; null when unknown. */
-  del: number | null
+  /** Per-commit line statistics; null when the host page carries none (merge/empty commits). */
+  statistics: { files: number; insertions: number; deletions: number } | null
 }
 
 /** Hunk slice (commit.diff output row). */

@@ -36,6 +36,25 @@ function chunksOf(out) {
   return out.split('\0').filter((chunk) => chunk !== '')
 }
 
+/**
+ * Line statistics of one commit, as the host's `--shortstat` answers them: `{files, insertions,
+ * deletions}`, or null when git prints no shortstat (merge commits and empty commits do not).
+ * @param {string} repoPath repository root
+ * @param {string} sha commit sha
+ */
+async function statisticsOf(repoPath, sha) {
+  const out = await git(repoPath, 'diff-tree', '--no-commit-id', '--root', '-r', '--shortstat', sha)
+  const match = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(out)
+  if (match === null) {
+    return null
+  }
+  return {
+    files: Number(match[1]),
+    insertions: match[2] === undefined ? 0 : Number(match[2]),
+    deletions: match[3] === undefined ? 0 : Number(match[3])
+  }
+}
+
 /** Commits the repository log of one ref scope yields, as host git.history commits. */
 async function historyOf(repoPath, params) {
   const limit = Math.min(Math.max(params.limit ?? 50, 1), 500)
@@ -69,7 +88,16 @@ async function historyOf(repoPath, params) {
         refs
       }
     })
-  return { commits: commits.slice(0, limit), hasMore: commits.length > limit }
+  const page = commits.slice(0, limit)
+  if (params.includeStatistics === true) {
+    // The host only computes --shortstat when the caller asks for it (plan §6.3.3)
+    await Promise.all(
+      page.map(async (commit) => {
+        commit.statistics = await statisticsOf(repoPath, commit.sha)
+      })
+    )
+  }
+  return { commits: page, hasMore: commits.length > limit }
 }
 
 /** Branch → worktree root path map from `git worktree list --porcelain`. */

@@ -11,6 +11,7 @@ import {
   scalePx
 } from '../logic/table-metrics.mjs'
 import { clipTextByUnits, ellipsizeLabel } from '../logic/refs-cell.mjs'
+import { changesTextOf } from '../logic/changes-cell.mjs'
 import { workerSearchFields } from '../logic/search-matcher.mjs'
 
 /**
@@ -34,6 +35,36 @@ export function colWidthOf(colWidths, colId, widthScale) {
  */
 export function graphColumnWidth(laneCount, slotPx) {
   return laneCount * slotPx + 8
+}
+
+/**
+ * Rendered graph column width: the lane geometry, widened by a finite drag override so lanes
+ * added later never clip (a tier switch clears the override, keeping one geometry source).
+ * @param {number} laneCount lanes on the page
+ * @param {number} slotPx lane tier slot width
+ * @param {number | null | undefined} overridePx persisted drag width
+ * @returns {number}
+ */
+export function graphWidthOf(laneCount, slotPx, overridePx) {
+  const geometry = graphColumnWidth(laneCount, slotPx)
+  return typeof overridePx === 'number' && Number.isFinite(overridePx) ? Math.max(geometry, overridePx) : geometry
+}
+
+/**
+ * Rows the double-press autofit measures: one string per column id, changes included (the
+ * changes-cell formatter is the single text source the cell render also uses).
+ * @param {Array<object>} rows table row view models
+ * @returns {Array<Record<string, string>>}
+ */
+export function autofitRowsOf(rows) {
+  return rows.map((row) => ({
+    refs: row.refs.join(' '),
+    message: row.message,
+    author: row.author,
+    datetime: row.datetime,
+    sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7),
+    changes: changesTextOf(row)
+  }))
 }
 
 /**

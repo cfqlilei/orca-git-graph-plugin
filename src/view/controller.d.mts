@@ -45,6 +45,8 @@ export interface PanelController {
   toggleDir(path: string): void
   setWidthPreset(preset: string): Promise<void>
   setColWidth(colId: string, width: number | null): Promise<void>
+  /** Clear every column-width override and persist the empty map. */
+  resetColWidths(): Promise<void>
   toggleUpperCollapsed(): Promise<void>
   toggleLowerCollapsed(): Promise<void>
   setFileView(view: 'tree' | 'list'): Promise<void>

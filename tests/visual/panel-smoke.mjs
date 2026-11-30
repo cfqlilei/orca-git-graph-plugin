@@ -72,7 +72,7 @@ function frameStubScript() {
     const errors = []
     window.__errors = errors
     window.orca = Object.freeze({
-      api: { major: 1, minor: 11 },
+      api: { major: 1, minor: 12 },
       locale: 'en',
       host: {
         has: (name) => name === 'plugin.request' || name === 'workspace.readContext' || name === 'git.history',
@@ -146,6 +146,24 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    // Keyboard resize evidence (TC-010-2): the first header handle widens its column by one step
+    const templateBefore = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    await page.focus('.col-resize')
+    await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(100)
+    const templateAfter = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    // Pointer drag evidence (TC-010-1): drag the datetime handle (5th of 7) 20px to the right
+    const handle = await page.locator('.col-resize').nth(4).boundingBox()
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(handle.x + handle.width / 2 + 20, handle.y + handle.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    const templateDragged = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    // Reset entry (TC-010-3): the toolbar button clears every override back to the preset widths
+    await page.click('[aria-label="Reset column widths"]')
+    await page.waitForTimeout(100)
+    const templateReset = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
     // Select the file in the tree so the diff view paints, then let the slice answer land
     await page.click('.file-row')
     await page.waitForSelector('.diff-row', { timeout: 15000 })
@@ -158,6 +176,8 @@ try {
       const circle = svg?.querySelector('circle')
       return {
         rows: document.querySelectorAll('.table-row').length,
+        resizeHandles: document.querySelectorAll('.col-resize').length,
+        changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].map((cell) => cell.textContent),
         svgPaths: document.querySelectorAll('.graph-cell svg path').length,
         svgCircles: document.querySelectorAll('.graph-cell svg circle').length,
         firstPathStroke: path ? getComputedStyle(path).stroke : null,
@@ -169,7 +189,7 @@ try {
       }
     })
     await page.screenshot({ path: out, fullPage: false })
-    results.push({ scheme, out, ...stats, consoleErrors })
+    results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, ...stats, consoleErrors })
     await page.close()
   }
   await browser.close()

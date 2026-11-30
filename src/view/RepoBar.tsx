@@ -31,6 +31,7 @@ export interface RepoBarProps {
     widthCompact: string
     widthNormal: string
     widthWide: string
+    resetWidths: string
   }
   repoLabelOf: (repo: { name: string; relPath: string }) => string
   onRepoChange: (key: string) => void
@@ -40,6 +41,7 @@ export interface RepoBarProps {
   onCaseToggle: () => void
   onRegexToggle: () => void
   onWidthPresetChange: (preset: string) => void
+  onResetWidths: () => void
 }
 
 /** Select option value standing for the root repository (its real key is '', which a select refuses). */
@@ -120,6 +122,15 @@ export function RepoBar(props: RepoBarProps) {
         <option value="normal">{props.labels.widthNormal}</option>
         <option value="wide">{props.labels.widthWide}</option>
       </select>
+      <button
+        type="button"
+        className="icon-button"
+        title={props.labels.resetWidths}
+        aria-label={props.labels.resetWidths}
+        onClick={props.onResetWidths}
+      >
+        ⟲
+      </button>
     </div>
   )
 }

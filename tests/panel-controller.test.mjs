@@ -121,7 +121,7 @@ function baseAnswers(overrides = {}) {
       branches: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }],
       tags: []
     },
-    'graph.load': { commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', files: 1, add: 1, mod: 0, del: 0 }], nextCursor: null, revision: 'r' },
+    'graph.load': { commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', statistics: { files: 1, insertions: 1, deletions: 0 } }], nextCursor: null, revision: 'r' },
     'wip.status': { files: [], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null },
     'commit.files': { files: [{ path: 'a.txt', status: 'M', add: 1, del: 1 }], summary: { add: 1, mod: 1, del: 0 } },
     'commit.diff': { hunks: [{ header: '@@ -1 +1 @@', lines: ['-a', '+b'] }], hasMore: false, cursor: null, truncated: false },
@@ -218,7 +218,7 @@ test('TC-008-2 附：双向分页（older 用 nextCursor，newer 回退一页）
   const h = harness({
     answers: baseAnswers({
       'graph.load': (input) => ({
-        commits: [{ sha: `c${input.cursor}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', files: null, add: null, mod: null, del: null }],
+        commits: [{ sha: `c${input.cursor}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
         nextCursor: input.cursor + 50,
         revision: 'r'
       })
@@ -274,9 +274,32 @@ test('TC-010 正常：布局动作持久化到 storage，启动时按存储恢�
   const writes = h.api.storageWrites ?? []
   assert.deepEqual(
     writes.map((write) => write.key),
-    ['layout.widthPreset', 'layout.laneTier', 'layout.colWidths', 'layout.upperCollapsed', 'layout.fileView']
+    ['layout.widthPreset', 'layout.laneTier', 'layout.colWidths', 'layout.colWidths', 'layout.upperCollapsed', 'layout.fileView']
   )
   assert.equal(writes.at(-1).value, 'list')
+})
+
+test('TC-009-2 边界：resetColWidths 清空全部键（含 graph）并持久化空对象', async () => {
+  const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { refs: 200, graph: 140 } } })
+  await h.controller.loadAll()
+  assert.deepEqual(h.getState().colWidths, { refs: 200, graph: 140 }, '启动恢复全部列宽覆盖')
+  await h.controller.resetColWidths()
+  assert.deepEqual(h.getState().colWidths, {})
+  const write = (h.api.storageWrites ?? []).at(-1)
+  assert.equal(write.key, 'layout.colWidths')
+  assert.deepEqual(write.value, {})
+})
+
+test('TC-009-3 异常：切换泳道档位清除 graph 覆盖并同时持久化档位与列宽', async () => {
+  const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { graph: 140, refs: 200 } } })
+  await h.controller.loadAll()
+  await h.controller.cycleLaneTier(2)
+  assert.equal(h.getState().laneTier, 1)
+  assert.equal('graph' in h.getState().colWidths, false, '档位是 graph 列唯一几何来源，覆盖被清除')
+  assert.equal(h.getState().colWidths.refs, 200, '其他列的覆盖不受影响')
+  const writes = h.api.storageWrites ?? []
+  assert.deepEqual(writes.map((write) => write.key), ['layout.laneTier', 'layout.colWidths'])
+  assert.deepEqual(writes.at(-1).value, { refs: 200 })
 })
 
 test('TC-010 异常：storage 读写失败保留内存值并给出偏好提示，不抛到调用方', async () => {
@@ -349,8 +372,8 @@ test('TC-009-3 异常：过期响应（已切换选中行）丢弃，不覆盖�
     answers: baseAnswers({
       'graph.load': {
         commits: [
-          { sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', files: 1, add: 1, mod: 0, del: 0 },
-          { sha: 'h2', parents: ['h1'], refs: [], message: 'second', author: 'A', email: 'a@e', date: '2026-11-01T09:00:00+08:00', files: 1, add: 1, mod: 0, del: 0 }
+          { sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '2026-11-01T10:00:00+08:00', statistics: { files: 1, insertions: 1, deletions: 0 } },
+          { sha: 'h2', parents: ['h1'], refs: [], message: 'second', author: 'A', email: 'a@e', date: '2026-11-01T09:00:00+08:00', statistics: { files: 1, insertions: 1, deletions: 0 } }
         ],
         nextCursor: null,
         revision: 'r'

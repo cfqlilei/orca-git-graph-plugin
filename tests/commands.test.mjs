@@ -66,6 +66,7 @@ async function handlersFor(repo) {
   const { host, calls } = createGitBackedHost(repo)
   const handlers = new Map()
   await activate({
+    api: { major: 1, minor: 12 },
     panels: {
       handle: (name, handler) => {
         handlers.set(name, handler)
@@ -103,9 +104,8 @@ test('TC-006-1 正常：分叉+合并的 graph.load 返回 parents/refs/作者/�
   assert.equal(c2Row.message, 'feat: 新增 b')
   assert.equal(c2Row.author, '测试作者')
   assert.match(c2Row.date, /^2026-11-01T\d{2}:\d{2}:\d{2}\+\d{2}:\d{2}$/)
-  // The host history page carries no per-commit statistics: counts stay null (no made-up zero)
-  assert.equal(c2Row.files, null)
-  assert.equal(c2Row.add, null)
+  // Per-commit statistics ride along when the worker asks for them (graph.load always does)
+  assert.deepEqual(c2Row.statistics, { files: 1, insertions: 2, deletions: 0 })
 })
 
 test('TC-006-1 正常：commit.files 与宿主提交对比一致（合并提交）', async () => {

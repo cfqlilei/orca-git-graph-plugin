@@ -67,6 +67,8 @@ export interface Strings {
     widthCompact: string
     widthNormal: string
     widthWide: string
+    resetWidths: string
+    resizeHandle: string
     prefSaveWarningTitle: string
     prefReadFailed: string
   }

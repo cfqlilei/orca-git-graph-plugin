@@ -3,15 +3,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  autofitRowsOf,
   colWidthOf,
   filterRowsBySearch,
   graphColumnWidth,
+  graphWidthOf,
   layoutInputOf,
   messageTextOf,
   refsAuxPx,
   searchParamOf,
   wipVisibleOf
 } from '../src/state/select.mjs'
+import { changesTextOf } from '../src/logic/changes-cell.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
 
 /** Row fixture (TableRowVM-shaped). */
@@ -23,10 +26,9 @@ function row(sha, overrides = {}) {
     refs: [],
     message: `msg ${sha}`,
     author: 'Alice',
-    files: 0,
-    add: 0,
-    mod: 0,
-    del: 0,
+    files: null,
+    insertions: null,
+    deletions: null,
     isHead: false,
     ahead: null,
     behind: null,
@@ -101,4 +103,59 @@ test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，g
   assert.equal(messageTextOf('short', { fitWidth: 200 }), 'short')
   const grow = messageTextOf('x'.repeat(100), { fitWidth: null })
   assert.equal(Array.from(grow).length, 64, 'grow 模式上限 64 字符')
+})
+
+// ---- DP-20261130-02 (REQ-007 / REQ-008): graph width override and autofit row projection ----
+
+test('TC-012-1 正常：无覆盖时 graph 宽为泳道几何宽（laneCount × slotPx + 8）', () => {
+  assert.equal(graphWidthOf(0, 11, undefined), 8)
+  assert.equal(graphWidthOf(5, 11, undefined), 63)
+  assert.equal(graphWidthOf(5, 16, null), 88)
+})
+
+test('TC-012-2 边界：覆盖小于几何宽时取几何宽，更大时取覆盖', () => {
+  assert.equal(graphWidthOf(5, 11, 40), 63, '泳道变多后覆盖不得裁切图形')
+  assert.equal(graphWidthOf(5, 11, 120), 120)
+})
+
+test('TC-012-3 异常：非数字覆盖按无覆盖处理', () => {
+  assert.equal(graphWidthOf(5, 11, NaN), 63)
+  assert.equal(graphWidthOf(5, 11, Infinity), 63)
+  assert.equal(graphWidthOf(5, 11, '90'), 63)
+})
+
+test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesTextOf 一致', () => {
+  const rows = [
+    row('abcdef1234567890', {
+      refs: ['HEAD -> main', 'main'],
+      message: 'fix: x',
+      author: 'Alice',
+      datetime: '2026/11/01 10:00',
+      files: 5,
+      insertions: 120,
+      deletions: 34
+    })
+  ]
+  const [projected] = autofitRowsOf(rows)
+  assert.deepEqual(projected, {
+    refs: 'HEAD -> main main',
+    message: 'fix: x',
+    author: 'Alice',
+    datetime: '2026/11/01 10:00',
+    sha: 'abcdef1',
+    changes: '5 +120 -34'
+  })
+  assert.equal(projected.changes, changesTextOf(rows[0]))
+})
+
+test('TC-013-2 边界：无统计行 changes 为空串，WIP 行 sha 显示 WIP', () => {
+  const [empty] = autofitRowsOf([row('abc1234')])
+  assert.equal(empty.changes, '')
+  const [wip] = autofitRowsOf([row('WIP', { kind: 'wip', files: 2, insertions: 3, deletions: 1 })])
+  assert.equal(wip.sha, 'WIP')
+  assert.equal(wip.changes, '2 +3 -1')
+})
+
+test('TC-013-3 异常：空行列表返回空数组', () => {
+  assert.deepEqual(autofitRowsOf([]), [])
 })

@@ -57,8 +57,8 @@ test('TC-004-2 边界：收缩触底时取列独立收缩地板而非全局 48',
 
 // ---- UI layout revamp 2 (P1): shrink floors replace the content lower bounds (REQ-001) ----
 
-test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes40', () => {
-  assert.deepEqual(MIN_WIDTHS, { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 })
+test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes64', () => {
+  assert.deepEqual(MIN_WIDTHS, { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 64 })
 })
 
 test('TC-001-1 正常：scalePx 四舍五入且收缩后不低于新地板', () => {
@@ -75,9 +75,15 @@ test('TC-001-1 正常：scalePx 四舍五入且收缩后不低于新地板', () 
 })
 
 test('TC-001-3 异常：预置档之外的极端 scale 也被地板 clamp', () => {
-  assert.equal(scalePx(BASE_WIDTHS.changes, 0.1, MIN_WIDTHS.changes), 40)
+  assert.equal(scalePx(BASE_WIDTHS.changes, 0.1, MIN_WIDTHS.changes), 64)
   assert.equal(scalePx(BASE_WIDTHS.author, 0.2, MIN_WIDTHS.author), 40)
   assert.equal(scalePx(BASE_WIDTHS.sha, 0.5, MIN_WIDTHS.sha), 48)
+})
+
+test('TC-001-2 边界：changes 基准宽 112 与地板 64 容纳「12 +345 -67」', () => {
+  assert.equal(BASE_WIDTHS.changes, 112)
+  assert.equal(MIN_WIDTHS.changes, 64)
+  assert.ok(BASE_WIDTHS.changes >= 12 * CHAR_PX, '基准宽容纳两位文件数与增删行文本')
 })
 
 test('TC-004-3 异常：未提供列最小宽时回退全局最小', () => {

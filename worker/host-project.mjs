@@ -138,11 +138,8 @@ export function projectHistory(history, context) {
     refs: decorationsOf(commit.refs, branch, tags),
     message: commit.subject,
     author: commit.author ?? '',
-    // The host page carries no per-commit statistics: the counts stay null (no made-up zero)
-    files: null,
-    add: null,
-    mod: null,
-    del: null,
+    // Per-commit line statistics from the host page (null for merge/empty commits and old hosts)
+    statistics: commit.statistics ?? null,
     date: isoOf(commit.timestamp)
   }))
   return {
@@ -186,14 +183,26 @@ export function projectRefs(refsAnswer, branch, status = null) {
 }
 
 /**
- * wip.status projection: host status entries → one row per path with its staged/unstaged sides.
+ * wip.status projection: host status entries → one row per path with its staged/unstaged sides,
+ * plus the line statistics summed over every entry (staged and unstaged each carry one).
  * @param {{entries: Array, head: string|null, branch: string|null, upstream: {ahead: number, behind: number}|null}} answer
- * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean}>, summary: {add: number, mod: number, del: number}, branchInfo: {head: string|null, ahead: number|null, behind: number|null}}}
+ * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null, branchInfo: {head: string|null, ahead: number|null, behind: number|null}}}
  */
 export function projectStatus(answer) {
   const byPath = new Map()
   const summary = { add: 0, mod: 0, del: 0 }
+  let insertions = 0
+  let deletions = 0
+  let hasLineStats = false
   for (const entry of answer.entries) {
+    if (typeof entry.added === 'number' && Number.isFinite(entry.added)) {
+      insertions += entry.added
+      hasLineStats = true
+    }
+    if (typeof entry.removed === 'number' && Number.isFinite(entry.removed)) {
+      deletions += entry.removed
+      hasLineStats = true
+    }
     let row = byPath.get(entry.path)
     if (!row) {
       row = { path: entry.path, staged: null, unstaged: null, untracked: false }
@@ -220,6 +229,8 @@ export function projectStatus(answer) {
   return {
     files: [...byPath.values()],
     summary,
+    // No entry carried numbers (untracked-only tree): stay null instead of a made-up zero
+    lineStats: hasLineStats ? { insertions, deletions } : null,
     branchInfo: {
       head: answer.branch ?? null,
       ahead: answer.upstream === null ? null : answer.upstream.ahead,

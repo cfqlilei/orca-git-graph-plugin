@@ -1,5 +1,5 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
-// over the host's read-only git methods (host API minor 11, plan DP-20261129-09 §6.3.3 / REQ-004).
+// over the host's read-only git methods (host API minor 12, plan DP-20261130-02 §6.3.3 / REQ-004).
 // Command surface: ping / repos.scan / branches.list / graph.load / commit.files / commit.diff / wip.status.
 // The worker runs no git and watches no files: repositories, history, refs, status and diffs all come
 // from `host.call('git.*', { workspaceId, repo })`, so local, SSH and paired workspaces share one path.
@@ -12,6 +12,9 @@ const PAGE_DEFAULT_LIMIT = 50
 
 /** The one host git method the capability probe tests for (P5/TC-007). */
 export const GIT_CAPABILITY_METHOD = 'git.history'
+
+/** Host API minor carrying the `git.history` statistics parameter (plan §6.3.3 item 1). */
+export const REQUIRED_HOST_API_MINOR = 12
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -52,8 +55,11 @@ export default async function activate(orca) {
   }
 
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
-  // methods, so the panel shows the "upgrade Orca" state and sends nothing else (TC-007).
-  orca.panels.handle('ping', async () => ({ ok: orca.host.has(GIT_CAPABILITY_METHOD) }))
+  // methods or the history statistics parameter, so the panel shows the "upgrade Orca" state and
+  // sends nothing else (TC-004).
+  orca.panels.handle('ping', async () => ({
+    ok: orca.host.has(GIT_CAPABILITY_METHOD) && orca.api.minor >= REQUIRED_HOST_API_MINOR
+  }))
 
   // Repository discovery: the host scans the workspace and reports root-relative rows (REQ-005).
   orca.panels.handle('repos.scan', async (input) => {
@@ -88,6 +94,7 @@ export default async function activate(orca) {
       repo,
       limit,
       refs: refsScopeOf(input.refs, branches),
+      includeStatistics: true,
       ...(cursor > 0 ? { skip: cursor } : {})
     })
     return projectHistory(history, { refs, repos, repo, branch, cursor, search: input.search })

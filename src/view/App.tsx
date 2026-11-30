@@ -17,6 +17,7 @@ import {
   colWidthOf,
   filterRowsBySearch,
   graphColumnWidth,
+  graphWidthOf,
   layoutInputOf,
   refsAuxPx,
   wipVisibleOf
@@ -94,7 +95,8 @@ export function App(props: AppProps) {
     sha: state.colWidths.sha ?? colWidthOf({}, 'sha', widthScale),
     changes: state.colWidths.changes ?? colWidthOf({}, 'changes', widthScale)
   }
-  const graphWidth = graphColumnWidth(scene.laneCount, geo.slotPx)
+  const graphMinWidth = graphColumnWidth(scene.laneCount, geo.slotPx)
+  const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   const err = state.error
   const stats =
@@ -145,7 +147,8 @@ export function App(props: AppProps) {
           widthPreset: t.ui.widthPresetLabel,
           widthCompact: t.ui.widthCompact,
           widthNormal: t.ui.widthNormal,
-          widthWide: t.ui.widthWide
+          widthWide: t.ui.widthWide,
+          resetWidths: t.ui.resetWidths
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
         onRepoChange={(key) => void controller.switchRepo(key)}
@@ -155,6 +158,7 @@ export function App(props: AppProps) {
         onCaseToggle={() => controller.caseToggle()}
         onRegexToggle={() => controller.regexToggle()}
         onWidthPresetChange={(preset) => void controller.setWidthPreset(preset)}
+        onResetWidths={() => void controller.resetColWidths()}
       />
       {state.revealedSha !== null ? (
         <div className="notice accent">
@@ -219,6 +223,7 @@ export function App(props: AppProps) {
                   rowsBySha={displayRows}
                   widths={widths}
                   graphWidth={graphWidth}
+                  graphMinWidth={graphMinWidth}
                   selectedSha={state.selectedSha}
                   highlightSha={state.highlightSha}
                   emphasizeLane={state.emphasizeLane}
@@ -234,6 +239,7 @@ export function App(props: AppProps) {
                     columns: t.columns,
                     colFit: t.ui.colFitLabel,
                     laneTier: t.ui.laneTierLabel,
+                    resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,
                     worktree: t.ui.worktreeLabel,
                     wipBadge: t.ui.wipBadge,
@@ -251,6 +257,7 @@ export function App(props: AppProps) {
                     // The paired double press is resolved by the controller's fit gesture state
                     controller.colFitPress(col)
                   }}
+                  onColResize={(colId, width) => void controller.setColWidth(colId, width)}
                   onLoadOlder={() => void controller.loadOlder()}
                   onLoadNewer={() => void controller.loadNewer()}
                 />

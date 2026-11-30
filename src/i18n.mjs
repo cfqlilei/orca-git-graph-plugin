@@ -69,6 +69,8 @@ const EN = {
     widthCompact: 'Compact',
     widthNormal: 'Normal',
     widthWide: 'Wide',
+    resetWidths: 'Reset column widths',
+    resizeHandle: 'Resize column',
     prefSaveWarningTitle: 'Preference save failed',
     prefReadFailed: 'Preference read failed; using defaults.'
   },
@@ -151,6 +153,8 @@ const ZH = {
     widthCompact: '紧凑',
     widthNormal: '标准',
     widthWide: '宽松',
+    resetWidths: '重置列宽',
+    resizeHandle: '调整列宽',
     prefSaveWarningTitle: '偏好保存失败',
     prefReadFailed: '偏好读取失败，已使用默认值。'
   },

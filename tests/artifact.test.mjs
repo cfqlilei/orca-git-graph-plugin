@@ -21,6 +21,7 @@ test('TC-010-1 正常：manifest 面板为 html 载体且产物存在', () => {
   assert.equal(html.includes('<div id="root">'), true, '产物应含 React 挂载点 #root')
   assert.equal(html.includes('/*__PANEL_JS__*/'), false, '构建占位符应已被替换')
   assert.equal(html.includes('/*__PANEL_CSS__*/'), false, '样式占位符应已被替换')
+  assert.equal(html.includes('separator'), true, '产物应含列宽拖拽手柄（role="separator"）')
 })
 
 test('TC-010-2 边界：产物零外部与相对资源引用', () => {

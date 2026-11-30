@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick } from '../src/logic/col-autofit.mjs'
+import { AUTOFIT_MAX_PX, autofitWidth, DOUBLE_PRESS_MS, isDoubleClick, MAX_COL_PX, RESIZE_KEY_STEP_PX, resizeWidth } from '../src/logic/col-autofit.mjs'
 import { badgeCharBudget, CHAR_PX } from '../src/logic/table-metrics.mjs'
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'src')
@@ -73,4 +73,26 @@ test('TC-003-3 异常：sha 与徽章预算随 CHAR_PX 常量联动（常量改�
   assert.equal(autofitWidth([{ sha: '784361f' }], 'sha'), 7 * CHAR_PX + 16)
   // badge budget re-derives from CHAR_PX (a constant bump moves the truncation point)
   assert.equal(badgeCharBudget(150), Math.floor(150 / CHAR_PX))
+})
+
+// ---- DP-20261130-02 (REQ-006): drag width clamp and keyboard step ----
+
+test('TC-008-1 正常：起始 150 + 位移 30 → 180，位移 0 保持原宽', () => {
+  assert.equal(resizeWidth(150, 30, 48), 180)
+  assert.equal(resizeWidth(150, 0, 48), 150)
+})
+
+test('TC-008-2 边界：低于地板取地板，超过 640 取上限，小数四舍五入', () => {
+  assert.equal(resizeWidth(60, -40, 48), 48, '低于列地板时夹到地板')
+  assert.equal(resizeWidth(600, 100, 48), MAX_COL_PX, '超过上限时夹到 640')
+  assert.equal(MAX_COL_PX, 640)
+  assert.equal(RESIZE_KEY_STEP_PX, 8)
+  assert.equal(resizeWidth(150.4, 0.3, 48), 151, 'round(150.7)')
+})
+
+test('TC-008-3 异常：非有限位移按 0 处理，不产生 NaN 宽度', () => {
+  assert.equal(resizeWidth(150, NaN, 48), 150)
+  assert.equal(resizeWidth(150, Infinity, 48), 150)
+  assert.equal(resizeWidth(150, -Infinity, 48), 150)
+  assert.equal(resizeWidth(150, undefined, 48), 150)
 })

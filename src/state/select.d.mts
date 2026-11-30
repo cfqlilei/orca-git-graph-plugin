@@ -4,6 +4,20 @@ export declare function colWidthOf(colWidths: Record<string, number>, colId: str
 
 export declare function graphColumnWidth(laneCount: number, slotPx: number): number
 
+export declare function graphWidthOf(laneCount: number, slotPx: number, overridePx: number | null | undefined): number
+
+export declare function autofitRowsOf(rows: Array<{
+  kind: 'commit' | 'wip'
+  sha: string
+  refs: string[]
+  message: string
+  author: string
+  datetime: string
+  files: number | null
+  insertions: number | null
+  deletions: number | null
+}>): Array<Record<string, string>>
+
 export declare function refsAuxPx(row: {
   ahead: number | null
   behind: number | null

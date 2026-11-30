@@ -10,7 +10,7 @@ import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
-import { layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
+import { autofitRowsOf, layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
 import { rowsOf } from '../state/rows.mjs'
 import { loadGraphInput } from '../host/api.mjs'
 
@@ -354,10 +354,14 @@ export function createController(ports) {
     await persist('layout.colWidths', getState().colWidths)
   }
 
-  /** Cycle the lane density tier and persist it. */
-  async function cycleTier() {
-    dispatch({ type: 'cycleLaneTier', tierCount: LANE_TIERS.length })
+  /** Cycle the lane density tier and persist it; the tier is the graph column's only geometry. */
+  async function cycleTier(tierCount) {
+    if (getState().colWidths.graph !== undefined) {
+      dispatch({ type: 'setColWidth', colId: 'graph', width: null })
+    }
+    dispatch({ type: 'cycleLaneTier', tierCount })
     await persist('layout.laneTier', getState().laneTier)
+    await persist('layout.colWidths', getState().colWidths)
   }
 
   /** Layout actions: each writes its key back to storage (TC-010). */
@@ -416,27 +420,23 @@ export function createController(ports) {
       lastFitPress = null
       const state = getState()
       if (colId === 'graph') {
-        void cycleTier()
+        void cycleTier(LANE_TIERS.length)
         return
       }
       if (state.colWidths[colId] !== undefined) {
         void applyColWidth(colId, null)
         return
       }
-      const rows = rowsOf(state.commits, {
-        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
-        branchList: state.branchList,
-        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
-        wip: state.wip,
-        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
-        wipLabel: strings().ui.wipRowMessage
-      }).map((row) => ({
-        refs: row.refs.join(' '),
-        message: row.message,
-        author: row.author,
-        datetime: row.datetime,
-        sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7)
-      }))
+      const rows = autofitRowsOf(
+        rowsOf(state.commits, {
+          headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
+          branchList: state.branchList,
+          repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+          wip: state.wip,
+          wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
+          wipLabel: strings().ui.wipRowMessage
+        })
+      )
       const width = autofitWidth(rows, colId)
       if (width > 0) {
         void applyColWidth(colId, width)
@@ -494,7 +494,11 @@ export function createController(ports) {
       await persist('layout.widthPreset', preset)
     },
     async setColWidth(colId, width) {
-      dispatch({ type: 'setColWidth', colId, width })
+      await applyColWidth(colId, width)
+    },
+    /** Clear every column-width override and persist the empty map (the toolbar reset entry). */
+    async resetColWidths() {
+      dispatch({ type: 'resetColWidths' })
       await persist('layout.colWidths', getState().colWidths)
     },
     async toggleUpperCollapsed() {
@@ -510,8 +514,7 @@ export function createController(ports) {
       await persist('layout.fileView', view)
     },
     async cycleLaneTier(tierCount) {
-      dispatch({ type: 'cycleLaneTier', tierCount })
-      await persist('layout.laneTier', getState().laneTier)
+      await cycleTier(tierCount)
     },
     /** Git-change event: reload the current page once the burst settles. */
     onGitChanged(payload) {

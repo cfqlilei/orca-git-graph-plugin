@@ -255,6 +255,8 @@ export function reduce(state, action) {
       }
       return { ...state, colWidths: next }
     }
+    case 'resetColWidths':
+      return { ...state, colWidths: {} }
     case 'toggleUpperCollapsed':
       return { ...state, upperCollapsed: !state.upperCollapsed }
     case 'toggleLowerCollapsed':

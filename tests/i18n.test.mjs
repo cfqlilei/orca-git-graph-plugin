@@ -65,6 +65,8 @@ const UI_KEYS = [
   'regexToggle',
   'regexToggleLabel',
   'repoSelectLabel',
+  'resetWidths',
+  'resizeHandle',
   'retry',
   'rootRepoSuffix',
   'searchInvalidPrefix',

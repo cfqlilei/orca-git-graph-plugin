@@ -14,10 +14,7 @@ function commit(sha, overrides = {}) {
     author: 'A',
     email: 'a@example.com',
     date: '2026-11-01T10:20:00+08:00',
-    files: 2,
-    add: 1,
-    mod: 1,
-    del: 0,
+    statistics: { files: 2, insertions: 1, deletions: 0 },
     ...overrides
   }
 }
@@ -26,8 +23,61 @@ function commit(sha, overrides = {}) {
 const WIP = {
   files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
   summary: { add: 0, mod: 1, del: 0 },
+  lineStats: { insertions: 7, deletions: 3 },
   branchInfo: { head: 'h1', ahead: 2, behind: 1 }
 }
+
+test('TC-007-1 正常：提交行输出 statistics 的 files/insertions/deletions', () => {
+  const vm = toRowVM(commit('c1'), {
+    headSha: null,
+    headBranch: null,
+    worktreeByBranch: new Map(),
+    repoBranch: null
+  })
+  assert.equal(vm.files, 2)
+  assert.equal(vm.insertions, 1)
+  assert.equal(vm.deletions, 0)
+  assert.equal('add' in vm, false, '旧的 add 字段已移除')
+  assert.equal('mod' in vm, false)
+  assert.equal('del' in vm, false)
+})
+
+test('TC-007-2 边界：WIP 行输出文件数与 lineStats；无 lineStats 时为 null', () => {
+  const withStats = toRowVM(commit('WIP', { parents: ['h1'] }), {
+    headSha: 'h1',
+    headBranch: null,
+    worktreeByBranch: new Map(),
+    repoBranch: 'main',
+    wip: WIP,
+    wipLabel: 'Working changes'
+  })
+  assert.equal(withStats.files, 1)
+  assert.equal(withStats.insertions, 7)
+  assert.equal(withStats.deletions, 3)
+  const noStats = toRowVM(commit('WIP', { parents: ['h1'] }), {
+    headSha: 'h1',
+    headBranch: null,
+    worktreeByBranch: new Map(),
+    repoBranch: 'main',
+    wip: { ...WIP, lineStats: null },
+    wipLabel: 'Working changes'
+  })
+  assert.equal(noStats.files, 1)
+  assert.equal(noStats.insertions, null)
+  assert.equal(noStats.deletions, null)
+})
+
+test('TC-007-3 异常：statistics 为 null 的提交行三项均为 null', () => {
+  const vm = toRowVM(commit('c1', { statistics: null }), {
+    headSha: null,
+    headBranch: null,
+    worktreeByBranch: new Map(),
+    repoBranch: null
+  })
+  assert.equal(vm.files, null)
+  assert.equal(vm.insertions, null)
+  assert.equal(vm.deletions, null)
+})
 
 test('TC-009-1 正常：CommitRow → TableRowVM 字段齐全（ahead/behind/worktree/isHead）', () => {
   const vm = toRowVM(commit('c1'), {
@@ -66,6 +116,7 @@ test('TC-009-2 边界：WIP 虚拟行 sha 为 WIP 且不参与 refs 分类', () 
   assert.equal(vm.message, 'Working changes')
   assert.deepEqual(vm.refs, ['main'])
   assert.equal(vm.files, 1)
+  assert.equal(vm.insertions, 7)
   assert.equal(vm.ahead, 2)
   assert.equal(vm.behind, 1)
 })

@@ -46,7 +46,7 @@ test('TC-103-2 technical fields are unaffected by the translation', () => {
   assert.equal(manifest.execution, 'trusted-worker', 'execution')
   assert.equal(manifest.id, 'git-graph-panel', 'plugin id')
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'version stays semver')
-  assert.equal(manifest.engines.orca, '>=1.4.248', 'engines.orca floor')
+  assert.equal(manifest.engines.orca, '>=1.4.283', 'engines.orca floor')
   assert.equal(manifest.pluginApi, 1, 'pluginApi')
   assert.equal(manifest.main, 'worker/main.mjs', 'worker entry')
   const panel = manifest.contributes.panels[0]

@@ -37,11 +37,19 @@ function refsAnswer() {
   }
 }
 
-/** Host git.history answer: two commits, SHA2 on top. */
+/** Host git.history answer: two commits, SHA2 on top (SHA1 carries no statistics: merge/empty shape). */
 function historyAnswer(hasMore = false) {
   return {
     commits: [
-      { sha: SHA2, parents: [SHA1], author: 'alice', timestamp: Date.UTC(2026, 10, 1, 2, 0, 0), subject: 'second', refs: ['main', 'origin/main'] },
+      {
+        sha: SHA2,
+        parents: [SHA1],
+        author: 'alice',
+        timestamp: Date.UTC(2026, 10, 1, 2, 0, 0),
+        subject: 'second',
+        refs: ['main', 'origin/main'],
+        statistics: { files: 3, insertions: 12, deletions: 4 }
+      },
       { sha: SHA1, parents: [], author: 'bob', timestamp: Date.UTC(2026, 9, 1, 2, 0, 0), subject: 'first', refs: ['v1'] }
     ],
     hasMore
@@ -71,11 +79,13 @@ test('TC-004-1 正常：history 投影取 refs 列表重建 HEAD 箭头与 tag �
   assert.equal(page.commits[0].message, 'second')
   assert.equal(page.commits[0].author, 'alice')
   assert.match(page.commits[0].date, /^2026-11-01T\d{2}:00:00[+-]\d{2}:\d{2}$/)
-  // No statistics in the host answer: counts stay null instead of a made-up zero
-  assert.equal(page.commits[0].files, null)
-  assert.equal(page.commits[0].add, null)
-  assert.equal(page.commits[0].mod, null)
-  assert.equal(page.commits[0].del, null)
+  // The host page carries no per-commit statistics: the counts stay null (no made-up zero)
+  assert.deepEqual(page.commits[0].statistics, { files: 3, insertions: 12, deletions: 4 })
+  assert.equal(page.commits[1].statistics, null, '无统计的提交按缺值投射为 null')
+  assert.equal('files' in page.commits[0], false, '旧的 files 字段已移除')
+  assert.equal('add' in page.commits[0], false)
+  assert.equal('mod' in page.commits[0], false)
+  assert.equal('del' in page.commits[0], false)
   assert.equal(page.nextCursor, null)
   assert.equal(page.revision, SHA2)
 })
@@ -146,6 +156,39 @@ test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行�
 test('TC-004-2 边界：无 upstream 时 ahead/behind 为 null（不伪造 0）', () => {
   const status = projectStatus({ entries: [], head: SHA2, branch: 'main', upstream: null })
   assert.deepEqual(status.branchInfo, { head: 'main', ahead: null, behind: null })
+})
+
+test('TC-005-1 正常：status 投影对全部 entry 的 added/removed 求和为 lineStats', () => {
+  const status = projectStatus({
+    entries: [
+      { path: 'a.txt', status: 'modified', area: 'staged', oldPath: null, added: 3, removed: 1 },
+      { path: 'a.txt', status: 'modified', area: 'unstaged', oldPath: null, added: 2, removed: 4 },
+      { path: 'new.txt', status: 'untracked', area: 'untracked', oldPath: null, added: null, removed: null }
+    ],
+    head: SHA2,
+    branch: 'main',
+    upstream: null
+  })
+  assert.deepEqual(status.lineStats, { insertions: 5, deletions: 5 }, 'staged 与 unstaged 两条 entry 都求和')
+})
+
+test('TC-005-2 边界：全部 entry 的 added/removed 为 null 时 lineStats 为 null（不伪造零）', () => {
+  const status = projectStatus({
+    entries: [
+      { path: 'a.txt', status: 'modified', area: 'staged', oldPath: null, added: null, removed: null },
+      { path: 'a.txt', status: 'modified', area: 'unstaged', oldPath: null, added: null, removed: null }
+    ],
+    head: SHA2,
+    branch: 'main',
+    upstream: null
+  })
+  assert.equal(status.lineStats, null)
+})
+
+test('TC-005-3 异常：空 entry 列表返回 lineStats=null 与空文件数组', () => {
+  const status = projectStatus({ entries: [], head: null, branch: null, upstream: null })
+  assert.deepEqual(status.files, [])
+  assert.equal(status.lineStats, null)
 })
 
 test('TC-004-1 正常：commitFiles 投影状态词为字母并保留行统计', () => {

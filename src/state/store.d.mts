@@ -53,10 +53,8 @@ export interface PanelState {
     author: string
     email: string
     date: string
-    files: number | null
-    add: number | null
-    mod: number | null
-    del: number | null
+    /** Per-commit line statistics; null when the host page carries none. */
+    statistics: { files: number; insertions: number; deletions: number } | null
   }>
   nextCursor: number | null
   pageStart: number

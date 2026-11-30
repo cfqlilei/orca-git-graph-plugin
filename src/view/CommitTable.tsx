@@ -1,17 +1,28 @@
 // CMP-002 CommitTable: seven-column commit table (refs → graph → message → author → datetime → sha
 // → changes), a per-row SVG graph cell, refs expansion rows and the older/newer paging footer.
-// Column widths come from the selectors (preset scaling + autofit overrides + per-column floors);
-// the paired double press on a column name toggles its fit, and on the graph name cycles the lane
-// tier — the same gestures the components table carried.
+// Column widths come from the selectors (preset scaling + drag overrides + per-column floors); each
+// header cell carries a pointer/keyboard resize handle, and the paired double press on a column name
+// still toggles its fit (the graph name cycles the lane tier).
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import type { RefEntry } from '../logic/refs-cell.mjs'
+import { RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
+import { changesTextOf } from '../logic/changes-cell.mjs'
+import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
-/** Fixed column ids carrying a width (message grows unless fitted). */
+/** Fixed column ids carrying a width (message grows unless fitted or dragged). */
 type ColId = 'refs' | 'message' | 'author' | 'datetime' | 'sha' | 'changes'
+
+/** One header column id (the graph column resizes too, but carries no metric width). */
+type HeadColId = ColId | 'graph'
+
+/** Every header column in render order (the resize-handle set). */
+const HEAD_COLS: ReadonlyArray<HeadColId> = ['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes']
 
 /** CommitTable props. */
 export interface CommitTableProps {
@@ -20,7 +31,10 @@ export interface CommitTableProps {
   rowsBySha: Map<string, TableRowVM>
   /** Effective column widths (px); message is the fitted width or null while it grows. */
   widths: Record<ColId, number | null>
+  /** Rendered graph column width (lane geometry widened by a drag override). */
   graphWidth: number
+  /** Lane-geometry width of the graph column: its drag handle never goes below it. */
+  graphMinWidth: number
   selectedSha: string | null
   highlightSha: string | null
   emphasizeLane: number | null
@@ -37,6 +51,7 @@ export interface CommitTableProps {
     columns: Record<ColId | 'graph', string>
     colFit: string
     laneTier: string
+    resizeHandle: string
     refsMore: string
     worktree: string
     wipBadge: string
@@ -52,23 +67,22 @@ export interface CommitTableProps {
   onShaPress: (sha: string) => void
   onRefHighlight: (sha: string) => void
   onToggleRefsExpand: (sha: string) => void
-  onColFitPress: (colId: ColId | 'graph') => void
+  onColFitPress: (colId: HeadColId) => void
+  /** Commit one resized column width (px); the controller persists the layout map. */
+  onColResize: (colId: HeadColId, width: number) => void
   onLoadOlder: () => void
   onLoadNewer: () => void
 }
 
-/** Grid template of the table row: refs | graph | message | author | datetime | sha | changes. */
-function gridTemplate(widths: Record<ColId, number | null>, graphWidth: number): string {
-  const cell = (value: number | null, grow: boolean): string => (value === null || grow ? 'minmax(0, 1fr)' : `${value}px`)
-  return [
-    cell(widths.refs, false),
-    `${graphWidth}px`,
-    cell(widths.message, true),
-    cell(widths.author, false),
-    cell(widths.datetime, false),
-    cell(widths.sha, false),
-    cell(widths.changes, false)
-  ].join(' ')
+/**
+ * Grid template of the table row: fixed px columns; a column without a width (message while it
+ * grows) takes the remaining space.
+ */
+function gridTemplate(widthOf: (colId: HeadColId) => number | null): string {
+  return HEAD_COLS.map((colId) => {
+    const width = widthOf(colId)
+    return width === null ? 'minmax(0, 1fr)' : `${width}px`
+  }).join(' ')
 }
 
 /** Scene row of one glyph line (the scene and line arrays share the index). */
@@ -77,10 +91,90 @@ function sceneRowOf(scene: Scene, index: number): SceneRow {
 }
 
 /**
- * Commit table: header (fit gestures) + glyph lines + paging footer.
+ * Commit table: header (fit gestures + resize handles) + glyph lines + paging footer.
  */
 export function CommitTable(props: CommitTableProps) {
-  const template = { gridTemplateColumns: gridTemplate(props.widths, props.graphWidth) }
+  /** Active resize gesture: column, pointer origin, starting width and the column floor. */
+  const dragRef = useRef<{ colId: HeadColId; startX: number; startWidth: number; minPx: number } | null>(null)
+  /** Live drag width; the table renders it until pointerup commits or pointercancel discards. */
+  const [preview, setPreview] = useState<{ colId: HeadColId; width: number } | null>(null)
+  // A panel unmount mid-drag must not leave the body cursor stuck on col-resize
+  useEffect(() => () => document.body.classList.remove('col-resizing'), [])
+  /** Width of the header cell a handle belongs to (its live rendered width). */
+  const cellWidthOf = (handle: HTMLElement): number => handle.parentElement!.getBoundingClientRect().width
+  /** Floor of one column: the graph column keeps its lane geometry, the rest their shrink floor. */
+  const minWidthOf = (colId: HeadColId): number => (colId === 'graph' ? props.graphMinWidth : MIN_WIDTHS[colId])
+  /** Rendered graph width: the drag preview wins while its handle is being dragged. */
+  const graphWidth = preview !== null && preview.colId === 'graph' ? preview.width : props.graphWidth
+  /** Rendered width of one column: the drag preview wins while a gesture is active. */
+  const widthOf = (colId: HeadColId): number | null => {
+    if (colId === 'graph') {
+      return graphWidth
+    }
+    return preview !== null && preview.colId === colId ? preview.width : props.widths[colId]
+  }
+  const template = { gridTemplateColumns: gridTemplate(widthOf) }
+
+  /** End the gesture: clear the preview, the drag record and the body cursor class. */
+  function finishDrag(): void {
+    dragRef.current = null
+    setPreview(null)
+    document.body.classList.remove('col-resizing')
+  }
+
+  /** Pointer press on a handle: capture the pointer and record the gesture origin. */
+  function onHandlePointerDown(colId: HeadColId, event: ReactPointerEvent<HTMLSpanElement>): void {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = {
+      colId,
+      startX: event.clientX,
+      startWidth: cellWidthOf(event.currentTarget),
+      minPx: minWidthOf(colId)
+    }
+    document.body.classList.add('col-resizing')
+  }
+
+  /** Pointer move: show the clamped preview width of the dragged column. */
+  function onHandlePointerMove(colId: HeadColId, event: ReactPointerEvent<HTMLSpanElement>): void {
+    const drag = dragRef.current
+    if (drag === null || drag.colId !== colId) {
+      return
+    }
+    setPreview({ colId, width: resizeWidth(drag.startWidth, event.clientX - drag.startX, drag.minPx) })
+  }
+
+  /** Pointer release: commit the final width through the caller (persisted by the controller). */
+  function onHandlePointerUp(colId: HeadColId, event: ReactPointerEvent<HTMLSpanElement>): void {
+    const drag = dragRef.current
+    if (drag === null || drag.colId !== colId) {
+      return
+    }
+    const width = resizeWidth(drag.startWidth, event.clientX - drag.startX, drag.minPx)
+    finishDrag()
+    if (event.clientX !== drag.startX) {
+      // A press without movement is not a drag: it must not pin the column to the preset width
+      props.onColResize(colId, width)
+    }
+  }
+
+  /** Pointer cancel: discard the preview without writing a width. */
+  function onHandlePointerCancel(colId: HeadColId): void {
+    if (dragRef.current?.colId === colId) {
+      finishDrag()
+    }
+  }
+
+  /** Arrow keys resize by the fixed step and commit at once (keyboard-only path). */
+  function onHandleKeyDown(colId: HeadColId, event: ReactKeyboardEvent<HTMLSpanElement>): void {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return
+    }
+    event.preventDefault()
+    const step = event.key === 'ArrowRight' ? RESIZE_KEY_STEP_PX : -RESIZE_KEY_STEP_PX
+    const width = resizeWidth(cellWidthOf(event.currentTarget), step, minWidthOf(colId))
+    props.onColResize(colId, width)
+  }
+
   if (props.loading) {
     return <div className="table-state">{props.labels.loading}</div>
   }
@@ -95,16 +189,30 @@ export function CommitTable(props: CommitTableProps) {
   return (
     <div className="commit-table">
       <div className="table-head" style={template}>
-        {(['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes'] as const).map((col) => (
-          <button
-            key={col}
-            type="button"
-            className="col-name"
-            title={col === 'graph' ? props.labels.laneTier : props.labels.colFit}
-            onClick={() => props.onColFitPress(col)}
-          >
-            {props.labels.columns[col]}
-          </button>
+        {HEAD_COLS.map((col) => (
+          <div key={col} className="col-head">
+            <button
+              type="button"
+              className="col-name"
+              title={col === 'graph' ? props.labels.laneTier : props.labels.colFit}
+              onClick={() => props.onColFitPress(col)}
+            >
+              {props.labels.columns[col]}
+            </button>
+            <span
+              className="col-resize"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={`${props.labels.resizeHandle}: ${props.labels.columns[col]}`}
+              title={`${props.labels.resizeHandle}: ${props.labels.columns[col]}`}
+              tabIndex={0}
+              onPointerDown={(event) => onHandlePointerDown(col, event)}
+              onPointerMove={(event) => onHandlePointerMove(col, event)}
+              onPointerUp={(event) => onHandlePointerUp(col, event)}
+              onPointerCancel={() => onHandlePointerCancel(col)}
+              onKeyDown={(event) => onHandleKeyDown(col, event)}
+            />
+          </div>
         ))}
       </div>
       {props.lines.map((line, index) => {
@@ -114,7 +222,7 @@ export function CommitTable(props: CommitTableProps) {
             <div key={`elbow-${index}`} className="table-row elbow" style={template}>
               <span />
               <span className="graph-cell">
-                <GraphCell row={sceneRowOf(props.scene, index)} width={props.graphWidth} />
+                <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
               </span>
               <span />
               <span />
@@ -132,6 +240,7 @@ export function CommitTable(props: CommitTableProps) {
         const selected = props.selectedSha === row.sha
         const highlighted = props.highlightSha === row.sha
         const expanded = props.expandedRefsSha === row.sha
+        const changesText = changesTextOf(row)
         const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${row.isHead ? ' head-row' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
@@ -153,7 +262,7 @@ export function CommitTable(props: CommitTableProps) {
                 />
               </span>
               <span className="graph-cell">
-                <GraphCell row={sceneRowOf(props.scene, index)} width={props.graphWidth} />
+                <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} />
               </span>
               <button type="button" className="message-cell" title={row.message} onClick={() => props.onRowSelect(row.sha)}>
                 {row.message}
@@ -165,7 +274,9 @@ export function CommitTable(props: CommitTableProps) {
               <button type="button" className="sha-cell" onClick={() => props.onShaPress(row.sha)}>
                 {row.sha === 'WIP' ? 'WIP' : row.sha.slice(0, 7)}
               </button>
-              <span className="changes-cell">{row.files ?? ''}</span>
+              <span className="changes-cell" title={changesText === '' ? undefined : changesText}>
+                {changesText}
+              </span>
             </div>
             {expanded ? (
               <div className="refs-expanded">

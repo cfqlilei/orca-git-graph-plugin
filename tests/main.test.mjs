@@ -14,7 +14,7 @@ const SHA2 = 'b'.repeat(40)
 
 /**
  * Build a fake orca host object: records handlers registered via handle, callable directly by tests.
- * @param {{answers?: Record<string, unknown>, hasGit?: boolean}} options canned host answers
+ * @param {{answers?: Record<string, unknown>, hasGit?: boolean, apiMinor?: number}} options canned host answers
  */
 function fakeOrca(options = {}) {
   /** @type {Map<string, Function>} */
@@ -27,6 +27,7 @@ function fakeOrca(options = {}) {
     posted,
     logs,
     hostCalls: calls,
+    api: { major: 1, minor: options.apiMinor ?? 12 },
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -116,6 +117,25 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
 })
 
+test('TC-004-1 正常：minor=12 时 ping ok，graph.load 请求 includeStatistics: true', async () => {
+  const orca = await activated({ answers: baseAnswers(), apiMinor: 12 })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
+  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
+  const history = orca.hostCalls.find((item) => item.method === 'git.history')
+  assert.equal(history.params.includeStatistics, true, 'graph.load 总是请求每提交统计')
+})
+
+test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请求', async () => {
+  const orca = await activated({ answers: baseAnswers(), apiMinor: 11 })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-004-3 异常：minor=12 但宿主缺 git.history 时 ping ok=false，不抛错', async () => {
+  const orca = await activated({ answers: baseAnswers(), hasGit: false, apiMinor: 12 })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+})
+
 test('TC-004-1 正常：repos.scan 走 git.workspaceRepos，repoKey 取 relPath', async () => {
   const orca = await activated({
     answers: baseAnswers({
@@ -148,7 +168,7 @@ test('TC-004-1 正常：graph.load 走 git.history，cursor→skip、limit 透�
   const orca = await activated({ answers: baseAnswers() })
   const page = await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', cursor: 50, limit: 50 }, ctx)
   const call = orca.hostCalls.find((item) => item.method === 'git.history')
-  assert.deepEqual(call.params, { workspaceId: 'ws-1', repo: '', limit: 50, refs: 'all', skip: 50 })
+  assert.deepEqual(call.params, { workspaceId: 'ws-1', repo: '', limit: 50, refs: 'all', skip: 50, includeStatistics: true })
   assert.equal(page.commits.length, 2)
   assert.equal(page.nextCursor, null)
   assert.equal(page.revision, SHA2)

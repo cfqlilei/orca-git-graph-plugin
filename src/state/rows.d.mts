@@ -8,10 +8,8 @@ export interface RowInput {
   message: string
   author: string
   date: string
-  files: number | null
-  add: number | null
-  mod: number | null
-  del: number | null
+  /** Per-commit line statistics; null when the host page carries none. */
+  statistics: { files: number; insertions: number; deletions: number } | null
 }
 
 /** Table row view model: one shape for commit rows and the WIP virtual row. */
@@ -23,9 +21,8 @@ export interface TableRowVM {
   message: string
   author: string
   files: number | null
-  add: number | null
-  mod: number | null
-  del: number | null
+  insertions: number | null
+  deletions: number | null
   isHead: boolean
   ahead: number | null
   behind: number | null
