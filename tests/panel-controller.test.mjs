@@ -299,7 +299,7 @@ test('TC-008-1 附：WIP 可见时默认选中 WIP 行且复用 wip.status 不�
   assert.equal(h.getState().files.status, 'ready')
 })
 
-test('TC-008-2 附：切分支带定位高亮；切仓库重置分支/搜索/选择', async () => {
+test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分支/搜索/选择', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
   await h.controller.switchBranch('feature')

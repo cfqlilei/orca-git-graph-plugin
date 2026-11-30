@@ -50,6 +50,14 @@ async function makeFixture() {
   await git(dir, 'checkout', 'main')
   await git(dir, 'merge', '--no-ff', 'feature/very-long-branch-name', '-m', 'Merge feature branch')
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
+  // Nested repository: the repository picker needs a second entry to prove a switch reloads the
+  // panel and resets the branch filter.
+  const sub = join(dir, 'sub')
+  await mkdir(sub)
+  await git(sub, 'init', '-b', 'main')
+  await writeFile(join(sub, 'sub.txt'), 'sub\n')
+  await git(sub, 'add', '.')
+  await git(sub, 'commit', '-m', 'Sub repo commit')
   return dir
 }
 
@@ -377,8 +385,47 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('.search-select-panel').length === 0, undefined, { timeout: 5000 })
     checks.push({
       name: `${scheme} repository picker opens with its options`,
-      ok: repoOptions.length === 1 && repoOptions[0].includes('workspace root'),
+      ok:
+        repoOptions.length === 2 &&
+        repoOptions.some((label) => label.includes('workspace root')) &&
+        repoOptions.some((label) => label.startsWith('sub')),
       detail: repoOptions
+    })
+    // Repository switch: picking the nested repository reloads its history and resets the branch
+    // filter to all branches; the picker then returns to the root repository for the branch checks.
+    await page.click('[aria-label="Repository"]')
+    await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    await page.fill('.search-select-input', 'sub')
+    await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.message-cell')].some((cell) => cell.textContent === 'Sub repo commit'),
+      undefined,
+      { timeout: 15000 }
+    )
+    const repoSwitchState = await page.evaluate(() => ({
+      repoValue: document.querySelector('[aria-label="Repository"] .search-select-value')?.textContent ?? '',
+      branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? '',
+      messages: [...document.querySelectorAll('.message-cell')].map((cell) => cell.textContent)
+    }))
+    await page.click('[aria-label="Repository"]')
+    await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    await page.fill('.search-select-input', 'workspace root')
+    await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.message-cell')].some((cell) => cell.textContent === 'Merge feature branch'),
+      undefined,
+      { timeout: 15000 }
+    )
+    checks.push({
+      name: `${scheme} repository picker switches repositories and resets the branch filter`,
+      ok:
+        repoSwitchState.repoValue.startsWith('sub') &&
+        repoSwitchState.branchValue === 'All branches' &&
+        repoSwitchState.messages.includes('Sub repo commit') &&
+        !repoSwitchState.messages.includes('Merge feature branch'),
+      detail: repoSwitchState
     })
     await page.click('[aria-label="Branch"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })

@@ -18,7 +18,8 @@ function run(actions, state = initialPanelState()) {
 test('TC-008-1 正常：selectRow 更新 selectedSha 并清空 highlightSha；refHighlight 指向该行泳道', () => {
   const selected = run([
     { type: 'repoLoaded', repoKey: '', branchList: [] },
-    { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null, highlightSha: 'tip' },
+    { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null },
+    { type: 'refHighlight', sha: 'tip', lane: 0 },
     { type: 'selectRow', sha: 'abc' }
   ])
   assert.equal(selected.selectedSha, 'abc')
@@ -79,13 +80,13 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
   const blockA = { start: 0, raw: 200, commits: [{ sha: 'h2', parents: [] }, { sha: 'h1', parents: [] }] }
   const loaded = run([
     { type: 'windowLoading', direction: 'older' },
+    { type: 'refHighlight', sha: 'h2', lane: 0 },
     {
       type: 'windowLoaded',
       blocks: [blockA],
       commits: blockA.commits,
       hasMoreOlder: true,
       windowSeed: null,
-      highlightSha: 'h2',
       resetView: true
     }
   ])
