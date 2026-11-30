@@ -21,7 +21,14 @@ import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
-import { autofitRowsOf, branchFocusOf, layoutInputOf, searchParamOf, wipVisibleOf } from '../state/select.mjs'
+import {
+  autofitRowsOf,
+  branchFocusOf,
+  branchLookupOf,
+  layoutInputOf,
+  searchParamOf,
+  wipVisibleOf
+} from '../state/select.mjs'
 import { rowsOf } from '../state/rows.mjs'
 import { loadGraphInput } from '../host/api.mjs'
 
@@ -793,16 +800,15 @@ export function createController(ports) {
       void applyColWidth(colId, null)
       return
     }
-    const rows = autofitRowsOf(
-      rowsOf(state.commits, {
-        headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
-        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
-        wip: state.wip,
-        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),
-        wipLabel: strings().ui.wipRowMessage
-      })
-    )
-    const width = autofitWidth(rows, colId)
+    const vms = rowsOf(state.commits, {
+      headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
+      repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+      wip: state.wip,
+      wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),
+      wipLabel: strings().ui.wipRowMessage
+    })
+    const lookup = branchLookupOf(state.branchList)
+    const width = autofitWidth(autofitRowsOf(vms, lookup), colId)
     if (width > 0) {
       void applyColWidth(colId, width)
     }

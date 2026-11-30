@@ -8,6 +8,8 @@
 // (REQ-002).
 // DP-20261201-04: the refs pre-ellipsis and the ahead/behind text are gone — the badge takes its
 // width from the column and CSS ellipsizes the overflow.
+// DP-20261201-05: the local-branch name set classifies slash-named branches as branches (REQ-008),
+// and badgeFlagsOf derives the status icon facts a branch badge carries (REQ-001..003, REQ-006).
 
 /** 'HEAD -> ' arrow prefix length. */
 const ARROW = 'HEAD -> '
@@ -15,11 +17,14 @@ const ARROW = 'HEAD -> '
 /** Primary-ref kind: 'head' covers both the arrow form and a detached bare HEAD. */
 
 /**
- * Classify the raw ref list into badge entries, arrow-duplicate skipped.
+ * Classify the raw ref list into badge entries, arrow-duplicate skipped. A name in the local
+ * branch set is a local branch even when it carries '/', so slash branches win the accent tone and
+ * the branch priority; only names outside the set with '/' stay remote-tracking refs (REQ-008).
  * @param {string[]} refs raw refs decoration from the worker
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
  * @returns {Array<{kind: 'head' | 'branch' | 'tag' | 'remote', label: string, tone: 'accent' | 'neutral' | 'success' | 'warning'}>}
  */
-function classifyEntries(refs) {
+function classifyEntries(refs, localBranches) {
   const arrowBranch = refs.find((ref) => ref.startsWith(ARROW))?.slice(ARROW.length)
   const out = []
   for (const ref of refs) {
@@ -31,6 +36,8 @@ function classifyEntries(refs) {
       out.push({ kind: 'head', label: 'HEAD', tone: 'warning' })
     } else if (ref === arrowBranch) {
       continue
+    } else if (localBranches.has(ref)) {
+      out.push({ kind: 'branch', label: ref, tone: 'accent' })
     } else if (ref.includes('/')) {
       out.push({ kind: 'remote', label: ref, tone: 'neutral' })
     } else {
@@ -46,11 +53,12 @@ const PRIORITY = { head: 0, branch: 1, tag: 2, remote: 3 }
 /**
  * The single badge this row renders: the highest-priority ref of the list.
  * @param {string[]} refs raw refs decoration
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
  * @returns {{kind: 'head' | 'branch' | 'tag' | 'remote', label: string, tone: 'accent' | 'neutral' | 'success' | 'warning'} | null}
  *   null when the row carries no refs
  */
-export function primaryRefOf(refs) {
-  const entries = classifyEntries(refs)
+export function primaryRefOf(refs, localBranches) {
+  const entries = classifyEntries(refs, localBranches)
   if (entries.length === 0) {
     return null
   }
@@ -66,10 +74,11 @@ export function primaryRefOf(refs) {
 /**
  * Refs beyond the primary one (the '+N' count; arrow-duplicate deduped).
  * @param {string[]} refs raw refs decoration
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
  * @returns {number}
  */
-export function extraRefCount(refs) {
-  const count = classifyEntries(refs).length
+export function extraRefCount(refs, localBranches) {
+  const count = classifyEntries(refs, localBranches).length
   return count === 0 ? 0 : count - 1
 }
 
@@ -78,10 +87,11 @@ export function extraRefCount(refs) {
  * the arrow-duplicate bare branch skipped (REQ-002, DP-07) — the same exclusion rule as
  * extraRefCount, so the expanded list length always equals '+N'.
  * @param {string[]} refs raw refs decoration
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
  * @returns {string[]}
  */
-export function fullRefsOf(refs) {
-  const primary = primaryRefOf(refs)
+export function fullRefsOf(refs, localBranches) {
+  const primary = primaryRefOf(refs, localBranches)
   const arrowBranch = refs.find((ref) => ref.startsWith(ARROW))?.slice(ARROW.length)
   return refs.filter((ref) => {
     if (ref === arrowBranch) {
@@ -90,9 +100,24 @@ export function fullRefsOf(refs) {
     if (primary === null) {
       return true
     }
-    const entry = classifyEntries([ref])[0]
+    const entry = classifyEntries([ref], localBranches)[0]
     return entry.kind !== primary.kind || entry.label !== primary.label
   })
+}
+
+/**
+ * Status icons one branch badge carries: the checked-out branch (check), a tip a remote-tracking
+ * ref carries (cloud) and a branch some worktree checks out (folder). Tags, remote refs and a
+ * detached HEAD carry none (REQ-006).
+ * @param {{kind: string, label: string} | null} entry primary badge entry
+ * @param {{isHead: boolean, pushed: boolean, worktree: string | null} | null} meta branch facts
+ * @returns {{head: boolean, pushed: boolean, worktree: string | null}}
+ */
+export function badgeFlagsOf(entry, meta) {
+  if (entry === null || meta === null || (entry.kind !== 'head' && entry.kind !== 'branch')) {
+    return { head: false, pushed: false, worktree: null }
+  }
+  return { head: meta.isHead === true, pushed: meta.pushed === true, worktree: meta.worktree ?? null }
 }
 
 /** Shared clip core: over-long text cuts to the first max-1 characters plus an ellipsis. */

@@ -45,6 +45,17 @@ export const HANDLE_SLOT_PX = 20
 export const CHAR_PX = 8
 
 /**
+ * Status icon size inside a branch badge (px); panel.css `.refs-status-icon svg` mirrors it.
+ */
+export const REFS_ICON_PX = 12
+
+/**
+ * Gap between two status icons inside a branch badge (px); panel.css `.badge-primary` gap
+ * mirrors it.
+ */
+export const REFS_ICON_GAP_PX = 3
+
+/**
  * Badge budget at a given effective column width, in width units (REQ-001, DP-07; DP-20261129-09
  * aligns the scale with autofit unitsOf: one unit is CHAR_PX px and CJK counts two units, so the
  * caller passes the current colW('refs') and the truncation limit matches the fitted width).

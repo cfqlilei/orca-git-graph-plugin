@@ -7,9 +7,11 @@ import {
   badgeCharBudget,
   MESSAGE_CHAR_MAX,
   MIN_WIDTHS,
+  REFS_ICON_GAP_PX,
+  REFS_ICON_PX,
   scalePx
 } from '../logic/table-metrics.mjs'
-import { clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
+import { badgeFlagsOf, clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
 import { changesTextOf } from '../logic/changes-cell.mjs'
 import { workerSearchFields } from '../logic/search-matcher.mjs'
 
@@ -50,18 +52,45 @@ export function graphWidthOf(laneCount, slotPx, overridePx) {
 }
 
 /**
- * refs cell view model: the single primary badge plus the folded count. The label is not
- * pre-truncated — the cell flexes the badge and CSS ellipsizes what does not fit.
- * @param {{kind: 'commit' | 'wip', refs: string[]}} row table row view model
- * @returns {{primary: object | null, extra: number}} primary ref entry (null without refs) and '+N'
+ * Branch facts the refs badges read, keyed by name: the name set classifies the refs and the meta
+ * map carries the status icon facts (REQ-001..003, REQ-008).
+ * @param {Array<{name: string, isHead: boolean, pushed: boolean, worktree: string|null}>} branchList
+ * @returns {{names: Set<string>, meta: Map<string, {isHead: boolean, pushed: boolean, worktree: string|null}>}}
  */
-export function refsCellOf(row) {
-  return { primary: primaryRefOf(row.refs), extra: extraRefCount(row.refs) }
+export function branchLookupOf(branchList) {
+  const names = new Set()
+  const meta = new Map()
+  for (const branch of branchList) {
+    names.add(branch.name)
+    meta.set(branch.name, {
+      isHead: branch.isHead === true,
+      pushed: branch.pushed === true,
+      worktree: branch.worktree ?? null
+    })
+  }
+  return { names, meta }
+}
+
+/**
+ * refs cell view model: the single primary badge, the folded count and the badge status facts.
+ * The label is not pre-truncated — the cell flexes the badge and CSS ellipsizes what does not fit.
+ * @param {{kind: 'commit' | 'wip', refs: string[]}} row table row view model
+ * @param {{names: Set<string>, meta: Map<string, object>}} lookup branch facts of the repository
+ * @returns {{primary: object | null, extra: number, flags: {head: boolean, pushed: boolean, worktree: string | null}}}
+ *   primary ref entry (null without refs), '+N' and the status icon facts
+ */
+export function refsCellOf(row, lookup) {
+  const primary = primaryRefOf(row.refs, lookup.names)
+  return {
+    primary,
+    extra: extraRefCount(row.refs, lookup.names),
+    flags: badgeFlagsOf(primary, primary === null ? null : (lookup.meta.get(primary.label) ?? null))
+  }
 }
 
 /** refs column autofit text: exactly what the cell renders (WIP mark + primary badge + count). */
-function refsMeasureTextOf(row) {
-  const { primary, extra } = refsCellOf(row)
+function refsMeasureTextOf(row, lookup) {
+  const { primary, extra } = refsCellOf(row, lookup)
   const parts = []
   if (row.kind === 'wip') {
     parts.push('WIP')
@@ -79,17 +108,29 @@ function refsMeasureTextOf(row) {
  * Rows the double-press autofit measures: one string per column id, changes included (the
  * changes-cell formatter is the single text source the cell render also uses).
  * @param {Array<object>} rows table row view models
+ * @param {{names: Set<string>, meta: Map<string, object>}} lookup branch facts of the repository
  * @returns {Array<Record<string, string>>}
  */
-export function autofitRowsOf(rows) {
+export function autofitRowsOf(rows, lookup) {
   return rows.map((row) => ({
-    refs: refsMeasureTextOf(row),
+    refs: refsMeasureTextOf(row, lookup),
     message: row.message,
     author: row.author,
     datetime: row.datetime,
     sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7),
     changes: changesTextOf(row)
   }))
+}
+
+/**
+ * Pixel width the status icons take inside one branch badge: REFS_ICON_PX per icon plus
+ * REFS_ICON_GAP_PX between neighbours; no icon means no width.
+ * @param {{head: boolean, pushed: boolean, worktree: string | null}} flags badge status facts
+ * @returns {number}
+ */
+export function refsIconPxOf(flags) {
+  const count = (flags.pushed ? 1 : 0) + (flags.head ? 1 : 0) + (flags.worktree !== null ? 1 : 0)
+  return count === 0 ? 0 : count * REFS_ICON_PX + (count - 1) * REFS_ICON_GAP_PX
 }
 
 /**
