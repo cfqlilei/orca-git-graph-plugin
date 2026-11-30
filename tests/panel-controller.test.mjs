@@ -358,7 +358,6 @@ test('TC-014-1 正常：切具体分支锚定 tip、清空搜索并隐藏 WIP', 
   assert.equal(wipVisibleOf(state.wip, head, state.branchFilter), false, '具体分支档不显示 WIP')
   const rows = rowsOf(state.commits, {
     headSha: head,
-    branchList: state.branchList,
     repoBranch: 'main',
     wip: state.wip,
     wipVisible: wipVisibleOf(state.wip, head, state.branchFilter),

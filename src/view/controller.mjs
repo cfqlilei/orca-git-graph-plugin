@@ -796,7 +796,6 @@ export function createController(ports) {
     const rows = autofitRowsOf(
       rowsOf(state.commits, {
         headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
-        branchList: state.branchList,
         repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
         wip: state.wip,
         wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),

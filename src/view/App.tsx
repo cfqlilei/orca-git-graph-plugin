@@ -100,13 +100,12 @@ export function App(props: AppProps) {
     () =>
       rowsOf(state.commits, {
         headSha,
-        branchList: state.branchList,
         repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
         wip: state.wip,
         wipVisible,
         wipLabel: t.ui.wipRowMessage
       }),
-    [state.commits, headSha, state.branchList, state.repos, state.repoKey, state.wip, wipVisible, t]
+    [state.commits, headSha, state.repos, state.repoKey, state.wip, wipVisible, t]
   )
   const rowsBySha = useMemo(() => new Map(rows.map((row) => [row.sha, row])), [rows])
   const displayRows = useMemo(() => {
