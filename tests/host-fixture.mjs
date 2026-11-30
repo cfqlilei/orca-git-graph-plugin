@@ -100,26 +100,8 @@ async function historyOf(repoPath, params) {
   return { commits: page, hasMore: commits.length > limit }
 }
 
-/** Branch → worktree root path map from `git worktree list --porcelain`. */
-async function worktreePathsOf(repoPath) {
-  const out = await git(repoPath, 'worktree', 'list', '--porcelain').catch(() => '')
-  const map = new Map()
-  let current = null
-  for (const line of out.split('\n')) {
-    if (line.startsWith('worktree ')) {
-      current = line.slice('worktree '.length)
-      continue
-    }
-    if (line.startsWith('branch refs/heads/') && current !== null) {
-      map.set(line.slice('branch refs/heads/'.length), current)
-    }
-  }
-  return map
-}
-
 /** Branch/tag refs of one repository, as host git.refs answers them. */
 async function refsOf(repoPath) {
-  const worktrees = await worktreePathsOf(repoPath)
   const out = await git(
     repoPath,
     'for-each-ref',
@@ -139,7 +121,7 @@ async function refsOf(repoPath) {
       name,
       revision,
       category: isTag ? 'tags' : 'branches',
-      worktreePath: isTag ? null : (worktrees.get(name) ?? null)
+      worktreePath: null
     })
   }
   return { refs }

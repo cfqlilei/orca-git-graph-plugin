@@ -90,8 +90,7 @@ const UI_KEYS = [
   'widthPresetLabel',
   'widthWide',
   'wipBadge',
-  'wipRowMessage',
-  'worktreeLabel'
+  'wipRowMessage'
 ].join(',')
 
 test('TC-101-1 zh* locales resolve the ZH pack; en/undefined resolve the EN default', () => {

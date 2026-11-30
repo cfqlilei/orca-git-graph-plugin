@@ -59,8 +59,6 @@ function sessionResetFields() {
     searchInvalid: false,
     searchError: '',
     selectedSha: null,
-    highlightSha: null,
-    emphasizeLane: null,
     expandedRefsSha: null,
     revealedSha: null,
     files: idleFiles(),
@@ -111,8 +109,6 @@ export function initialPanelState(persisted = {}) {
     searchError: '',
     selectedSha: null,
     selectSeq: 0,
-    highlightSha: null,
-    emphasizeLane: null,
     expandedRefsSha: null,
     revealedSha: null,
     files: idleFiles(),
@@ -166,8 +162,6 @@ export function reduce(state, action) {
         branchFilter: 'all',
         search: '',
         selectedSha: null,
-        highlightSha: null,
-        emphasizeLane: null,
         expandedRefsSha: null,
         files: idleFiles(),
         selectedFile: null,
@@ -191,11 +185,11 @@ export function reduce(state, action) {
       // A window snapshot landed (first block, append, prepend or a statistics re-fetch): every
       // block, its flattened rows, the older-direction flag and the window prefix seed arrive
       // together, and the load kind returns to idle. Appends, prepends and statistics
-      // re-fetches keep the refs highlight, the expanded refs row, the emphasized lane and the
-      // selection: those refs are still inside the window (REQ-013). Only the reset paths
-      // (repository load, first search block) pass resetView, which clears the transient highlight
-      // trio; a branch focus is derived from branchFilter, so no window carries an anchor highlight
-      // of its own, and the selection stays with the caller.
+      // re-fetches keep the expanded refs row and the selection: those refs are still inside the
+      // window (REQ-013). Only the reset paths (repository load, first search block) pass
+      // resetView, which clears the expanded refs row; a branch focus is derived from
+      // branchFilter, so no window carries an anchor highlight of its own, and the selection
+      // stays with the caller.
       const next = {
         ...state,
         blocks: action.blocks,
@@ -205,9 +199,7 @@ export function reduce(state, action) {
         loadingKind: null
       }
       if (action.resetView === true) {
-        next.highlightSha = null
         next.expandedRefsSha = null
-        next.emphasizeLane = null
       }
       return next
     }
@@ -217,7 +209,7 @@ export function reduce(state, action) {
       return { ...state, wip: action.wip }
     case 'branchSwitch':
       // A branch anchor restarts the session: the previous filter's search, selection, lower
-      // region and transient highlight do not belong to the new branch's window. The repository,
+      // region and expanded refs row do not belong to the new branch's window. The repository,
       // its branch list and the layout memory stay (the pickers still need them).
       return {
         ...state,
@@ -226,8 +218,6 @@ export function reduce(state, action) {
         searchInvalid: false,
         searchError: '',
         selectedSha: null,
-        highlightSha: null,
-        emphasizeLane: null,
         expandedRefsSha: null,
         revealedSha: null,
         files: idleFiles(),
@@ -257,8 +247,6 @@ export function reduce(state, action) {
         ...state,
         selectedSha: action.sha,
         selectSeq: state.selectSeq + 1,
-        highlightSha: null,
-        emphasizeLane: null,
         revealedSha: null,
         files: { status: 'loading', files: [], summary: null, error: null },
         selectedFile: null,
@@ -267,21 +255,10 @@ export function reduce(state, action) {
     case 'shaPress':
       return {
         ...state,
-        revealedSha: action.sha === action.wipSha ? action.wipLabel : action.sha,
-        highlightSha: null,
-        emphasizeLane: null
+        revealedSha: action.sha === action.wipSha ? action.wipLabel : action.sha
       }
     case 'dismissSha':
       return state.revealedSha === null ? state : { ...state, revealedSha: null }
-    case 'refHighlight':
-      if (state.highlightSha === action.sha && state.emphasizeLane !== null) {
-        return { ...state, highlightSha: null, emphasizeLane: null }
-      }
-      return {
-        ...state,
-        highlightSha: action.sha,
-        emphasizeLane: action.lane ?? null
-      }
     case 'toggleRefsExpand':
       return { ...state, expandedRefsSha: state.expandedRefsSha === action.sha ? null : action.sha }
     // ---- search ----

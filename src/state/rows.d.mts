@@ -24,9 +24,6 @@ export interface TableRowVM {
   insertions: number | null
   deletions: number | null
   isHead: boolean
-  ahead: number | null
-  behind: number | null
-  worktree: string | null
 }
 
 export declare function toRowVM(commit: RowInput, ctx: Record<string, any>): TableRowVM

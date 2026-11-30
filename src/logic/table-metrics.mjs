@@ -55,25 +55,6 @@ export function badgeCharBudget(widthPx) {
 }
 
 /**
- * Width reserved by the refs cell's auxiliary elements (px), estimated from the xs control sizes:
- * the '+N' ghost Button (px-2 + two digits), the worktree xs IconButton, the ahead/behind Text
- * ('↑12 ↓12'), and one gap token (xs = 4px) per auxiliary element (the cell gap) — so badge +
- * '+N' + icon + counts stay inside the refs column (DP-20261129-09 REQ-004).
- */
-export const REFS_AUX_PX = { more: 28, worktree: 24, aheadBehind: 48, gap: 4 }
-
-/**
- * Badge budget after subtracting the row's auxiliary element reservation (DP-20261129-09
- * REQ-004): a negative remainder clamps to zero — no readable-unit floor, because a floor would
- * spend width the auxiliary elements already own and break the zero-overflow guarantee.
- * @param {number} widthPx effective refs column width (px)
- * @param {number} auxPx reserved width of the row's auxiliary elements (px)
- */
-export function refsBadgeBudget(widthPx, auxPx) {
-  return Math.max(0, badgeCharBudget(widthPx - auxPx))
-}
-
-/**
  * Conservative character cap for the message button text while the column grows (R-104 fix,
  * DP-07; DP-08 D-204 lowers it 80 → 64). Capability ceiling, disclosed: the host Button is
  * whitespace-nowrap shrink-0 (no truncation) and the panel width is unknown at render time in

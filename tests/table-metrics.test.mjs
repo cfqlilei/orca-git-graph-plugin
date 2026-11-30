@@ -12,12 +12,9 @@ import {
   MESSAGE_CHAR_MAX,
   MIN_COL_PX,
   MIN_WIDTHS,
-  REFS_AUX_PX,
-  refsBadgeBudget,
   scalePx,
   WIDTH_PRESETS
 } from '../src/logic/table-metrics.mjs'
-import { ellipsizeRef } from '../src/logic/refs-cell.mjs'
 
 test('TC-002-1 正常：严格 ISO 时间输出 yyyy/mm/dd hh:mm 带年份', () => {
   assert.equal(formatDatetime('2026-11-29T03:12:00+08:00'), '2026/11/29 03:12')
@@ -120,12 +117,8 @@ test('TC-001-2 边界：autofit 加宽 refs 列后预算随之增大（219px →
   assert.equal(badgeCharBudget(219), 27)
 })
 
-test('TC-001-3 异常：极窄列（收缩地板 48px）预算 6 字符，不短于省略号最小可读长度', () => {
+test('TC-001-3 异常：极窄列（收缩地板 48px）预算 6 单位，不短于省略号最小可读长度', () => {
   assert.equal(badgeCharBudget(MIN_WIDTHS.refs), 6)
-  // A 6-char budget = 5 glyphs + ellipsis: still readable and fits the 48px floor
-  const clipped = ellipsizeRef('feature/very-long-branch-name', badgeCharBudget(MIN_WIDTHS.refs))
-  assert.equal(Array.from(clipped).length, 6)
-  assert.ok(clipped.endsWith('…'))
 })
 
 // ---- R-104 fix (DP-07 verifier follow-up): message button text budget (no-overflow floor) ----
@@ -136,22 +129,10 @@ test('TC-004-1 正常：grow 模式消息按钮保守字符上限常量为 64', 
   assert.equal(MESSAGE_CHAR_MAX, 64)
 })
 
-// ---- Lane-density tiers / refs budget (DP-20261129-09): auxiliary element reservation and the
-// clamped refs badge budget (REQ-003 / REQ-004) ----
-
-test('DP-09-1 正常：refs 辅助元素预留宽常量 more28/worktree24/aheadBehind48/gap4', () => {
-  assert.deepEqual(REFS_AUX_PX, { more: 28, worktree: 24, aheadBehind: 48, gap: 4 })
-})
+// ---- Lane-density tiers (DP-20261129-09): the badge budget in width units is shared with the
+// autofit scale (the refs cell itself now truncates via CSS only) ----
 
 test('DP-09-2 边界：badgeCharBudget 为单位数预算（8px/单位，与 autofit unitsOf 同口径）', () => {
   assert.equal(badgeCharBudget(200), 25)
   assert.equal(badgeCharBudget(48), 6)
-})
-
-test('DP-09-3 异常：refs 预算扣除辅助预留后为负归零，不设保底', () => {
-  assert.equal(refsBadgeBudget(150, 0), 18, '无辅助元素时取全额预算')
-  assert.equal(refsBadgeBudget(150, 32), 14, '有辅助元素时扣预留')
-  assert.equal(refsBadgeBudget(48, 32), 2, '窄列扣预留后仅余 2 单位')
-  assert.equal(refsBadgeBudget(24, 32), 0, '预留超出列宽时归零（无保底，保底会破坏零越界）')
-  assert.equal(refsBadgeBudget(0, 0), 0)
 })

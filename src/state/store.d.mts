@@ -45,7 +45,7 @@ export interface PanelState {
   remoteRepoKey: string | null
   repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
   repoKey: string | null
-  branchList: Array<{ name: string; sha: string; isHead: boolean; ahead: number | null; behind: number | null; worktree: string | null }>
+  branchList: Array<{ name: string; sha: string; isHead: boolean }>
   branchFilter: string
   commits: Array<{
     sha: string
@@ -69,7 +69,6 @@ export interface PanelState {
   wip: {
     files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
     summary: { add: number; mod: number; del: number }
-    branchInfo: { head: string | null; ahead: number | null; behind: number | null } | null
   } | null
   loading: boolean
   error: PanelError | null
@@ -80,8 +79,6 @@ export interface PanelState {
   searchError: string
   selectedSha: string | null
   selectSeq: number
-  highlightSha: string | null
-  emphasizeLane: number | null
   expandedRefsSha: string | null
   revealedSha: string | null
   files: FilesState

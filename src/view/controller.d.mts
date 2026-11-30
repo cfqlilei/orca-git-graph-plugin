@@ -57,8 +57,6 @@ export interface PanelController {
   toggleColumn(colId: string): Promise<void>
   /** Dismiss the full-SHA notice (no-op when none is shown). */
   dismissShaReveal(): void
-  /** Worktree-marker press: highlight the row and emphasize its lane, never reveal the SHA. */
-  worktreePress(sha: string): void
   cycleLaneTier(tierCount: number): Promise<void>
   onGitChanged(payload: { workspaceId?: string; repoId?: string }): void
   /** Workspace switch event: reset the session and follow the new focused workspace. */

@@ -235,25 +235,26 @@ test('TC-004-2 边界：搜索在 worker 内本地过滤，hasMore 与 nextCurso
   assert.equal(page.nextCursor, 2)
 })
 
-test('TC-004-1 正常：branches.list 走 git.refs，HEAD 分支的 ahead/behind 取自 git.status', async () => {
+test('TC-005-1 正常：branches.list 走 git.refs + git.status，分支项只投影 name/sha/isHead', async () => {
   const orca = await activated({ answers: baseAnswers() })
   const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
-  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'])
-  const main = result.branches.find((branch) => branch.name === 'main')
-  assert.equal(main.isHead, true)
-  assert.equal(main.ahead, 2)
-  assert.equal(main.behind, 1)
-  assert.equal(result.branches.find((branch) => branch.name === 'feat').ahead, null)
+  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'], 'status 只用于取当前分支名')
+  assert.deepEqual(result.branches, [
+    { name: 'main', sha: SHA2, isHead: true },
+    { name: 'feat', sha: SHA1, isHead: false }
+  ])
   assert.deepEqual(result.tags, [{ name: 'v1', sha: SHA1 }])
 })
 
-test('TC-004-1 正常：wip.status 走 git.status，投影出文件行与汇总', async () => {
+test('TC-005-2 边界：wip.status 走 git.status，返回结构不含 branchInfo', async () => {
   const orca = await activated({ answers: baseAnswers() })
   const status = await orca.handlers.get('wip.status')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
   assert.deepEqual(orca.hostCalls, [{ method: 'git.status', params: { workspaceId: 'ws-1', repo: '' } }])
-  assert.deepEqual(status.files, [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }])
-  assert.deepEqual(status.summary, { add: 0, mod: 1, del: 0 })
-  assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
+  assert.deepEqual(status, {
+    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
+    summary: { add: 0, mod: 1, del: 0 },
+    lineStats: { insertions: 1, deletions: 0 }
+  })
 })
 
 // ---- DP-20261201-01 (REQ-001 / REQ-005 / REQ-006): footer workspace path and repository remotes ----

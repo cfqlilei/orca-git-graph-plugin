@@ -1,5 +1,6 @@
-// TC-009/TC-003 selectors (REQ-005 / REQ-007 / REQ-009): the table and search decisions the
-// components panel made inside JSX, extracted as pure functions so the html view stays a thin shell.
+// TC-009/TC-003/TC-006 selectors (REQ-003 / REQ-005 / REQ-007 / REQ-009): the table and search
+// decisions the components panel made inside JSX, extracted as pure functions so the html view
+// stays a thin shell.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -11,11 +12,12 @@ import {
   graphWidthOf,
   layoutInputOf,
   messageTextOf,
-  refsAuxPx,
+  refsCellOf,
   searchParamOf,
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
+import { fullRefsOf } from '../src/logic/refs-cell.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
 
 /** Row fixture (TableRowVM-shaped). */
@@ -31,9 +33,6 @@ function row(sha, overrides = {}) {
     insertions: null,
     deletions: null,
     isHead: false,
-    ahead: null,
-    behind: null,
-    worktree: null,
     ...overrides
   }
 }
@@ -51,11 +50,24 @@ test('TC-003-2 边界：graphColumnWidth 为泳道数 × 槽宽 + 两侧留白',
   assert.equal(graphColumnWidth(5, 16), 88)
 })
 
-test('TC-003-3 异常：refsAuxPx 无辅助元素时为 0，三类元素各计预留与间隔', () => {
-  assert.equal(refsAuxPx(row('a')), 0)
-  assert.equal(refsAuxPx(row('a', { ahead: 1, behind: 0 })), 48 + 4)
-  assert.equal(refsAuxPx(row('a', { worktree: '/w' })), 24 + 4)
-  assert.equal(refsAuxPx(row('a', { ahead: 1, worktree: '/w' })), 48 + 24 + 8)
+test('TC-003-1 正常：refsCellOf 主徽标取 HEAD 箭头拆出的分支，计数为折叠引用数', () => {
+  const refs = ['HEAD -> main', 'main', 'origin/main', 'tag: v1']
+  assert.deepEqual(refsCellOf(row('a', { refs })), {
+    primary: { kind: 'head', label: 'main', tone: 'accent' },
+    extra: 2
+  })
+  assert.equal(fullRefsOf(refs).length, 2, '远端名在折叠列表中，条数与 +N 一致')
+})
+
+test('TC-003-2 边界：WIP 行 refs 为当前分支时主徽标即该分支，计数 0', () => {
+  assert.deepEqual(refsCellOf(row('WIP', { kind: 'wip', refs: ['main'] })), {
+    primary: { kind: 'branch', label: 'main', tone: 'accent' },
+    extra: 0
+  })
+})
+
+test('TC-003-3 异常：空引用无主徽标且计数为 0', () => {
+  assert.deepEqual(refsCellOf(row('a')), { primary: null, extra: 0 })
 })
 
 test('TC-007-1 正常：searchParamOf 只对 message/author 产出 worker 参数，sha 与空查询不发参数', () => {
@@ -89,9 +101,9 @@ test('TC-009 附带：layoutInputOf 在 WIP 可见时置顶虚拟提交，wipVis
     commits[0]
   ])
   assert.deepEqual(layoutInputOf(commits, { wipVisible: false, headSha: 'h1' }), commits)
-  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, 'h1', 'all'), true)
-  assert.equal(wipVisibleOf({ files: [], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, 'h1', 'all'), false)
-  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }, null, 'all'), false)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, 'h1', 'all'), true)
+  assert.equal(wipVisibleOf({ files: [], summary: { add: 0, mod: 0, del: 0 } }, 'h1', 'all'), false)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, null, 'all'), false)
   assert.equal(wipVisibleOf(null, 'h1', 'all'), false)
 })
 
@@ -112,7 +124,7 @@ test('TC-014-1 正常：branchFocusOf 只为命中列表的具体分支返回 ti
 })
 
 test('TC-014-2 边界：wipVisibleOf 只在 all/current 档显示 WIP', () => {
-  const wip = { files: [{}], summary: { add: 0, mod: 0, del: 0 }, branchInfo: null }
+  const wip = { files: [{}], summary: { add: 0, mod: 0, del: 0 } }
   assert.equal(wipVisibleOf(wip, 'h1', 'all'), true)
   assert.equal(wipVisibleOf(wip, 'h1', 'current'), true)
   assert.equal(wipVisibleOf(wip, 'h1', 'feature'), false, '具体分支档隐藏 WIP')
@@ -153,7 +165,7 @@ test('TC-012-3 异常：非数字覆盖按无覆盖处理', () => {
 test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesTextOf 一致', () => {
   const rows = [
     row('abcdef1234567890', {
-      refs: ['HEAD -> main', 'main'],
+      refs: ['HEAD -> main', 'main', 'origin/main', 'tag: v1'],
       message: 'fix: x',
       author: 'Alice',
       datetime: '2026/11/01 10:00',
@@ -164,7 +176,7 @@ test('TC-013-1 正常：autofitRowsOf 投影含 changes 文本且与 changesText
   ]
   const [projected] = autofitRowsOf(rows)
   assert.deepEqual(projected, {
-    refs: 'HEAD -> main main',
+    refs: 'main +2',
     message: 'fix: x',
     author: 'Alice',
     datetime: '2026/11/01 10:00',
@@ -184,4 +196,21 @@ test('TC-013-2 边界：无统计行 changes 为空串，WIP 行 sha 显示 WIP'
 
 test('TC-013-3 异常：空行列表返回空数组', () => {
   assert.deepEqual(autofitRowsOf([]), [])
+})
+
+// ---- DP-20261201-04 (REQ-009): the refs autofit text matches what the cell renders ----
+
+test('TC-006-1 正常：refs 测量文本为主徽标 + 计数，不是全部引用拼串', () => {
+  const [projected] = autofitRowsOf([row('a', { refs: ['HEAD -> main', 'main', 'origin/main', 'tag: v1'] })])
+  assert.equal(projected.refs, 'main +2')
+})
+
+test('TC-006-2 边界：无折叠引用时测量文本只有主徽标', () => {
+  assert.equal(autofitRowsOf([row('a', { refs: ['develop'] })])[0].refs, 'develop')
+})
+
+test('TC-006-3 异常：空引用测量文本为空串，WIP 行带 WIP 前缀', () => {
+  assert.equal(autofitRowsOf([row('a')])[0].refs, '')
+  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip', refs: ['main'] })])[0].refs, 'WIP main')
+  assert.equal(autofitRowsOf([row('WIP', { kind: 'wip' })])[0].refs, 'WIP', '游离 HEAD 的 WIP 行只有 WIP')
 })

@@ -3,7 +3,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { realpath } from 'node:fs/promises'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -142,7 +141,7 @@ test('TC-006-1 正常：commit.files 与宿主提交对比一致（合并提交�
   assert.equal(c1Files.files[0].path, 'a.txt')
 })
 
-test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 与 upstream 计数', async () => {
+test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 并聚合文件计数', async () => {
   const root = await tmpRoot()
   const repo = await initRepo(join(root, 'wip'))
   // Staged: modify a.txt then add; unstaged: modify again; untracked: a new file
@@ -151,8 +150,9 @@ test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 与 upstream
   await writeFile(join(repo, 'a.txt'), 'hello\nstaged\nunstaged\n')
   await writeFile(join(repo, 'new.txt'), 'x\n')
   const { call } = await handlersFor(repo)
-  const { files, summary, branchInfo } = await call('wip.status', { repoKey: '' })
-  assert.equal(branchInfo.head, 'main')
+  const status = await call('wip.status', { repoKey: '' })
+  assert.deepEqual(Object.keys(status).sort(), ['files', 'lineStats', 'summary'], 'wip.status 不再返回 branchInfo')
+  const { files, summary } = status
   const aRow = files.find((f) => f.path === 'a.txt')
   assert.equal(aRow.staged, 'M')
   assert.equal(aRow.unstaged, 'M')
@@ -163,12 +163,10 @@ test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 与 upstream
   assert.equal(summary.add, 1)
   assert.equal(summary.mod, 1)
   assert.equal(summary.del, 0)
-  // No upstream: ahead/behind null
-  assert.equal(branchInfo.ahead, null)
-  assert.equal(branchInfo.behind, null)
+  assert.equal(status.lineStats, null, '工作区状态不带行统计')
 })
 
-test('TC-006-1 正常：branches.list 返回分支/tag 与 ahead/behind', async () => {
+test('TC-006-1 正常：branches.list 返回分支/tag，分支项只含 name/sha/isHead', async () => {
   const root = await tmpRoot()
   // origin baseline + clone one ahead and one behind
   const origin = await initRepo(join(root, 'origin'))
@@ -183,9 +181,8 @@ test('TC-006-1 正常：branches.list 返回分支/tag 与 ahead/behind', async 
   const { branches, tags } = await call('branches.list', { repoKey: '' })
   const mainBranch = branches.find((b) => b.name === 'main')
   assert.ok(mainBranch, '应含 main 分支')
+  assert.deepEqual(Object.keys(mainBranch).sort(), ['isHead', 'name', 'sha'], '分支项不再带 ahead/behind/worktree')
   assert.equal(mainBranch.isHead, true)
-  assert.equal(mainBranch.ahead, 1)
-  assert.equal(mainBranch.behind, 1)
   assert.equal(tags.length, 1)
   assert.equal(tags[0].name, 'v1.0.0')
   assert.match(tags[0].sha, /^[0-9a-f]{40}$/)
@@ -291,51 +288,4 @@ test('正常：WIP 文件列表（sha="WIP" 走工作区）', async () => {
   // The working-tree status carries no line stats: the row keeps null instead of a faked count
   assert.equal(files[0].add, null)
   assert.deepEqual(summary, { add: 0, mod: 1, del: 0 })
-})
-
-// ---- TC-007 (revamp plan): branch → worktree mapping (REQ-009, host git.refs worktreePath) ----
-
-test('TC-007-1 正常：链接工作树检出分支映射工作树根路径，主工作树分支同样映射', async () => {
-  const root = await tmpRoot()
-  const repo = await initRepo(join(root, 'main-repo'))
-  // Linked worktree on a new branch: git worktree add <dir> -b <branch>
-  const wtDir = join(root, 'wt-linked')
-  await exec('git', ['worktree', 'add', '-b', 'feature/x', wtDir], { cwd: repo, env: { ...process.env, ...GIT_ENV } })
-  // git normalizes worktree paths it writes (macOS /var → /private/var): compare real paths
-  const realRepo = await realpath(repo)
-  const realWt = await realpath(wtDir)
-  const { call } = await handlersFor(repo)
-  const { branches } = await call('branches.list', { repoKey: '' })
-  const mainRow = branches.find((b) => b.name === 'main')
-  const featRow = branches.find((b) => b.name === 'feature/x')
-  assert.ok(mainRow, '应含 main')
-  assert.ok(featRow, '应含 feature/x')
-  // Main worktree: HEAD branch maps to the repository root
-  assert.equal(mainRow.worktree, realRepo)
-  // Linked worktree: maps to its own root path
-  assert.equal(featRow.worktree, realWt)
-})
-
-test('TC-007-2 边界：未被检出的分支 worktree 为 null', async () => {
-  const root = await tmpRoot()
-  const repo = await initRepo(join(root, 'plain'))
-  await git(repo, 'branch', 'unused')
-  const { call } = await handlersFor(repo)
-  const { branches } = await call('branches.list', { repoKey: '' })
-  const mainRow = branches.find((b) => b.name === 'main')
-  const unusedRow = branches.find((b) => b.name === 'unused')
-  assert.equal(mainRow.worktree, await realpath(repo), '主工作树检出分支应映射（realpath 规范形态）')
-  assert.equal(unusedRow.worktree, null, '未被检出的分支应为 null')
-})
-
-test('TC-007-2 边界：无 upstream 分支的 ahead/behind 为 null 不报错', async () => {
-  const root = await tmpRoot()
-  const repo = await initRepo(join(root, 'noup'))
-  const { call } = await handlersFor(repo)
-  const { branches } = await call('branches.list', { repoKey: '' })
-  assert.ok(branches.length > 0)
-  for (const row of branches) {
-    assert.equal(row.ahead, null)
-    assert.equal(row.behind, null)
-  }
 })

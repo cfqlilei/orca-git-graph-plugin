@@ -164,21 +164,6 @@ export function createController(ports) {
     return stringsFor(locale())
   }
 
-  /** Lane index of one row on the current window (same seed and WIP rule the view renders with). */
-  function laneOf(sha) {
-    const state = getState()
-    const headSha = headShaOf(state)
-    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha, state.branchFilter)
-    const flow = layoutInputOf(state.commits, { wipVisible, headSha })
-    const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined })
-    for (const item of layout.items) {
-      if (item.sha === sha) {
-        return item.laneIndex
-      }
-    }
-    return null
-  }
-
   /** graph.load input with the current workspace, branch anchor, compiled search and statistics flag. */
   function graphInput(cursor, branchOverride) {
     const state = getState()
@@ -811,7 +796,6 @@ export function createController(ports) {
     const rows = autofitRowsOf(
       rowsOf(state.commits, {
         headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
-        branchList: state.branchList,
         repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
         wip: state.wip,
         wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),
@@ -852,19 +836,6 @@ export function createController(ports) {
     /** Notice dismiss: clears the revealed SHA (the reducer keeps a no-op press a no-op). */
     dismissShaReveal() {
       dispatch({ type: 'dismissSha' })
-    },
-    /**
-     * Worktree marker press: the icon marks a checkout, so it only highlights the row and
-     * emphasizes its lane (DP-20261130-03 REQ-006) and never reveals the SHA. A row that is not
-     * on the page has no lane to emphasize, so nothing changes.
-     * @param {string} sha row sha
-     */
-    worktreePress(sha) {
-      const lane = laneOf(sha)
-      if (lane === null) {
-        return
-      }
-      dispatch({ type: 'refHighlight', sha, lane })
     },
     /**
      * Column-name press (paired double press): a metric column toggles its autofit override, the

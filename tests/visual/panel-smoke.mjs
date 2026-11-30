@@ -42,13 +42,15 @@ async function makeFixture() {
   await git(dir, 'add', '.')
   await git(dir, 'commit', '-m', 'Initial commit')
   await git(dir, 'commit', '--allow-empty', '-m', 'Mainline second commit')
-  await git(dir, 'checkout', '-b', 'feature/very-long-branch-name')
+  // A long local branch (no slash: a slash classifies the ref as remote) makes the primary badge
+  // over-long, so the refs width checks can observe the CSS ellipsis.
+  await git(dir, 'checkout', '-b', 'feature-very-long-branch-name-for-refs-cell')
   await writeFile(join(dir, 'b.txt'), 'feature\n')
   await git(dir, 'add', '.')
   await git(dir, 'commit', '-m', 'Feature work on a long branch')
   await git(dir, 'tag', 'v1.0.0')
   await git(dir, 'checkout', 'main')
-  await git(dir, 'merge', '--no-ff', 'feature/very-long-branch-name', '-m', 'Merge feature branch')
+  await git(dir, 'merge', '--no-ff', 'feature-very-long-branch-name-for-refs-cell', '-m', 'Merge feature branch')
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
   // panel and resets the branch filter.
@@ -276,6 +278,115 @@ try {
         overflowState.scrollWidth === overflowState.clientWidth,
       detail: overflowState
     })
+    // Refs cell structure (20261201 refs-cell slim, TC-001): the cell carries badges only — the
+    // worktree marker, the ahead/behind text and the nested wrapper are gone, and the three row
+    // kinds carry exactly their expected children (WIP + branch, primary [+N], or nothing).
+    const refsStructure = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const setOf = (row) =>
+        [...(row.querySelector('.refs-cell')?.children ?? [])].map((el) =>
+          el.classList.contains('badge-more') ? 'more' : el.classList.contains('badge-warning') ? 'wip' : el.classList.contains('badge-primary') ? 'primary' : 'other'
+        )
+      const kindOf = (row) => {
+        const set = setOf(row)
+        if (set.includes('wip')) return 'wip'
+        return set.length === 0 ? 'empty' : 'refs'
+      }
+      const same = (set, expected) => JSON.stringify(set) === JSON.stringify(expected)
+      const wipSets = rows.filter((row) => kindOf(row) === 'wip').map(setOf)
+      const refsSets = rows.filter((row) => kindOf(row) === 'refs').map(setOf)
+      const emptySets = rows.filter((row) => kindOf(row) === 'empty').map(setOf)
+      return {
+        rows: rows.length,
+        refsCells: document.querySelectorAll('.table-row .refs-cell').length,
+        nestedCells: document.querySelectorAll('.refs-cell .refs-cell').length,
+        iconButtons: document.querySelectorAll('.refs-cell .icon-button').length,
+        aheadBehind: document.querySelectorAll('.refs-cell .ahead-behind').length,
+        wipSets,
+        refsSets,
+        emptySets,
+        ok:
+          rows.length === document.querySelectorAll('.table-row .refs-cell').length &&
+          document.querySelectorAll('.refs-cell .refs-cell').length === 0 &&
+          document.querySelectorAll('.refs-cell .icon-button').length === 0 &&
+          document.querySelectorAll('.refs-cell .ahead-behind').length === 0 &&
+          wipSets.length === 1 &&
+          wipSets.every((set) => same(set, ['wip', 'primary'])) &&
+          emptySets.length > 0 &&
+          emptySets.every((set) => set.length === 0) &&
+          refsSets.length > 0 &&
+          refsSets.every((set) => same(set, ['primary']) || same(set, ['primary', 'more']))
+      }
+    })
+    checks.push({ name: `${scheme} refs cell carries badges only`, ok: refsStructure.ok, detail: refsStructure })
+    // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
+    // short branch badge shows its full text (no pre-truncating ellipsis, tooltip equals the
+    // text) and the over-long branch label only ellipsizes through CSS inside the column.
+    const refsMetrics = await page.evaluate(() => {
+      const cell = document.querySelector('.table-row .refs-cell')
+      const badges = [...document.querySelectorAll('.refs-cell .badge-primary')]
+      const long = badges.find((badge) => badge.title === 'feature-very-long-branch-name-for-refs-cell') ?? null
+      const short = badges.find((badge) => badge.title === 'main') ?? null
+      const metricsOf = (el) =>
+        el === null ? null : { text: el.textContent, title: el.title, clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }
+      return {
+        paddingRight: getComputedStyle(cell).paddingRight,
+        primaryCount: badges.length,
+        preTruncated: badges.filter((badge) => badge.textContent.includes('…')).map((badge) => badge.title),
+        tooltipMismatch: badges.filter((badge) => badge.title !== badge.textContent).map((badge) => badge.title),
+        long: metricsOf(long),
+        short: metricsOf(short)
+      }
+    })
+    checks.push({
+      name: `${scheme} refs badge width comes from the column`,
+      ok:
+        refsMetrics.paddingRight === '4px' &&
+        refsMetrics.primaryCount > 0 &&
+        refsMetrics.preTruncated.length === 0 &&
+        refsMetrics.tooltipMismatch.length === 0 &&
+        refsMetrics.short !== null &&
+        refsMetrics.short.scrollWidth === refsMetrics.short.clientWidth &&
+        refsMetrics.long !== null &&
+        refsMetrics.long.scrollWidth > refsMetrics.long.clientWidth,
+      detail: refsMetrics
+    })
+    // Narrow refs column (TC-002-3): at the 48px floor the badges shrink inside the cell instead
+    // of widening the row — no row or scroll body gains horizontal overflow. The preset widths
+    // are restored right after.
+    const refsHandle = await page.locator('.col-resize').first().boundingBox()
+    await page.mouse.move(refsHandle.x + refsHandle.width / 2, refsHandle.y + refsHandle.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(refsHandle.x + refsHandle.width / 2 - 200, refsHandle.y + refsHandle.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    const refsNarrow = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const cells = rows.map((row) => row.querySelector('.refs-cell'))
+      const primaries = rows.flatMap((row) => [...row.querySelectorAll('.refs-cell .badge-primary')])
+      const body = document.querySelector('.upper-body')
+      return {
+        refsTrack: document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[0],
+        cells: cells.length,
+        hiddenCells: cells.filter((cell) => getComputedStyle(cell).overflow === 'hidden').length,
+        rowsOverflowing: rows.filter((row) => row.scrollWidth > row.clientWidth + 1).length,
+        bodyOverflowing: body.scrollWidth > body.clientWidth + 1,
+        shrunkBadges: primaries.filter((badge) => badge.scrollWidth > badge.clientWidth).length
+      }
+    })
+    checks.push({
+      name: `${scheme} narrow refs column clips inside its cell`,
+      ok:
+        refsNarrow.refsTrack === '48px' &&
+        refsNarrow.cells > 0 &&
+        refsNarrow.hiddenCells === refsNarrow.cells &&
+        refsNarrow.rowsOverflowing === 0 &&
+        refsNarrow.bodyOverflowing === false &&
+        refsNarrow.shrunkBadges > 0,
+      detail: refsNarrow
+    })
+    await page.click('[aria-label="Reset column widths"]')
+    await page.waitForTimeout(100)
     // Keyboard resize evidence (TC-010-2): the first header handle widens its column by one step
     const templateBefore = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
     await page.focus('.col-resize')

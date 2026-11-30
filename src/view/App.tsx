@@ -11,8 +11,8 @@ import { rowsOf } from '../state/rows.mjs'
 import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes, laneOfSha } from '../logic/lane-layout.mjs'
 import { paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
-import { aheadBehindText, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
-import { badgeCharBudget, WIDTH_PRESETS } from '../logic/table-metrics.mjs'
+import { fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
+import { WIDTH_PRESETS } from '../logic/table-metrics.mjs'
 import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
 import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs'
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
@@ -24,7 +24,7 @@ import {
   graphColumnWidth,
   graphWidthOf,
   layoutInputOf,
-  refsAuxPx,
+  refsCellOf,
   wipVisibleOf
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
@@ -85,8 +85,8 @@ export function App(props: AppProps) {
   // Focus lane: the tip's lane while the focused row is inside the window, otherwise no focus.
   const focusLane = focus === null ? null : laneOfSha(layout, focus.sha)
   const scene = useMemo(
-    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: focusLane ?? state.emphasizeLane ?? undefined }),
-    [glyph, geo, theme, focusLane, state.emphasizeLane]
+    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: focusLane ?? undefined }),
+    [glyph, geo, theme, focusLane]
   )
   // Rows outside the focused lane dim while a branch focus is active (null = no dimming).
   const dimmedShas = useMemo(
@@ -100,13 +100,12 @@ export function App(props: AppProps) {
     () =>
       rowsOf(state.commits, {
         headSha,
-        branchList: state.branchList,
         repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
         wip: state.wip,
         wipVisible,
         wipLabel: t.ui.wipRowMessage
       }),
-    [state.commits, headSha, state.branchList, state.repos, state.repoKey, state.wip, wipVisible, t]
+    [state.commits, headSha, state.repos, state.repoKey, state.wip, wipVisible, t]
   )
   const rowsBySha = useMemo(() => new Map(rows.map((row) => [row.sha, row])), [rows])
   const displayRows = useMemo(() => {
@@ -130,18 +129,6 @@ export function App(props: AppProps) {
     state.files.status === 'ready' && state.files.summary !== null
       ? statLine(locale, state.files.files.length, state.files.summary.add, state.files.summary.mod, state.files.summary.del)
       : ''
-  /** Table row → refs-cell view (primary label budgeted by the effective refs width). */
-  const refsViewOf = (row: TableRowVM) => {
-    const extra = row.kind === 'wip' ? 0 : extraRefCount(row.refs)
-    const primary = row.kind === 'wip' ? null : primaryRefOf(row.refs)
-    const auxPx = refsAuxPx({ ahead: row.ahead, behind: row.behind, worktree: row.worktree, extra })
-    return {
-      primary,
-      label: primary === null ? '' : ellipsizeRef(primary.label, badgeCharBudget(widths.refs - auxPx)),
-      extra,
-      aheadBehind: aheadBehindText(row.ahead, row.behind)
-    }
-  }
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
     fullRefsOf(row.refs).map((full) => ({ label: full, tone: primaryRefOf([full])?.tone ?? 'neutral' }))
@@ -359,8 +346,7 @@ export function App(props: AppProps) {
                   graphWidth={graphWidth}
                   graphMinWidth={graphMinWidth}
                   selectedSha={state.selectedSha}
-                  highlightSha={focus?.sha ?? state.highlightSha}
-                  emphasizeLane={state.emphasizeLane}
+                  focusSha={focus?.sha ?? null}
                   dimmedShas={dimmedShas}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
@@ -377,16 +363,14 @@ export function App(props: AppProps) {
                     laneTier: t.ui.laneTierLabel,
                     resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,
-                    worktree: t.ui.worktreeLabel,
                     wipBadge: t.ui.wipBadge,
                     loading: t.ui.loading,
                     allLoaded: t.ui.allLoaded
                   }}
-                  refsViewOf={refsViewOf}
+                  refsViewOf={refsCellOf}
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}
                   onShaPress={(sha) => void controller.shaPress(sha)}
-                  onWorktreePress={(sha) => controller.worktreePress(sha)}
                   onToggleRefsExpand={(sha) => controller.toggleRefsExpand(sha)}
                   onColFitPress={(col) => {
                     // The paired double press is resolved by the controller's fit gesture state

@@ -36,7 +36,6 @@ export interface Strings {
     noContext: string
     wipRowMessage: string
     wipBadge: string
-    worktreeLabel: string
     rootRepoSuffix: string
     copyPathLabel: string
     copyRemoteLabel: string
