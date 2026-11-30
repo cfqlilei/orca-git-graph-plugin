@@ -116,18 +116,18 @@ test('TC-004-1 正常：search 字段 AND 组合、大小写开关与正则开�
   assert.deepEqual(filterCommits(commits, undefined), commits, '无搜索参数原样返回')
 })
 
-test('TC-004-1 正常：refs 投影为 BranchInfo/TagInfo（head 标记按检出分支，worktree 透传）', () => {
-  const status = {
-    entries: [],
-    head: SHA2,
-    branch: 'main',
-    upstream: { hasUpstream: true, upstreamName: 'origin/main', ahead: 2, behind: 1 }
-  }
-  const { branches, tags } = projectRefs(refsAnswer(), 'main', status)
-  assert.deepEqual(branches, [
-    { name: 'main', sha: SHA2, isHead: true, ahead: 2, behind: 1, worktree: '/w/root' }
-  ])
+test('TC-005-1 正常：refs 投影为 BranchInfo/TagInfo，只留面板消费的 name/sha/isHead', () => {
+  const { branches, tags } = projectRefs(refsAnswer(), 'main')
+  assert.deepEqual(branches, [{ name: 'main', sha: SHA2, isHead: true }])
   assert.deepEqual(tags, [{ name: 'v1', sha: SHA1 }])
+})
+
+test('TC-005-3 异常：宿主 refs 不带 worktreePath 时不抛错且不投影工作树字段', () => {
+  const { branches } = projectRefs(
+    { refs: [{ category: 'branches', name: 'feat/x', revision: SHA3 }] },
+    'feat/x'
+  )
+  assert.deepEqual(branches, [{ name: 'feat/x', sha: SHA3, isHead: true }])
 })
 
 test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行并聚合文件计数', () => {
@@ -149,13 +149,13 @@ test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行�
     { path: 'gone.txt', staged: null, unstaged: 'D', untracked: false }
   ])
   assert.deepEqual(status.summary, { add: 1, mod: 1, del: 1 })
-  // branchInfo.head keeps the pre-P4 meaning: the checked-out branch name, not the commit sha
-  assert.deepEqual(status.branchInfo, { head: 'main', ahead: 2, behind: 1 })
+  assert.equal('branchInfo' in status, false, 'wip.status 不再投影 branchInfo')
 })
 
-test('TC-004-2 边界：无 upstream 时 ahead/behind 为 null（不伪造 0）', () => {
+test('TC-005-2 边界：wip.status 返回键只有 files/summary/lineStats', () => {
   const status = projectStatus({ entries: [], head: SHA2, branch: 'main', upstream: null })
-  assert.deepEqual(status.branchInfo, { head: 'main', ahead: null, behind: null })
+  assert.deepEqual(Object.keys(status).sort(), ['files', 'lineStats', 'summary'])
+  assert.equal('branchInfo' in status, false)
 })
 
 test('TC-005-1 正常：status 投影对全部 entry 的 added/removed 求和为 lineStats', () => {

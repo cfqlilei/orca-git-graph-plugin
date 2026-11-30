@@ -150,15 +150,13 @@ export function projectHistory(history, context) {
 }
 
 /**
- * branches.list projection: host refs → BranchInfo/TagInfo. The checked-out branch carries the
- * host status's ahead/behind (the only source of upstream counts); the rest stay null.
+ * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries only the fields the
+ * panel consumes: its name, tip sha and whether it is the checked-out branch.
  * @param {{refs: Array}} refsAnswer host git.refs answer
  * @param {string} branch the checked-out branch ('' when detached)
- * @param {{branch: string|null, upstream: {ahead: number, behind: number}|null}|null} [status] host git.status answer
  * @returns {{branches: Array, tags: Array}}
  */
-export function projectRefs(refsAnswer, branch, status = null) {
-  const upstream = status !== null && status.branch === branch ? status.upstream : null
+export function projectRefs(refsAnswer, branch) {
   const branches = []
   const tags = []
   for (const ref of refsAnswer.refs) {
@@ -169,15 +167,7 @@ export function projectRefs(refsAnswer, branch, status = null) {
     if (ref.category !== BRANCH_CATEGORY) {
       continue
     }
-    const isHead = ref.name === branch
-    branches.push({
-      name: ref.name,
-      sha: ref.revision,
-      isHead,
-      ahead: isHead && upstream !== null ? upstream.ahead : null,
-      behind: isHead && upstream !== null ? upstream.behind : null,
-      worktree: ref.worktreePath ?? null
-    })
+    branches.push({ name: ref.name, sha: ref.revision, isHead: ref.name === branch })
   }
   return { branches, tags }
 }
@@ -186,7 +176,7 @@ export function projectRefs(refsAnswer, branch, status = null) {
  * wip.status projection: host status entries → one row per path with its staged/unstaged sides,
  * plus the line statistics summed over every entry (staged and unstaged each carry one).
  * @param {{entries: Array, head: string|null, branch: string|null, upstream: {ahead: number, behind: number}|null}} answer
- * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null, branchInfo: {head: string|null, ahead: number|null, behind: number|null}}}
+ * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null}}
  */
 export function projectStatus(answer) {
   const byPath = new Map()
@@ -230,12 +220,7 @@ export function projectStatus(answer) {
     files: [...byPath.values()],
     summary,
     // No entry carried numbers (untracked-only tree): stay null instead of a made-up zero
-    lineStats: hasLineStats ? { insertions, deletions } : null,
-    branchInfo: {
-      head: answer.branch ?? null,
-      ahead: answer.upstream === null ? null : answer.upstream.ahead,
-      behind: answer.upstream === null ? null : answer.upstream.behind
-    }
+    lineStats: hasLineStats ? { insertions, deletions } : null
   }
 }
 

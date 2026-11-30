@@ -74,7 +74,8 @@ export default async function activate(orca) {
     return projectRepos(await orca.host.call('git.workspaceRepos', { workspaceId: workspaceOf(input) }))
   })
 
-  // Branch and tag list: refs carry ahead/behind of the checked-out branch (from the host status).
+  // Branch and tag list: the host status supplies the current branch name (isHead); the panel
+  // does not consume ahead/behind or worktree paths, so neither is projected.
   orca.panels.handle('branches.list', async (input) => {
     const workspaceId = workspaceOf(input)
     const repo = repoOf(input)
@@ -82,7 +83,7 @@ export default async function activate(orca) {
       orca.host.call('git.refs', { workspaceId, repo }),
       orca.host.call('git.status', { workspaceId, repo })
     ])
-    return projectRefs(refs, status.branch ?? '', status)
+    return projectRefs(refs, status.branch ?? '')
   })
 
   // Commit graph paged load: one host history page, then the worker's own search filter and cursor.
