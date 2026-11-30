@@ -10,6 +10,16 @@ import { fileURLToPath } from 'node:url'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+/**
+ * Decode the bundle's `\uXXXX` escapes so CJK copy can be matched literally: the build emits
+ * non-ASCII as escapes because esbuild's default charset is ascii.
+ * @param {string} text artifact text
+ * @returns {string}
+ */
+function decodeEscapes(text) {
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+}
+
 test('TC-010-1 正常：manifest 面板为 html 载体且产物存在', () => {
   const manifest = JSON.parse(readFileSync(join(repoRoot, 'orca-plugin.json'), 'utf8'))
   const panel = manifest.contributes.panels[0]
@@ -42,4 +52,12 @@ test('TC-010-3 异常：产物不含内联事件属性与构建期残留', () =>
   const inlineHandler = /\son(click|change|input|load|error|submit)\s*=\s*["']/i
   assert.equal(inlineHandler.test(html), false, '产物不得含内联事件属性')
   assert.equal(/__PANEL_BUILD_ID__/.test(html), false, '构建标记应已写入')
+})
+
+test('TC-010-4 正常：产物提示文案不绑定视图，新文案存在旧文案缺席', () => {
+  const html = decodeEscapes(readFileSync(join(repoRoot, 'panel.html'), 'utf8'))
+  assert.equal(html.includes('Select a file to view its diff'), true, '产物应含新英文提示')
+  assert.equal(html.includes('选择文件查看差异'), true, '产物应含新中文提示')
+  assert.equal(html.includes('Select a file in the tree above'), false, '产物不应含旧英文提示')
+  assert.equal(html.includes('在上方文件树中选择文件查看差异'), false, '产物不应含旧中文提示')
 })
