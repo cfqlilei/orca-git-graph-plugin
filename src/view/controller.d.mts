@@ -37,7 +37,6 @@ export interface PanelController {
   selectRow(sha: string): Promise<void>
   rowPress(sha: string): Promise<void>
   shaPress(sha: string): Promise<void>
-  refHighlight(sha: string): void
   toggleRefsExpand(sha: string): void
   colFitPress(colId: string): void
   /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */

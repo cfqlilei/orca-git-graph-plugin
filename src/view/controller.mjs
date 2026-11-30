@@ -593,10 +593,6 @@ export function createController(ports) {
     dismissShaReveal() {
       dispatch({ type: 'dismissSha' })
     },
-    /** Ref badge press: highlight the row and emphasize its lane (same target cancels). */
-    refHighlight(sha) {
-      dispatch({ type: 'refHighlight', sha, lane: laneOf(sha) })
-    },
     /**
      * Worktree marker press: the icon marks a checkout, so it only highlights the row and
      * emphasizes its lane (DP-20261130-03 REQ-006) and never reveals the SHA. A row that is not
