@@ -9,6 +9,15 @@ export interface FramePort {
   locale?: string
 }
 
+/** What `workspace.readContext` answers and `workspace.changed` carries (frame projection). */
+export interface WorkspaceContext {
+  /** `identity:` or `folder:` id; absent for a workspace the host cannot name to frames. */
+  workspaceId?: string
+  branch: string
+  displayName: string
+  terminals: Array<{ id: string; title?: string }>
+}
+
 /** Adapter methods used by the view layer. */
 export interface PanelApi {
   request(name: string, input: Record<string, unknown>): Promise<any>

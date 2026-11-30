@@ -1,11 +1,14 @@
 // TS-side declarations for view/controller.mjs (panel data plane, P4/P5).
 
+import type { WorkspaceContext } from '../host/api.mjs'
+
 /** Controller ports (injected for the tests; index.tsx binds the real frame). */
 export interface ControllerPorts {
   api: {
     request(name: string, input: Record<string, unknown>): Promise<any>
-    readContext(): Promise<{ workspaceId?: string } | null>
+    readContext(): Promise<WorkspaceContext | null>
     onGitChanged(handler: (payload: { workspaceId?: string; repoId?: string }) => void): { dispose(): void }
+    onWorkspaceChanged(handler: (payload: { context: WorkspaceContext | null }) => void): { dispose(): void }
     onTheme(handler: (payload: { colorScheme: 'light' | 'dark' }) => void): { dispose(): void }
     storageGet(key: string): Promise<any>
     storageSet(key: string, value: unknown): Promise<void>
@@ -58,6 +61,8 @@ export interface PanelController {
   worktreePress(sha: string): void
   cycleLaneTier(tierCount: number): Promise<void>
   onGitChanged(payload: { workspaceId?: string; repoId?: string }): void
+  /** Workspace switch event: reset the session and follow the new focused workspace. */
+  onWorkspaceChanged(payload: { context?: WorkspaceContext | null }): void
   setTheme(colorScheme: 'light' | 'dark'): void
   dispose(): void
 }

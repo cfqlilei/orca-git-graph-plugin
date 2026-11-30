@@ -34,6 +34,42 @@ function fakeTimers() {
   }
 }
 
+/** Resolve every pending microtask (the stubs answer without timers). */
+function flush() {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** A focused-workspace context as the frame receives it (terminals carry no identity weight). */
+function contextOf(workspaceId, extra = {}) {
+  return { workspaceId, branch: 'main', displayName: workspaceId, ...extra }
+}
+
+/**
+ * Per-workspace answers: every data-plane answer echoes the workspaceId it was called with, so a
+ * leaked request from the previous workspace is visible in the assertions.
+ */
+function workspaceAnswers() {
+  return {
+    'repos.scan': (input) => ({
+      repos: [{ key: '', name: `repo-${input.workspaceId}`, relPath: '', branch: 'main', head: `head-${input.workspaceId}`, isSubmodule: false }],
+      revision: 'r'
+    }),
+    'branches.list': (input) => ({
+      branches: [{ name: 'main', sha: `head-${input.workspaceId}`, isHead: true, ahead: 0, behind: 0, worktree: null }],
+      tags: []
+    }),
+    'graph.load': (input) => ({
+      commits: [{ sha: `commit-${input.workspaceId}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
+      nextCursor: null,
+      revision: 'r'
+    }),
+    'commit.files': (input) => ({
+      files: [{ path: `${input.workspaceId}.txt`, status: 'M', add: 0, del: 0 }],
+      summary: { add: 0, mod: 0, del: 0 }
+    })
+  }
+}
+
 /** Controller harness: real reducer, stub api, recording dispatches. */
 function harness(options = {}) {
   const timers = fakeTimers()
@@ -45,7 +81,10 @@ function harness(options = {}) {
   const api = {
     calls: [],
     async readContext() {
-      return 'readContext' in options ? options.readContext : { workspaceId: 'ws-1' }
+      if (!('readContext' in options)) {
+        return { workspaceId: 'ws-1', branch: 'main', displayName: 'Main' }
+      }
+      return typeof options.readContext === 'function' ? options.readContext() : options.readContext
     },
     async request(name, input) {
       api.calls.push({ name, input })
@@ -69,6 +108,10 @@ function harness(options = {}) {
     },
     onGitChanged(handler) {
       api.gitChanged = handler
+      return { dispose() {} }
+    },
+    onWorkspaceChanged(handler) {
+      api.workspaceChanged = handler
       return { dispose() {} }
     },
     onTheme(handler) {
@@ -566,5 +609,358 @@ test('TC-002-6 异常：手柄 fit 不写列名配对状态，随后单次列名
   h.controller.colFitPress('sha')
   assert.equal(h.getState().colWidths.sha, fitted, '单次列名按压只记录配对，不触发第二次自适应')
   assert.equal((h.api.storageWrites ?? []).length, writes)
+})
+
+// ---- DP-20261130-05 (REQ-001~REQ-007): the panel follows the focused workspace ----
+
+test('TC-201-1 正常：切换工作区自动跟随并重载新工作区的根仓库', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId, 'ws-1')
+  const before = h.api.calls.length
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.equal(state.repoKey, '')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'])
+  assert.equal(state.selectedSha, 'head-ws-2', '默认选中新工作区的 HEAD 行')
+  assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '下区来自新工作区')
+  const switched = h.api.calls.slice(before)
+  assert.deepEqual(
+    switched.map((call) => call.name).slice(0, 5),
+    ['ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'],
+    '切换后从能力探针开始重载'
+  )
+  for (const call of switched) {
+    assert.equal(call.input.workspaceId, 'ws-2', `${call.name} 一律带新工作区`)
+  }
+})
+
+test('TC-201-2 边界：新工作区无根仓时选中第一条仓库', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({
+      ...workspaceAnswers(),
+      'repos.scan': (input) => ({
+        repos: [{ key: 'sub', name: `sub-${input.workspaceId}`, relPath: 'sub', branch: 'main', head: `head-${input.workspaceId}`, isSubmodule: false }],
+        revision: 'r'
+      })
+    })
+  })
+  await h.controller.loadAll()
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  assert.equal(h.getState().repoKey, 'sub')
+  assert.deepEqual(h.getState().commits.map((commit) => commit.sha), ['commit-ws-2'])
+})
+
+test('TC-201-3 异常：切换后扫描失败进入 readFailed 且旧提交已清空', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({
+      ...workspaceAnswers(),
+      'repos.scan': (input) => {
+        if (input.workspaceId === 'ws-2') {
+          throw Object.assign(new Error('action_failed: not a git repository'), { code: 'action_failed' })
+        }
+        return { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'head-ws-1', isSubmodule: false }], revision: 'r' }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().commits.length, 1, '前置：旧工作区已就绪')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.error.kind, 'readFailed')
+  assert.equal(state.error.detail, 'action_failed: not a git repository')
+  assert.deepEqual(state.commits, [], '旧提交不残留')
+  assert.equal(state.selectedSha, null)
+})
+
+test('TC-202-1 正常：同一工作区的事件（终端变动/订阅重放）零请求且状态对象不变', async () => {
+  const h = harness({ readContext: contextOf('ws-1', { displayName: 'Main' }), answers: baseAnswers() })
+  await h.controller.loadAll()
+  const before = h.getState()
+  const calls = h.api.calls.length
+  h.controller.onWorkspaceChanged({ context: contextOf('ws-1', { displayName: 'Main', terminals: [{ id: 't1' }] }) })
+  await flush()
+  h.controller.onWorkspaceChanged({ context: contextOf('ws-1', { displayName: 'Main', terminals: [{ id: 't2' }] }) })
+  await flush()
+  assert.equal(h.api.calls.length, calls, '同工作区事件零请求')
+  assert.equal(h.getState(), before, '状态对象引用不变（零动作）')
+})
+
+test('TC-202-2 边界：无 workspaceId 的旧上下文只在分支或显示名变化时视为切换', async () => {
+  const h = harness({ readContext: { branch: 'main', displayName: 'Main' }, answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.getState().error.kind, 'noContext', '前置：面板拿不到工作区 id')
+  const dispatches = h.dispatches.length
+  h.controller.onWorkspaceChanged({ context: { branch: 'main', displayName: 'Main', terminals: [{ id: 't1' }] } })
+  await flush()
+  assert.equal(h.dispatches.length, dispatches, '同分支同显示名 → 零动作')
+  h.controller.onWorkspaceChanged({ context: { branch: 'main', displayName: 'Renamed' } })
+  await flush()
+  assert.ok(h.dispatches.length > dispatches, '显示名变化 → 视为切换')
+  assert.equal(h.api.calls.length, 0, '无 workspaceId 的上下文不发数据请求')
+})
+
+test('TC-202-3 异常：空载荷按无上下文处理且不抛错', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const calls = h.api.calls.length
+  assert.doesNotThrow(() => h.controller.onWorkspaceChanged({}))
+  await flush()
+  const state = h.getState()
+  assert.equal(h.api.calls.length, calls, '零请求')
+  assert.equal(state.error.kind, 'noContext')
+  assert.equal(state.workspaceId, null)
+  assert.deepEqual(state.commits, [])
+})
+
+test('TC-203-1 正常：切到文件夹工作区显示空态且不发 git 请求', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  const calls = h.api.calls.length
+  context = contextOf('folder:ws-2', { displayName: 'notes' })
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, true)
+  assert.equal(state.workspaceId, 'folder:ws-2')
+  assert.equal(state.repoKey, null)
+  assert.deepEqual(state.repos, [])
+  assert.deepEqual(state.commits, [])
+  assert.equal(state.loading, false)
+  assert.equal(h.api.calls.length, calls, '文件夹工作区不发 ping / repos.scan / graph.load')
+})
+
+test('TC-203-2 边界：首次加载即文件夹工作区得到同一空态并保留 workspaceId', async () => {
+  const h = harness({ readContext: contextOf('folder:ws-1', { displayName: 'notes' }), answers: baseAnswers() })
+  await h.controller.loadAll()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, true)
+  assert.equal(state.workspaceId, 'folder:ws-1')
+  assert.equal(state.repoKey, null)
+  assert.equal(state.loading, false)
+  assert.equal(h.api.calls.length, 0)
+})
+
+test('TC-203-3 异常：文件夹态切回 Git 工作区恢复加载并清空空态', async () => {
+  let context = contextOf('folder:ws-2', { displayName: 'notes' })
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().folderWorkspace, true)
+  context = contextOf('ws-3')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.folderWorkspace, false)
+  assert.equal(state.error, null)
+  assert.equal(state.workspaceId, 'ws-3')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-3'])
+})
+
+test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重置', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  h.controller.searchInput('commit-ws-1')
+  h.timers.flush()
+  await flush()
+  await h.controller.switchBranch('feature')
+  assert.equal(h.getState().search, 'commit-ws-1', '前置：搜索词已存在')
+  assert.equal(h.getState().branchFilter, 'feature', '前置：分支筛选已存在')
+  assert.equal(h.getState().files.status, 'ready', '前置：下区已就绪')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.search, '')
+  assert.equal(state.branchFilter, 'all')
+  assert.equal(state.selectedSha, 'head-ws-2', '选中行落到新工作区默认行')
+  assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '旧文件列表不再出现')
+})
+
+test('TC-206-1 正常：切换中旧工作区的首屏响应不写入新工作区', async () => {
+  let releaseA
+  const gateA = new Promise((resolve) => {
+    releaseA = resolve
+  })
+  let context = contextOf('ws-1')
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({
+      ...workspaceAnswers(),
+      'graph.load': async (input) => {
+        if (input.workspaceId === 'ws-2') {
+          await gateA
+        }
+        return {
+          commits: [{ sha: `commit-${input.workspaceId}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
+          nextCursor: null,
+          revision: 'r'
+        }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  context = contextOf('ws-3')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  releaseA()
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-3')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-3'], 'A 的过期响应被丢弃')
+  assert.equal(state.selectedSha, 'head-ws-3')
+  assert.deepEqual(state.files.files.map((file) => file.path), ['ws-3.txt'])
+})
+
+test('TC-206-2 边界：旧首载的 finally 不清掉新加载的 loading 标志', async () => {
+  let releaseA
+  const gateA = new Promise((resolve) => {
+    releaseA = resolve
+  })
+  let releaseB
+  const gateB = new Promise((resolve) => {
+    releaseB = resolve
+  })
+  let reads = 0
+  const h = harness({
+    readContext: async () => {
+      reads += 1
+      if (reads === 1) {
+        await gateA
+        return contextOf('ws-1')
+      }
+      return contextOf('ws-2')
+    },
+    answers: baseAnswers({
+      ...workspaceAnswers(),
+      ping: async (input) => {
+        if (input.workspaceId === 'ws-2') {
+          await gateB
+        }
+        return { ok: true }
+      }
+    })
+  })
+  const first = h.controller.loadAll()
+  await flush()
+  assert.equal(h.getState().loading, true, '前置：首载进行中')
+  h.controller.onWorkspaceChanged({ context: contextOf('ws-2') })
+  await flush()
+  releaseA()
+  await first
+  await flush()
+  assert.equal(h.getState().loading, true, '旧流程的 finally 不得清掉新加载的 loading')
+  releaseB()
+  await flush()
+  assert.equal(h.getState().loading, false)
+  assert.equal(h.getState().workspaceId, 'ws-2')
+  assert.deepEqual(h.getState().commits.map((commit) => commit.sha), ['commit-ws-2'])
+})
+
+test('TC-206-3 异常：切换前发起的分页响应不覆盖切换后的提交列表', async () => {
+  let releasePage
+  const gatePage = new Promise((resolve) => {
+    releasePage = resolve
+  })
+  let context = contextOf('ws-1')
+  let pageRequested = false
+  const h = harness({
+    readContext: () => context,
+    answers: baseAnswers({
+      ...workspaceAnswers(),
+      'graph.load': async (input) => {
+        if (pageRequested && input.cursor === 50) {
+          await gatePage
+          return {
+            commits: [{ sha: 'stale-page', parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
+            nextCursor: 150,
+            revision: 'r'
+          }
+        }
+        return {
+          commits: [{ sha: `commit-${input.workspaceId}`, parents: [], refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null }],
+          nextCursor: input.workspaceId === 'ws-1' ? 50 : 100,
+          revision: 'r'
+        }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().nextCursor, 50, '前置：第一页有更旧页游标')
+  pageRequested = true
+  const page = h.controller.loadOlder()
+  await flush()
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  releasePage()
+  await page
+  await flush()
+  const state = h.getState()
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'], '过期分页不覆盖提交列表')
+  assert.equal(state.nextCursor, 100, '游标来自新工作区')
+  assert.equal(state.pageStart, 0, '旧分页游标不落到新工作区')
+  assert.equal(state.loadingMore, false)
+})
+
+test('TC-207-1 正常：无聚焦工作区清空数据并提示 noContext', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.getState().commits.length, 1, '前置：已加载一个工作区')
+  const calls = h.api.calls.length
+  h.controller.onWorkspaceChanged({ context: null })
+  await flush()
+  const state = h.getState()
+  assert.equal(h.api.calls.length, calls, '零请求')
+  assert.equal(state.error.kind, 'noContext')
+  assert.equal(state.workspaceId, null)
+  assert.equal(state.repoKey, null)
+  assert.deepEqual(state.commits, [])
+  assert.deepEqual(state.repos, [])
+})
+
+test('TC-207-2 边界：重复的空上下文事件不再派发动作', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  h.controller.onWorkspaceChanged({ context: null })
+  const afterFirst = h.getState()
+  const dispatches = h.dispatches.length
+  h.controller.onWorkspaceChanged({ context: null })
+  await flush()
+  assert.equal(h.getState(), afterFirst, '状态对象引用不变')
+  assert.equal(h.dispatches.length, dispatches, '零动作')
+})
+
+test('TC-207-3 异常：空上下文后切回 Git 工作区清掉提示并正常加载', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  h.controller.onWorkspaceChanged({ context: null })
+  await flush()
+  assert.equal(h.getState().error.kind, 'noContext')
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  const state = h.getState()
+  assert.equal(state.error, null)
+  assert.equal(state.workspaceId, 'ws-2')
+  assert.deepEqual(state.commits.map((commit) => commit.sha), ['commit-ws-2'])
 })
 

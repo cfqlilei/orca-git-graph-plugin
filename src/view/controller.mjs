@@ -30,6 +30,20 @@ function errorOf(error) {
 }
 
 /**
+ * Workspace identity for switch detection: id + branch + display name. Terminals are excluded on
+ * purpose, so terminal open/close/rename events (and the subscription replay) are a no-op. A
+ * workspace without an exposed id (frame projection) degrades to branch + display name.
+ * @param {object|null} context focused workspace context
+ * @returns {string|null} signature, null when nothing is focused
+ */
+function workspaceSignature(context) {
+  if (!context) {
+    return null
+  }
+  return `${context.workspaceId ?? ''}|${context.branch ?? ''}|${context.displayName ?? ''}`
+}
+
+/**
  * Build the panel controller over the injected ports.
  * @param {object} ports
  * @param {object} ports.api host adapter (host/api.mjs createApi)
@@ -50,6 +64,15 @@ export function createController(ports) {
   let gitTimer = null
   /** Previous column-name press (paired into a fit/tier cycle double press). */
   let lastFitPress = null
+  /** Workspace generation: a switch bumps it so every in-flight load can tell it is stale. */
+  let workspaceGen = 0
+  /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
+  let loadedSignature = null
+
+  /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
+  function stale(gen) {
+    return gen !== workspaceGen
+  }
 
   /** Locale-aware string pack at call time (locale never changes within one panel run). */
   function strings() {
@@ -158,14 +181,23 @@ export function createController(ports) {
     }
   }
 
-  /** One repository's data plane: branches + page + wip, then the default selection. */
-  async function loadRepo(key, branch, cursor = 0) {
+  /**
+   * One repository's data plane: branches + page + wip, then the default selection.
+   * @param {string} key repository key
+   * @param {string} branch branch filter
+   * @param {number} cursor page start
+   * @param {number} [gen] workspace generation the call belongs to
+   */
+  async function loadRepo(key, branch, cursor = 0, gen = workspaceGen) {
     const state = getState()
     const [branchesResult, graphResult, wipResult] = await Promise.all([
       api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
       api.request('graph.load', graphInput(cursor, branch)),
       api.request('wip.status', { workspaceId: state.workspaceId, repoKey: key })
     ])
+    if (stale(gen)) {
+      return
+    }
     dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches })
     let highlightSha = null
     if (branch !== 'all' && branch !== 'current') {
@@ -173,6 +205,9 @@ export function createController(ports) {
     }
     dispatch({ type: 'wipLoaded', wip: wipResult })
     dispatch({ type: 'rowsLoaded', commits: graphResult.commits, nextCursor: graphResult.nextCursor, highlightSha })
+    if (stale(gen)) {
+      return
+    }
     const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
     const wipVisible = wipVisibleOf(wipResult, head)
     const target = wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null)
@@ -194,22 +229,41 @@ export function createController(ports) {
 
   /** Full load: context → capability probe → repository scan → default root repo. */
   async function loadAll() {
+    const gen = ++workspaceGen
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     try {
       const context = await api.readContext()
+      if (stale(gen)) {
+        return
+      }
+      // Record what this load stands for: the subscription replay and repeated events compare
+      // against it, so only a real workspace switch reaches the data plane.
+      loadedSignature = workspaceSignature(context)
       if (!context || typeof context.workspaceId !== 'string') {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
         return
       }
+      // A folder workspace is never a git repository and the host refuses every git call on it
+      // (F-006), so the panel shows the dedicated empty state without probing.
+      if (context.workspaceId.startsWith('folder:')) {
+        dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
+        return
+      }
       dispatch({ type: 'workspace', workspaceId: context.workspaceId })
       const ping = await api.request('ping', { workspaceId: context.workspaceId })
+      if (stale(gen)) {
+        return
+      }
       const probe = errorKindOfPing(ping)
       if (probe !== null) {
         dispatch({ type: 'error', kind: probe, detail: '' })
         return
       }
       const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'reposLoaded', repos: scan.repos })
       const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
       if (!root) {
@@ -220,25 +274,37 @@ export function createController(ports) {
       }
       dispatch({ type: 'repoSelected', repoKey: root.key })
       const state = getState()
-      await loadRepo(root.key, state.branchFilter)
+      await loadRepo(root.key, state.branchFilter, 0, gen)
     } catch (error) {
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      dispatch({ type: 'loading', loading: false })
+      // The finally of an overtaken load must not clear the loading flag of the new one.
+      if (!stale(gen)) {
+        dispatch({ type: 'loading', loading: false })
+      }
     }
   }
 
   /** Switch repository: reset filter, search and session state, then load. */
   async function switchRepo(key) {
+    const gen = workspaceGen
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     dispatch({ type: 'repoSwitch', repoKey: key })
     try {
-      await loadRepo(key, 'all')
+      await loadRepo(key, 'all', 0, gen)
     } catch (error) {
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      dispatch({ type: 'loading', loading: false })
+      if (!stale(gen)) {
+        dispatch({ type: 'loading', loading: false })
+      }
     }
   }
 
@@ -248,15 +314,21 @@ export function createController(ports) {
     if (state.repoKey === null) {
       return
     }
+    const gen = workspaceGen
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     dispatch({ type: 'branchSwitch', branch })
     try {
-      await loadRepo(state.repoKey, branch)
+      await loadRepo(state.repoKey, branch, 0, gen)
     } catch (error) {
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      dispatch({ type: 'loading', loading: false })
+      if (!stale(gen)) {
+        dispatch({ type: 'loading', loading: false })
+      }
     }
   }
 
@@ -271,15 +343,24 @@ export function createController(ports) {
     if (state.repoKey === null) {
       return
     }
+    const gen = workspaceGen
     dispatch({ type: 'loadPage', cursor, keepSelection: options.keepSelection === true })
     try {
       const result = await api.request('graph.load', graphInput(cursor))
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
       dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
     } catch (error) {
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      dispatch({ type: 'loadingMore', loadingMore: false })
+      if (!stale(gen)) {
+        dispatch({ type: 'loadingMore', loadingMore: false })
+      }
     }
   }
 
@@ -303,16 +384,25 @@ export function createController(ports) {
     if (!compiled.ok) {
       return
     }
+    const gen = workspaceGen
     dispatch({ type: 'loading', loading: true })
     try {
       const result = await api.request('graph.load', graphInput(0))
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
       dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
       dispatch({ type: 'clearSelection' })
     } catch (error) {
+      if (stale(gen)) {
+        return
+      }
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      dispatch({ type: 'loading', loading: false })
+      if (!stale(gen)) {
+        dispatch({ type: 'loading', loading: false })
+      }
     }
   }
 
@@ -571,11 +661,43 @@ export function createController(ports) {
         if (now.repoKey === null) {
           return
         }
+        const gen = workspaceGen
         dispatch({ type: 'loading', loading: true })
-        loadRepo(now.repoKey, now.branchFilter)
-          .catch((error) => dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) }))
-          .finally(() => dispatch({ type: 'loading', loading: false }))
+        loadRepo(now.repoKey, now.branchFilter, 0, gen)
+          .catch((error) => {
+            if (stale(gen)) {
+              return
+            }
+            dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+          })
+          .finally(() => {
+            if (!stale(gen)) {
+              dispatch({ type: 'loading', loading: false })
+            }
+          })
       }, gitChangedDebounceMs)
+    },
+    /**
+     * Workspace switch: the focused workspace changed, or its terminals did (which the signature
+     * ignores). A switch invalidates every in-flight load, resets the session and reloads; an
+     * empty focus clears the panel with the noContext notice and sends no request.
+     * @param {{context?: object|null}} payload event payload (a missing context means none)
+     */
+    onWorkspaceChanged(payload) {
+      const next = workspaceSignature(payload?.context ?? null)
+      if (next === loadedSignature) {
+        return
+      }
+      loadedSignature = next
+      // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
+      // still-running load must not repaint the cleared panel.
+      workspaceGen += 1
+      dispatch({ type: 'workspaceReset' })
+      if (next === null) {
+        dispatch({ type: 'error', kind: 'noContext', detail: '' })
+        return
+      }
+      void loadAll()
     },
     /** Theme event: light/dark switch re-renders with the matching palette. */
     setTheme(colorScheme) {
