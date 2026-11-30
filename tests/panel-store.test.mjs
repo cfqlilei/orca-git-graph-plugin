@@ -18,7 +18,7 @@ function run(actions, state = initialPanelState()) {
 test('TC-008-1 正常：selectRow 更新 selectedSha 并清空 highlightSha；refHighlight 指向该行泳道', () => {
   const selected = run([
     { type: 'repoLoaded', repoKey: '', branchList: [] },
-    { type: 'rowsLoaded', commits: [], highlightSha: 'tip' },
+    { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null, highlightSha: 'tip' },
     { type: 'selectRow', sha: 'abc' }
   ])
   assert.equal(selected.selectedSha, 'abc')
@@ -63,22 +63,54 @@ test('TC-008-2 边界：重复选中同一行不触发重复加载；toggleRefsE
   assert.equal(collapsed.expandedRefsSha, null, '再按收起')
 })
 
-test('TC-008-3 异常：loadMore 在 nextCursor===null 时为无操作', () => {
-  const state = { ...initialPanelState(), nextCursor: null }
-  assert.equal(reduce(state, { type: 'loadMore' }), state, '无游标时 loadMore 原样返回')
-  const withCursor = { ...state, nextCursor: 50 }
-  assert.equal(reduce(withCursor, { type: 'loadMore' }).loadingMore, true)
+test('TC-008-3 异常：windowLoading 记录加载种类（older/newer/statistics），windowLoaded 落地后复位', () => {
+  const idle = initialPanelState()
+  assert.equal(idle.loadingKind, null, '初始空闲')
+  const older = reduce(idle, { type: 'windowLoading', direction: 'older' })
+  assert.equal(older.loadingKind, 'older')
+  const newer = reduce(older, { type: 'windowLoading', direction: 'newer' })
+  assert.equal(newer.loadingKind, 'newer', '方向切换与失败复位共用同一动作')
+  const statistics = reduce(newer, { type: 'windowLoading', direction: 'statistics' })
+  assert.equal(statistics.loadingKind, 'statistics', '统计重拉占用同一忙碌位')
+  assert.equal(reduce(statistics, { type: 'windowLoading', direction: null }).loadingKind, null)
 })
 
-test('TC-008-1 附：分页状态（loadPage 替换页窗口，older/newer 双向游标）', () => {
-  const page = run([
-    { type: 'loadPage', cursor: 50, rows: 1, nextCursor: 100 },
-    { type: 'pageLoaded', nextCursor: 100 }
+test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗口种子并复位加载方向）', () => {
+  const blockA = { start: 0, raw: 200, commits: [{ sha: 'h2', parents: [] }, { sha: 'h1', parents: [] }] }
+  const loaded = run([
+    { type: 'windowLoading', direction: 'older' },
+    {
+      type: 'windowLoaded',
+      blocks: [blockA],
+      commits: blockA.commits,
+      hasMoreOlder: true,
+      windowSeed: null,
+      highlightSha: 'h2',
+      resetView: true
+    }
   ])
-  assert.equal(page.pageStart, 50)
-  assert.equal(page.nextCursor, 100)
-  const newer = reduce(page, { type: 'loadPage', cursor: 0, rows: 1, nextCursor: 50 })
-  assert.equal(newer.pageStart, 0)
+  assert.deepEqual(loaded.blocks, [blockA])
+  assert.deepEqual(loaded.commits.map((commit) => commit.sha), ['h2', 'h1'], 'commits 为窗口行的扁平结果')
+  assert.equal(loaded.hasMoreOlder, true)
+  assert.equal(loaded.windowSeed, null)
+  assert.equal(loaded.loadingKind, null, '落地复位加载种类')
+  assert.equal(loaded.highlightSha, 'h2')
+
+  const highlighted = reduce(loaded, { type: 'refHighlight', sha: 'h1', lane: 1 })
+  const expanded = reduce(highlighted, { type: 'toggleRefsExpand', sha: 'h1' })
+  const appended = reduce(expanded, {
+    type: 'windowLoaded',
+    blocks: [...loaded.blocks, { start: 200, raw: 200, commits: [] }],
+    commits: loaded.commits,
+    hasMoreOlder: false,
+    windowSeed: { active: ['x'], upEdges: [], laneCount: 1 }
+  })
+  assert.equal(appended.blocks.length, 2)
+  assert.deepEqual(appended.windowSeed, { active: ['x'], upEdges: [], laneCount: 1 })
+  assert.equal(appended.hasMoreOlder, false)
+  assert.equal(appended.highlightSha, 'h1', '追加保留 refs 高亮（REQ-013）')
+  assert.equal(appended.expandedRefsSha, 'h1', '追加保留展开行')
+  assert.equal(appended.emphasizeLane, 1, '追加保留泳道强调')
 })
 
 test('TC-008-1 附：搜索状态（输入/大小写/正则开关/非法正则不发请求）', () => {
@@ -264,16 +296,23 @@ function dirtySession() {
     { type: 'repoSelected', repoKey: '' },
     { type: 'repoLoaded', repoKey: '', branchList: [{ name: 'main', sha: 'h1', isHead: true, ahead: 0, behind: 0, worktree: null }] },
     {
-      type: 'rowsLoaded',
+      type: 'windowLoaded',
+      blocks: [
+        {
+          start: 0,
+          raw: 200,
+          commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '', statistics: null }]
+        }
+      ],
       commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '', statistics: null }],
-      nextCursor: 50,
+      hasMoreOlder: true,
+      windowSeed: { active: ['gone'], upEdges: [], laneCount: 1 },
       highlightSha: 'h1'
     },
     { type: 'wipLoaded', wip: { files: [{ path: 'w.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 }, branchInfo: null } },
     { type: 'branchSwitch', branch: 'main' },
     { type: 'searchInput', value: 'abc' },
-    { type: 'loadPage', cursor: 50 },
-    { type: 'pageLoaded', nextCursor: 100 },
+    { type: 'windowLoading', direction: 'older' },
     { type: 'selectRow', sha: 'h1' },
     { type: 'filesLoaded', files: [{ path: 'a.txt', status: 'M', add: 1, del: 1 }], summary: { add: 1, mod: 1, del: 0 } },
     { type: 'selectFile', path: 'a.txt' },
@@ -290,11 +329,12 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.deepEqual(reset.branchList, [])
   assert.equal(reset.branchFilter, 'all')
   assert.deepEqual(reset.commits, [])
-  assert.equal(reset.nextCursor, null)
-  assert.equal(reset.pageStart, 0)
+  assert.deepEqual(reset.blocks, [], '窗口块清空')
+  assert.equal(reset.windowSeed, null, '窗口种子清空')
+  assert.equal(reset.hasMoreOlder, false)
   assert.equal(reset.wip, null)
   assert.equal(reset.loading, false)
-  assert.equal(reset.loadingMore, false)
+  assert.equal(reset.loadingKind, null, '加载种类复位')
   assert.equal(reset.error, null)
   assert.equal(reset.search, '')
   assert.equal(reset.selectedSha, null)
@@ -322,7 +362,7 @@ test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持�
   const empty = run([
     { type: 'workspace', workspaceId: 'ws-2' },
     { type: 'repoSelected', repoKey: 'sub' },
-    { type: 'rowsLoaded', commits: [], nextCursor: null },
+    { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null },
     { type: 'clearSelection' }
   ])
   const reset = reduce(empty, { type: 'workspaceReset' })
@@ -417,4 +457,74 @@ test('TC-001 边界：workspaceReset 清空路径、远端地址与远端仓库�
   assert.equal(reset.workspacePath, null, '路径随工作区重置清空')
   assert.equal(reset.remoteUrl, null, '远端地址随工作区重置清空')
   assert.equal(reset.remoteRepoKey, null, '远端仓库键随工作区重置清空')
+})
+
+// ---- DP-20261130-06 (REQ-013): window snapshots keep the view references inside the window ----
+
+/** A loaded window whose refs highlight, expanded refs row, lane emphasis and selection are set. */
+function viewStateWithWindow() {
+  return run([
+    {
+      type: 'windowLoaded',
+      blocks: [{ start: 0, raw: 200, commits: [{ sha: 'h1', parents: [] }] }],
+      commits: [{ sha: 'h1', parents: [] }],
+      hasMoreOlder: true,
+      windowSeed: null
+    },
+    { type: 'selectRow', sha: 'h1' },
+    { type: 'refHighlight', sha: 'h1', lane: 0 },
+    { type: 'toggleRefsExpand', sha: 'h1' }
+  ])
+}
+
+/** One non-reset window snapshot (append, prepend and the statistics re-fetch share this shape). */
+function snapshotAction(blocks) {
+  return {
+    type: 'windowLoaded',
+    blocks,
+    commits: blocks[0].commits,
+    hasMoreOlder: true,
+    windowSeed: null
+  }
+}
+
+test('TC-013-1 正常：追加一块后 refs 高亮、展开行、泳道强调与选中行保持不变', () => {
+  const before = viewStateWithWindow()
+  assert.equal(before.highlightSha, 'h1', '前置：高亮已设置')
+  assert.equal(before.emphasizeLane, 0)
+  assert.equal(before.expandedRefsSha, 'h1')
+  assert.equal(before.selectedSha, 'h1')
+  const appended = reduce(before, snapshotAction([...before.blocks, { start: 200, raw: 200, commits: [] }]))
+  assert.equal(appended.blocks.length, 2, '前置：块已追加')
+  assert.equal(appended.highlightSha, 'h1', 'refs 高亮保留')
+  assert.equal(appended.emphasizeLane, 0, '泳道强调保留')
+  assert.equal(appended.expandedRefsSha, 'h1', '展开行保留')
+  assert.equal(appended.selectedSha, 'h1', '选中行保留')
+})
+
+test('TC-013-2 边界：前插与统计重拉（同一 windowLoaded 形状）同样保留三者', () => {
+  const before = viewStateWithWindow()
+  const prepended = reduce(before, snapshotAction([{ start: 0, raw: 200, commits: [] }, ...before.blocks]))
+  assert.equal(prepended.highlightSha, 'h1')
+  assert.equal(prepended.emphasizeLane, 0)
+  assert.equal(prepended.expandedRefsSha, 'h1')
+  const refetched = reduce(prepended, snapshotAction(prepended.blocks))
+  assert.equal(refetched.highlightSha, 'h1')
+  assert.equal(refetched.emphasizeLane, 0)
+  assert.equal(refetched.expandedRefsSha, 'h1')
+})
+
+test('TC-013-3 异常：resetView 的首载清除三者并重新计算分支锚点高亮（选中由重置路径处理）', () => {
+  const before = viewStateWithWindow()
+  const reset = reduce(before, {
+    ...snapshotAction([{ start: 0, raw: 200, commits: [] }]),
+    resetView: true,
+    highlightSha: 'anchor'
+  })
+  assert.equal(reset.highlightSha, 'anchor', '重置路径的分支锚点高亮生效')
+  assert.equal(reset.expandedRefsSha, null, '展开行清空')
+  assert.equal(reset.emphasizeLane, null, '泳道强调清空')
+  assert.equal(reset.selectedSha, 'h1', '选中不在 reducer 内清除（由重置路径 selectRow/clearSelection 处理）')
+  const plain = reduce(before, { ...snapshotAction(before.blocks), resetView: true })
+  assert.equal(plain.highlightSha, null, '无锚点时高亮清空')
 })

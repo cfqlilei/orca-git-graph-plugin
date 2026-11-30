@@ -192,6 +192,11 @@ main.main {
   padding: 4px 6px 6px;
 }
 
+/* The anchor-row compensation owns the scroll position: browser scroll anchoring would double it */
+.upper-body {
+  overflow-anchor: none;
+}
+
 /* ---- commit table ---- */
 .commit-table {
   display: flex;
