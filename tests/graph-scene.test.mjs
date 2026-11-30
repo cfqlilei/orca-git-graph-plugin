@@ -4,8 +4,13 @@
 // assertion instead of a screenshot nobody compares.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { sceneOf, SCENE_GEOMETRY } from '../src/graph/scene.mjs'
 import { buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** Dark-scheme palette stub: distinguishable color per lane index. */
 const PALETTE = {
@@ -88,47 +93,50 @@ test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆
   assert.equal(path.opacity, 1)
 })
 
-test('TC-001-2 边界：跨泳道边从圆点边缘引出并以 1/4 圆弧转入竖线；同泳道边不产生横段', () => {
+test('TC-001-2 边界：跨道边一条 path、单色 = 目标泳道色、含 1/4 圆弧', () => {
   assert.equal(SCENE_GEOMETRY.bendRadius, 4, '圆弧半径固定 4px')
   assert.equal('elbowY' in SCENE_GEOMETRY, false, '旧的肘线高度常量已删除')
-  // Row 0: node in lane 0 with a down arm and a cross-lane right arm on the row middle line.
-  // Row 1: target lane slot carrying the single LEFT arm (the quarter arc turns it down).
-  const lines = [
-    { kind: 'commit', sha: 'a', slots: [{ char: '●', colorIndex: 0, mask: 2 | 8 }] },
-    { kind: 'commit', sha: 'p', slots: [null, { char: '│', colorIndex: 1, mask: 4 }] }
-  ]
-  const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
-  assert.equal(scene.rows.length, 2)
-  assert.equal(scene.height, 48)
-  const node = scene.rows[0]
-  // Node horizontal arm starts on the dot edge (x ± 3.5), on the row middle line, and stops on
-  // the slot boundary (x ± 5.5); the vertical still follows the arm mask only
-  const nodePaths = node.paths.map((path) => path.d)
-  assert.ok(nodePaths.includes('M 5.5 12 L 5.5 24'), `节点下竖段：${nodePaths.join(' | ')}`)
-  assert.ok(nodePaths.includes('M 9 12 L 11 12'), `节点横臂从圆点边缘引出：${nodePaths.join(' | ')}`)
-  assert.deepEqual(node.circles[0], { cx: 5.5, cy: 12, r: 3.5, fill: PALETTE.lane[0], stroke: null, opacity: 1 })
-  // Target lane: horizontal arm, quarter arc (sweep 1) into the vertical, vertical down to the
-  // row bottom — the vertical starts at the arc end, not at the row middle
-  const target = scene.rows[1]
-  const arcPath = target.paths.find((path) => path.d.includes('A 4 4'))
-  assert.equal(arcPath.d, 'M 11 36 L 12.5 36 A 4 4 0 0 1 16.5 40 L 16.5 48', '单侧取左：圆弧终点 (x, bendY+4)')
-  // Mirrored single RIGHT arm (sweep 0): the horizontal comes from the lane boundary on the right
-  const rightScene = sceneOf([{ kind: 'commit', sha: 'b', slots: [{ char: '│', colorIndex: 0, mask: 8 }] }], { slotPx: 11 }, PALETTE)
-  const rightArc = rightScene.rows[0].paths.find((path) => path.d.includes('A 4 4'))
-  assert.equal(rightArc.d, 'M 11 12 L 9.5 12 A 4 4 0 0 0 5.5 16 L 5.5 24', '单侧取右：反向圆弧')
-  // A single-side slot that also carries UP switches its vertical to the whole row and the arc
-  // ends on that vertical (no duplicated lower stub in the arc path)
-  const upScene = sceneOf([{ kind: 'commit', sha: 'c', slots: [{ char: '│', colorIndex: 0, mask: 1 | 4 }] }], { slotPx: 11 }, PALETTE)
-  const upPaths = upScene.rows[0].paths.map((path) => path.d)
-  assert.ok(upPaths.includes('M 0 12 L 1.5 12 A 4 4 0 0 1 5.5 16'), `UP 槽位弧线止于弧末：${upPaths.join(' | ')}`)
-  assert.ok(upPaths.includes('M 5.5 0 L 5.5 24'), `UP 槽位竖线改为整行：${upPaths.join(' | ')}`)
-  // Both sides: one straight horizontal through the slot; no arc, and UP adds the full vertical
-  const throughScene = sceneOf([{ kind: 'commit', sha: 'd', slots: [null, { char: '│', colorIndex: 1, mask: 1 | 4 | 8 }] }], { slotPx: 11 }, PALETTE)
-  const throughPaths = throughScene.rows[0].paths.map((path) => path.d)
-  assert.ok(throughPaths.includes('M 11 12 L 22 12'), `双侧横臂为直线横段：${throughPaths.join(' | ')}`)
-  assert.ok(throughPaths.includes('M 16.5 0 L 16.5 24'), `双侧另有 UP 时补整行竖线：${throughPaths.join(' | ')}`)
-  assert.equal(throughPaths.some((d) => d.includes('A 4 4')), false, '双侧横臂不产生圆弧')
-  // Same-lane pass-through: a single two-point vertical, no horizontal at all
+  // Rightward link: starts on the source dot edge, runs on the row middle line, turns with a
+  // quarter arc (sweep 1) into the target lane and drops to the row bottom — one single-color path
+  const right = sceneOf(
+    [
+      { kind: 'commit', sha: 'a', slots: [{ char: '●', colorIndex: 0, mask: 2 }], links: [{ fromLane: 0, toLane: 1, colorIndex: 1 }] },
+      { kind: 'commit', sha: 'p', slots: [null, { char: '│', colorIndex: 1, mask: 3 }] }
+    ],
+    { slotPx: 11 },
+    PALETTE
+  )
+  const rightArcs = right.rows[0].paths.filter((path) => path.d.includes('A 4 4'))
+  assert.equal(rightArcs.length, 1, `跨道边只画一条路径：${right.rows[0].paths.map((path) => path.d).join(' | ')}`)
+  assert.equal(rightArcs[0].d, 'M 9 12 L 12.5 12 A 4 4 0 0 1 16.5 16 L 16.5 24')
+  assert.equal(rightArcs[0].color, PALETTE.lane[1], '整条取目标泳道色')
+  assert.equal(rightArcs[0].opacity, 1)
+  // The node keeps its vertical only: no horizontal arm path remains on the source row
+  assert.deepEqual(
+    right.rows[0].paths.filter((path) => !path.d.includes('A 4 4')).map((path) => path.d),
+    ['M 5.5 12 L 5.5 24'],
+    '节点只剩竖向臂'
+  )
+  // Leftward link mirrors the geometry (sweep 0) and takes the left target lane color
+  const left = sceneOf(
+    [{ kind: 'commit', sha: 'b', slots: [null, { char: '●', colorIndex: 0, mask: 1 }], links: [{ fromLane: 1, toLane: 0, colorIndex: 0 }] }],
+    { slotPx: 11 },
+    PALETTE
+  )
+  const leftArc = left.rows[0].paths.find((path) => path.d.includes('A 4 4'))
+  assert.equal(leftArc.d, 'M 13 12 L 9.5 12 A 4 4 0 0 0 5.5 16 L 5.5 24', '左向：反向圆弧')
+  assert.equal(leftArc.color, PALETTE.lane[0], '左向整条取左侧目标泳道色')
+  // A three-lane crossing is still one path: a single M, no seam in the middle
+  const wide = sceneOf(
+    [{ kind: 'commit', sha: 'c', slots: [{ char: '●', colorIndex: 0, mask: 2 }], links: [{ fromLane: 0, toLane: 2, colorIndex: 2 }] }],
+    { slotPx: 11 },
+    PALETTE
+  )
+  const wideArcs = wide.rows[0].paths.filter((path) => path.d.includes('A 4 4'))
+  assert.equal(wideArcs.length, 1, `跨 3 泳道仍为单条路径：${wide.rows[0].paths.map((path) => path.d).join(' | ')}`)
+  assert.equal((wideArcs[0].d.match(/M /g) ?? []).length, 1, '中段不得断点')
+  assert.equal(wideArcs[0].color, PALETTE.lane[2])
+  // Same-lane edges produce no link at all: a pure two-point vertical, no horizontal
   const plain = sceneOf([commitLine('b', [null, 1])], { slotPx: 11 }, PALETTE)
   for (const path of plain.rows[0].paths) {
     assert.equal(hasHorizontal(path.d), false, `同泳道边不得有横段：${path.d}`)
@@ -186,42 +194,54 @@ test('TC-001 附带：空输入产出零尺寸场景而不抛错', () => {
   assert.deepEqual(scene, { width: 0, height: 0, laneCount: 0, rows: [] })
 })
 
-test('TC-006-1 正常：章鱼合并被跨越且下方有延续的泳道，从横线补竖段到行底并与下一行相接', () => {
+// ---- DP-20261201-04 (REQ-003 / REQ-005): links carry their own target vertical, so continuity
+// no longer depends on the next row (continuesBelow removed) ----
+
+test('TC-006-1 正常：章鱼合并行每条跨道边自带目标竖段到行底，与下一行无缝相接', () => {
   const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
-  assert.equal(lines[0].slots[1].mask, 4 | 8, '中间泳道只有直穿横段，无竖向臂')
   const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
-  const row0Paths = scene.rows[0].paths.map((path) => path.d)
-  assert.ok(row0Paths.includes('M 11 12 L 22 12'), `直穿横段：${row0Paths.join(' | ')}`)
-  assert.equal(row0Paths.filter((d) => d === 'M 16.5 12 L 16.5 24').length, 1, `被跨越泳道恰好一条下行竖段：${row0Paths.join(' | ')}`)
-  // The stub ends on the row boundary and the next row's vertical starts there: no seam
+  const row0Arcs = scene.rows[0].paths.filter((path) => path.d.includes('A 4 4'))
+  // Two cross-lane parents: the far lane is drawn first, each link colored by its target lane
+  assert.deepEqual(
+    row0Arcs.map((path) => path.d),
+    ['M 9 12 L 23.5 12 A 4 4 0 0 1 27.5 16 L 27.5 24', 'M 9 12 L 12.5 12 A 4 4 0 0 1 16.5 16 L 16.5 24']
+  )
+  assert.deepEqual(
+    row0Arcs.map((path) => path.color),
+    [PALETTE.lane[2], PALETTE.lane[1]]
+  )
+  // The next row's lane verticals start on the row boundary: no seam, no next-row inspection
   const row1Paths = scene.rows[1].paths.map((path) => path.d)
-  assert.ok(row1Paths.includes('M 16.5 24 L 16.5 48'), `下一行竖线从行顶接续：${row1Paths.join(' | ')}`)
+  assert.ok(row1Paths.includes('M 16.5 24 L 16.5 48'), `lane1 竖线从行顶接续：${row1Paths.join(' | ')}`)
+  assert.ok(row1Paths.includes('M 27.5 24 L 27.5 48'), `lane2 竖线从行顶接续：${row1Paths.join(' | ')}`)
 })
 
-test('TC-006-2 边界：被跨越泳道同时带 UP 臂时保持整行竖线，不再补半段', () => {
+test('TC-006-2 边界：竖线槽按竖向臂画整行，不读取下一行数据', () => {
+  // An upward-only line slot still draws the full row segment; the scene never looks at row r+1
   const scene = sceneOf(
     [
-      { kind: 'commit', sha: 'a', slots: [null, { char: '│', colorIndex: 1, mask: 1 | 4 | 8 }] },
+      { kind: 'commit', sha: 'a', slots: [null, { char: '│', colorIndex: 1, mask: 1 }] },
       { kind: 'commit', sha: 'b', slots: [null, { char: '│', colorIndex: 1, mask: 3 }] }
     ],
     { slotPx: 11 },
     PALETTE
   )
-  const paths = scene.rows[0].paths.map((path) => path.d)
-  assert.ok(paths.includes('M 11 12 L 22 12'), `直穿横段：${paths.join(' | ')}`)
-  assert.ok(paths.includes('M 16.5 0 L 16.5 24'), `UP 槽位保留整行竖线：${paths.join(' | ')}`)
-  assert.equal(paths.includes('M 16.5 12 L 16.5 24'), false, `UP 槽位不得重复画下半段：${paths.join(' | ')}`)
+  assert.deepEqual(
+    scene.rows[0].paths.map((path) => path.d),
+    ['M 16.5 0 L 16.5 24']
+  )
+  const source = readFileSync(join(repoRoot, 'src/graph/scene.mjs'), 'utf8')
+  assert.equal(source.includes('continuesBelow'), false, '场景层不得再引用 continuesBelow')
 })
 
-test('TC-006-3 异常：被跨越泳道下方无延续时只画横段，不产生行底悬空竖段', () => {
+test('TC-006-3 异常：被跨越泳道下方无延续时，连接线仍画到目标泳道行底', () => {
   const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
-  // Row 3 (c1 in lane 2 shifts to a1 in lane 0) crosses lane 1 after b1 merged away; row 4 is
-  // lane-count stable but carries no lane 1 slot, so lane 1 has nothing below the crossing
-  assert.equal(lines[3].slots[1].mask, 4 | 8, '双侧横臂且无竖向臂的槽位确实存在')
+  // Row 3 (c1 lane2 → a1 lane0) crosses lane 1 after b1 merged away; lane 1 has nothing below
+  assert.deepEqual(lines[3].links, [{ fromLane: 2, toLane: 0, colorIndex: 0 }])
   assert.equal(lines[4].slots[1], null, '被跨越泳道在下一行没有延续')
   const row3Paths = sceneOf(lines, { slotPx: 11 }, PALETTE).rows[3].paths.map((path) => path.d)
-  assert.ok(row3Paths.includes('M 11 84 L 22 84'), `直穿横段：${row3Paths.join(' | ')}`)
-  assert.equal(row3Paths.some((d) => d.endsWith('L 16.5 96')), false, `无延续的泳道不得补行底竖段：${row3Paths.join(' | ')}`)
+  assert.ok(row3Paths.includes('M 24 84 L 9.5 84 A 4 4 0 0 0 5.5 88 L 5.5 96'), `连接线自带目标竖段：${row3Paths.join(' | ')}`)
+  assert.equal(row3Paths.some((d) => d.includes('16.5')), false, `被跨越泳道不再有任何竖段：${row3Paths.join(' | ')}`)
 })
 
 test('TC-006-4 回归：下方仍有延续的泳道，行内墨迹都到达行底', () => {
@@ -239,4 +259,45 @@ test('TC-006-4 回归：下方仍有延续的泳道，行内墨迹都到达行�
       }
     }
   }
+})
+
+// ---- DP-20261201-04 (REQ-001 / REQ-003 / REQ-004): one path per edge, target-lane color and
+// opacity, deterministic draw order ----
+
+test('TC-003-1 正常：章鱼三父行三条 path 三种颜色，长边在前', () => {
+  const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
+  const row0 = sceneOf(lines, { slotPx: 11 }, PALETTE).rows[0]
+  // Two cross-lane links plus the node's down segment: three paths, three lane colors
+  assert.equal(row0.paths.length, 3, `三父行应有三条 path：${row0.paths.map((path) => path.d).join(' | ')}`)
+  assert.deepEqual(
+    row0.paths.map((path) => path.color),
+    [PALETTE.lane[2], PALETTE.lane[1], PALETTE.lane[0]]
+  )
+  assert.ok(row0.paths[0].d.includes('A 4 4'), '长边先画')
+  assert.ok(row0.paths[1].d.includes('A 4 4'), '短边后画')
+  assert.equal(row0.paths[2].d, 'M 5.5 12 L 5.5 24', '节点竖段最后画')
+})
+
+test('TC-004-1 正常：连接线淡化跟随目标泳道', () => {
+  const { lines } = buildGlyphLines(OCTOPUS, layoutLanes(OCTOPUS))
+  const arcOpacities = (scene) => scene.rows[0].paths.filter((path) => path.d.includes('A 4 4')).map((path) => path.opacity)
+  // Links are [lane2 far, lane1 near]; emphasis on lane1 keeps the near link solid only
+  assert.deepEqual(arcOpacities(sceneOf(lines, { slotPx: 11 }, PALETTE, { dimExceptLane: 1 })), [SCENE_GEOMETRY.dimOpacity, 1])
+  // Emphasis on lane2 keeps the far link solid only
+  assert.deepEqual(arcOpacities(sceneOf(lines, { slotPx: 11 }, PALETTE, { dimExceptLane: 2 })), [1, SCENE_GEOMETRY.dimOpacity])
+  // Emphasis on the source node lane dims both links (their target lanes differ from lane0)
+  assert.deepEqual(arcOpacities(sceneOf(lines, { slotPx: 11 }, PALETTE, { dimExceptLane: 0 })), [SCENE_GEOMETRY.dimOpacity, SCENE_GEOMETRY.dimOpacity])
+})
+
+test('TC-005-1 正常：源码与类型声明零 continuesBelow / ARM_LEFT / ARM_RIGHT 残留', () => {
+  const offenders = []
+  for (const rel of ['src/graph/scene.mjs', 'src/logic/lane-layout.mjs', 'src/graph/scene.d.mts', 'src/logic/lane-layout.d.mts']) {
+    const text = readFileSync(join(repoRoot, rel), 'utf8')
+    for (const symbol of ['continuesBelow', 'ARM_LEFT', 'ARM_RIGHT']) {
+      if (text.includes(symbol)) {
+        offenders.push(`${rel}: ${symbol}`)
+      }
+    }
+  }
+  assert.deepEqual(offenders, [], `仍有残留：${offenders.join('; ')}`)
 })

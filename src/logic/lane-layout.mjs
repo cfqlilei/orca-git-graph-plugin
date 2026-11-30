@@ -5,15 +5,13 @@
 // slot whose expectation is consumed by a merge is recycled, later commits take the lowest free
 // lane. Rendering rules (after E-04 the glyph layer is a fixed-width lane column + Unicode
 // box-drawing characters): one slot per lane per row, nodes ●/○ plus the junction ring ◎ for
-// merges and fork points (REQ-006 table redesign), vertical │; a lane-shifting edge carries its
-// horizontal arms on the source commit row's middle line (the scene turns them into the target
-// lane with a quarter arc), so the row count always equals the commit count.
+// merges and fork points (REQ-006 table redesign), vertical │; a lane-shifting edge is emitted as
+// one per-row link (source lane → target lane, colored by the target lane) that the scene draws
+// as a single path, so the row count always equals the commit count.
 
-/** Arm direction bitmasks: up/down/left/right (the scene mirrors the same bits locally). */
+/** Arm direction bitmasks: vertical up/down only (the scene mirrors the same bits locally). */
 export const ARM_UP = 1
 export const ARM_DOWN = 2
-export const ARM_LEFT = 4
-export const ARM_RIGHT = 8
 
 // ---- Lane glyph geometry, single source (REQ-014 / D-002): the lane density tiers change the
 // slot width only (11 ↔ 16); the stroke stays the host-spec 1px, so the table carries no
@@ -201,16 +199,17 @@ export function layoutSeed(layout) {
 }
 
 /**
- * Per-row glyph slots (render data, the LaneGlyph input after the D-005 change).
- * One row per commit: a node slot ● (○ for WIP, ◎ for merge/fork) with its vertical arms plus any
- * cross-lane side arm, and a │ slot for every lane with vertical occupancy below the row. A
- * lane-shifting edge lands its horizontal arms on the source commit row itself; the scene turns
- * the target end down with a quarter arc, so no drawing-only row is ever inserted.
+ * Per-row glyph slots and cross-lane links (render data, the LaneGlyph input after the D-005
+ * change). One row per commit: a node slot ● (○ for WIP, ◎ for merge/fork) with its vertical arms,
+ * a │ slot for every lane with vertical occupancy below the row, and one link per lane-shifting
+ * edge leaving that row (colored by the target lane, longest first) that the scene draws as a
+ * single path; no drawing-only row is ever inserted.
  * @param {Array<{sha: string, parents: string[]}>} commits commit sequence in the same order as the layout
  * @param {ReturnType<typeof layoutLanes>} layout layoutLanes result
  * @param {{wipSha?: string}} [opts] wipSha virtual working-tree node sha (rendered ○)
  * @returns {{lines: Array<{kind: 'commit'|'wip', sha?: string,
- *   slots: Array<{char: string, colorIndex: number} | null>}>, laneCount: number}}
+ *   slots: Array<{char: string, colorIndex: number} | null>,
+ *   links: Array<{fromLane: number, toLane: number, colorIndex: number}>}>, laneCount: number}}
  */
 export function buildGlyphLines(commits, layout, opts = {}) {
   const { items, laneCount, paletteSize } = layout
@@ -256,19 +255,18 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       occBelow[r].add(laneIndex)
     }
   }
-  // Cross-lane arms grouped by source commit row: the source lane gets one side arm, every middle
-  // lane the straight-through pair, the target lane the other side arm.
-  const shiftArms = Array.from({ length: commits.length }, () => new Map())
+  // Cross-lane links grouped by source commit row: one link per edge, colored by the target lane
+  // (the branch line it turns into). Longer links are drawn first so a shorter, nearer edge wins
+  // any shared horizontal pixels (one pixel can only show one color).
+  const linksByRow = Array.from({ length: commits.length }, () => [])
   for (const e of edges) {
     if (e.a === e.b) {
       continue
     }
-    const add = (laneIndex, mask) => shiftArms[e.from].set(laneIndex, (shiftArms[e.from].get(laneIndex) ?? 0) | mask)
-    add(e.a, e.b > e.a ? ARM_RIGHT : ARM_LEFT)
-    for (let m = Math.min(e.a, e.b) + 1; m < Math.max(e.a, e.b); m++) {
-      add(m, ARM_LEFT | ARM_RIGHT)
-    }
-    add(e.b, e.b > e.a ? ARM_LEFT : ARM_RIGHT)
+    linksByRow[e.from].push({ fromLane: e.a, toLane: e.b, colorIndex: e.b % paletteSize })
+  }
+  for (const links of linksByRow) {
+    links.sort((x, y) => Math.abs(y.toLane - y.fromLane) - Math.abs(x.toLane - x.fromLane))
   }
 
   const lines = []
@@ -295,9 +293,9 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     }
     // Node class (REQ-006): merges (≥2 parents) and fork points (≥2 in-page children) render the
     // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first).
-    // Geometry (REQ-003, DP-07): the node slot carries up/down arm bits plus any cross-lane side
-    // arm (a missing arm renders its Box segment transparent), and its colorIndex derives from the
-    // lane slot like every line slot — one color source per lane (REQ-004).
+    // Geometry (REQ-003, DP-07): the node slot carries only up/down arm bits (a missing arm
+    // renders its Box segment transparent), and its colorIndex derives from the lane slot like
+    // every line slot — one color source per lane (REQ-004).
     const isJunction = commits[r].parents.length >= 2 || items[r].upEdges.length >= 2
     const nodeChar = isWip ? '○' : isJunction ? '◎' : '●'
     // Cross-page arms: an off-page child feeds the node's up arm, an off-page parent the down arm
@@ -308,16 +306,7 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       ((r > 0 && occBelow[r - 1].has(nodeLane)) || seededUp ? ARM_UP : 0) |
       (occBelow[r].has(nodeLane) || danglingDown ? ARM_DOWN : 0)
     rowSlots[nodeLane] = { char: nodeChar, colorIndex: nodeLane % paletteSize, mask: nodeArms }
-    // Cross-lane arms of this row land on the commit row itself: the node slot merges its side
-    // arm, every other touched lane becomes a horizontal line slot (the scene draws the arc)
-    for (const [laneIndex, mask] of shiftArms[r]) {
-      const slot = rowSlots[laneIndex]
-      rowSlots[laneIndex] =
-        slot === null
-          ? { char: '│', colorIndex: laneIndex % paletteSize, mask }
-          : { ...slot, mask: (slot.mask ?? 0) | mask }
-    }
-    lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
+    lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots, links: linksByRow[r] })
   }
   return { lines, laneCount }
 }
