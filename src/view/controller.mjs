@@ -5,7 +5,7 @@
 // without a frame (F-008). The worker request names and inputs stay the panel's own protocol
 // (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
-import { LANE_TIERS, layoutLanes } from '../logic/lane-layout.mjs'
+import { LANE_TIERS, layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
@@ -68,10 +68,32 @@ export function createController(ports) {
   let workspaceGen = 0
   /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
   let loadedSignature = null
+  /** Cross-page layout seeds by page cursor: the seed a page renders with (from the page before it). */
+  const seedByCursor = new Map()
 
   /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
   function stale(gen) {
     return gen !== workspaceGen
+  }
+
+  /**
+   * Seed the next page inherits from this one: the same flow the view lays out (WIP row included),
+   * reduced to slot expectations, leaving child edges and the width floor.
+   * @param {Array} commits page rows as the view receives them
+   * @returns {object} layoutSeed result
+   */
+  function seedOfPage(commits) {
+    const state = getState()
+    const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
+    const flow = layoutInputOf(commits, { wipVisible: wipVisibleOf(state.wip, headSha), headSha })
+    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE }))
+  }
+
+  /** Remember what the page starting at `nextCursor` inherits from the page just landed. */
+  function rememberSeed(result) {
+    if (result.nextCursor !== null) {
+      seedByCursor.set(result.nextCursor, seedOfPage(result.commits))
+    }
   }
 
   /** Locale-aware string pack at call time (locale never changes within one panel run). */
@@ -195,6 +217,8 @@ export function createController(ports) {
    */
   async function loadRepo(key, branch, cursor = 0, gen = workspaceGen) {
     const state = getState()
+    // A repository/branch anchor restarts the paging window: no previous page feeds this one
+    seedByCursor.clear()
     const [branchesResult, graphResult, wipResult] = await Promise.all([
       api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
       api.request('graph.load', graphInput(cursor, branch)),
@@ -209,7 +233,14 @@ export function createController(ports) {
       highlightSha = branchesResult.branches.find((item) => item.name === branch)?.sha ?? null
     }
     dispatch({ type: 'wipLoaded', wip: wipResult })
-    dispatch({ type: 'rowsLoaded', commits: graphResult.commits, nextCursor: graphResult.nextCursor, highlightSha })
+    dispatch({
+      type: 'rowsLoaded',
+      commits: graphResult.commits,
+      nextCursor: graphResult.nextCursor,
+      cursor,
+      highlightSha
+    })
+    rememberSeed(graphResult)
     if (stale(gen)) {
       return
     }
@@ -239,6 +270,8 @@ export function createController(ports) {
   /** Full load: context → capability probe → repository scan → default root repo. */
   async function loadAll() {
     const gen = ++workspaceGen
+    // The paging window belongs to the previous workspace: its seeds cannot feed this one
+    seedByCursor.clear()
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
     try {
@@ -280,7 +313,7 @@ export function createController(ports) {
       const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
       if (!root) {
         dispatch({ type: 'repoSwitch', repoKey: null })
-        dispatch({ type: 'rowsLoaded', commits: [], nextCursor: null })
+        dispatch({ type: 'rowsLoaded', commits: [], nextCursor: null, cursor: 0 })
         dispatch({ type: 'wipLoaded', wip: null })
         return
       }
@@ -356,14 +389,17 @@ export function createController(ports) {
       return
     }
     const gen = workspaceGen
+    // The page renders with the seed its predecessor recorded (none for the newest page)
+    const seed = seedByCursor.get(cursor) ?? null
     dispatch({ type: 'loadPage', cursor, keepSelection: options.keepSelection === true })
     try {
       const result = await api.request('graph.load', graphInput(cursor))
       if (stale(gen)) {
         return
       }
-      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
+      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor, cursor, pageSeed: seed })
       dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
+      rememberSeed(result)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -397,14 +433,17 @@ export function createController(ports) {
       return
     }
     const gen = workspaceGen
+    // A search re-fetch returns to the newest page: the paging window restarts
+    seedByCursor.clear()
     dispatch({ type: 'loading', loading: true })
     try {
       const result = await api.request('graph.load', graphInput(0))
       if (stale(gen)) {
         return
       }
-      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor })
+      dispatch({ type: 'rowsLoaded', commits: result.commits, nextCursor: result.nextCursor, cursor: 0 })
       dispatch({ type: 'pageLoaded', nextCursor: result.nextCursor })
+      rememberSeed(result)
       dispatch({ type: 'clearSelection' })
     } catch (error) {
       if (stale(gen)) {

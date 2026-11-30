@@ -72,22 +72,37 @@ const ARM_CHARS = {
 }
 
 /**
+ * Cross-page layout seed: what the previous page still expects. `active` holds, per slot, the sha
+ * (or null) that page was waiting for; `upEdges` are the child edges that leave it; `laneCount` is
+ * its width floor. A paged window re-lays out every page from scratch, so without the seed the
+ * first commit of a page lands on the lowest free lane and the branch changes lane and color.
+ * @typedef {{active: Array<string | null>,
+ *   upEdges: Array<{fromSha: string, fromLane: number, toSha: string}>, laneCount: number}} LaneSeed
+ */
+
+/**
  * Lane layout main function.
  * @param {Array<{sha: string, parents: string[], refs?: string[]}>} commits commit sequence in topological order (new→old)
- * @param {{paletteSize?: number}} [opts] paletteSize color-wheel length (default 8)
+ * @param {{paletteSize?: number, seed?: LaneSeed}} [opts] paletteSize color-wheel length
+ *   (default 8); seed carries the previous page's expectations across a page boundary
  * @returns {{items: Array<{sha: string, laneIndex: number, colorIndex: number,
  *   upEdges: Array<{fromSha: string, fromLane: number, dangling: boolean}>,
  *   downEdges: Array<{toSha: string, toLane: number, dangling: boolean}>}>,
- *   laneCount: number, paletteSize: number}}
+ *   laneCount: number, paletteSize: number, endActive: Array<string|null>}}
  */
 export function layoutLanes(commits, opts = {}) {
   const paletteSize = opts.paletteSize ?? 8
+  const seed = opts.seed ?? null
   const n = commits.length
   const index = new Map(commits.map((commit, i) => [commit.sha, i]))
   const lane = new Array(n)
   // active[slot] = the next sha that slot expects; null is a free slot (after a merge recycle the
-  // lowest free lane serves later placement)
-  const active = []
+  // lowest free lane serves later placement). A cross-page seed pre-fills the slots the previous
+  // page was still waiting for, so page-first commits continue on their lane (and color).
+  const active = seed === null ? [] : seed.active.slice()
+  // Widest lane set this page ever carried; the returned laneCount floors at the seed's own width
+  // so the graph column never shrinks while paging older.
+  let maxLanes = active.length
 
   /** Which slot currently expects this sha (lowest slot); -1 when not expected. */
   const slotOf = (sha) => {
@@ -121,6 +136,7 @@ export function layoutLanes(commits, opts = {}) {
       }
       active.push(parents[p])
     }
+    maxLanes = Math.max(maxLanes, active.length)
     // First parent (mainline): if another slot already expects it (crossing case) this slot
     // recycles, else it keeps expecting on this slot
     if (parents.length > 0) {
@@ -163,7 +179,40 @@ export function layoutLanes(commits, opts = {}) {
       }
     }
   }
-  return { items, laneCount: active.length, paletteSize }
+  // Seed pass: child edges that left the previous page point into this page. They keep the
+  // child's lane and stay dangling (no cross-row segment below the page top).
+  if (seed !== null) {
+    for (const edge of seed.upEdges) {
+      const j = index.get(edge.toSha)
+      if (j !== undefined) {
+        items[j].upEdges.push({ fromSha: edge.fromSha, fromLane: edge.fromLane, dangling: true })
+      }
+    }
+  }
+  return {
+    items,
+    laneCount: Math.max(maxLanes, seed?.laneCount ?? 0),
+    paletteSize,
+    endActive: active.slice()
+  }
+}
+
+/**
+ * Export the cross-page seed a finished page layout hands to the next page: the slots it still
+ * waits for (in slot order), the child edges that leave it, and its width floor.
+ * @param {ReturnType<typeof layoutLanes>} layout finished page layout
+ * @returns {LaneSeed}
+ */
+export function layoutSeed(layout) {
+  const upEdges = []
+  for (const item of layout.items) {
+    for (const edge of item.downEdges) {
+      if (edge.dangling) {
+        upEdges.push({ fromSha: item.sha, fromLane: item.laneIndex, toSha: edge.toSha })
+      }
+    }
+  }
+  return { active: layout.endActive.slice(), upEdges, laneCount: layout.laneCount }
 }
 
 /**
@@ -213,6 +262,26 @@ export function buildGlyphLines(commits, layout, opts = {}) {
       }
     }
   }
+  // Seeded up edges (child rows on the previous page) enter at the page top: the parent's lane is
+  // already assigned here, so every region above the parent row carries it and the page opens with
+  // a continuing vertical instead of a floating node.
+  const seededThrough = Array.from({ length: commits.length }, () => new Set())
+  for (let i = 0; i < commits.length; i++) {
+    for (const edge of items[i].upEdges) {
+      if (!edge.dangling) {
+        continue
+      }
+      for (let r = 0; r < i; r++) {
+        seededThrough[r].add(items[i].laneIndex)
+      }
+    }
+  }
+  for (let r = 0; r < commits.length; r++) {
+    for (const laneIndex of seededThrough[r]) {
+      occAbove[r].add(laneIndex)
+      occBelow[r].add(laneIndex)
+    }
+  }
   // Arm mask of region r: the halves give U/D arms, lane-shifting edges add horizontal and corner
   // arms
   const regionArms = occAbove.map((above, r) => {
@@ -253,6 +322,13 @@ export function buildGlyphLines(commits, layout, opts = {}) {
           rowSlots[laneIndex] = { char: '│', colorIndex: laneIndex % paletteSize, mask: ARM_UP | ARM_DOWN }
         }
       }
+    } else {
+      // Page top: seeded lanes enter from above and drop past this row
+      for (const laneIndex of seededThrough[0]) {
+        if (laneIndex !== nodeLane) {
+          rowSlots[laneIndex] = { char: '│', colorIndex: laneIndex % paletteSize, mask: ARM_UP | ARM_DOWN }
+        }
+      }
     }
     // Node class (REQ-006): merges (≥2 parents) and fork points (≥2 in-page children) render the
     // ring '◎', plain commits the dot '●', the WIP virtual node the hollow '○' (WIP wins first).
@@ -261,8 +337,13 @@ export function buildGlyphLines(commits, layout, opts = {}) {
     // slot — one color source per lane (REQ-004), not the item entry snapshot.
     const isJunction = commits[r].parents.length >= 2 || items[r].upEdges.length >= 2
     const nodeChar = isWip ? '○' : isJunction ? '◎' : '●'
+    // Cross-page arms: an off-page child feeds the node's up arm, an off-page parent the down arm
+    // (a half stub at the page edge marks that the branch continues outside this page).
+    const seededUp = items[r].upEdges.some((edge) => edge.dangling)
+    const danglingDown = items[r].downEdges.some((edge) => edge.dangling)
     const nodeArms =
-      (r > 0 && occBelow[r - 1].has(nodeLane) ? ARM_UP : 0) | (occAbove[r].has(nodeLane) ? ARM_DOWN : 0)
+      ((r > 0 && occBelow[r - 1].has(nodeLane)) || seededUp ? ARM_UP : 0) |
+      (occAbove[r].has(nodeLane) || danglingDown ? ARM_DOWN : 0)
     rowSlots[nodeLane] = { char: nodeChar, colorIndex: nodeLane % paletteSize, mask: nodeArms }
     lines.push({ kind: isWip ? 'wip' : 'commit', sha: commits[r].sha, slots: rowSlots })
     // Elbow line: inserted only when a lane-shifting edge exists in this region

@@ -293,6 +293,28 @@ test('TC-008-2 附：双向分页（older 用 nextCursor，newer 回退一页）
   assert.equal(h.getState().pageStart, 0)
 })
 
+test('TC-008-2 附：翻页携带上页布局种子（页首 lane 不重排）', async () => {
+  const row = (sha, ...parents) => ({ sha, parents, refs: [], message: 'm', author: 'A', email: 'a', date: '', statistics: null })
+  const h = harness({
+    answers: baseAnswers({
+      'graph.load': (input) =>
+        input.cursor === 0
+          ? { commits: [row('m', 'a1', 'b1'), row('a1', 'a0'), row('b1', 'b0')], nextCursor: 50, revision: 'r' }
+          : { commits: [row('b0'), row('a0')], nextCursor: null, revision: 'r' }
+    })
+  })
+  await h.controller.loadAll()
+  // The newest page carries no seed
+  assert.equal(h.getState().pageSeed, null)
+  await h.controller.loadOlder()
+  // The slots the previous page still waits for become the next page's seed, in order
+  assert.deepEqual(h.getState().pageSeed.active, ['a0', 'b0'])
+  assert.equal(h.getState().pageStart, 50)
+  await h.controller.loadNewer()
+  assert.equal(h.getState().pageSeed, null)
+  assert.equal(h.getState().pageStart, 0)
+})
+
 test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载，正则开关立即重载', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()

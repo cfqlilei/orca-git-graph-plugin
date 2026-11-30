@@ -21,6 +21,20 @@ export interface LaneUpEdge {
   dangling: boolean
 }
 
+/** Child edge that leaves a page (kept for the next page's seed). */
+export interface LaneSeedUpEdge {
+  fromSha: string
+  fromLane: number
+  toSha: string
+}
+
+/** Cross-page layout seed (see lane-layout.mjs: active slots, leaving child edges, width floor). */
+export interface LaneSeed {
+  active: Array<string | null>
+  upEdges: LaneSeedUpEdge[]
+  laneCount: number
+}
+
 /** Single-commit layout result. */
 export interface LaneItem {
   sha: string
@@ -35,6 +49,8 @@ export interface LaneLayout {
   items: LaneItem[]
   laneCount: number
   paletteSize: number
+  /** Slot expectations left over at the page end (feeds layoutSeed). */
+  endActive: Array<string | null>
 }
 
 /** Arm direction bitmasks (see lane-layout.mjs for the bit layout). */
@@ -83,8 +99,11 @@ export interface GlyphResult {
 
 export declare function layoutLanes(
   commits: LaneCommit[],
-  opts?: { paletteSize?: number }
+  opts?: { paletteSize?: number, seed?: LaneSeed }
 ): LaneLayout
+
+/** Export the seed a finished page layout hands to the next page. */
+export declare function layoutSeed(layout: LaneLayout): LaneSeed
 
 export declare function buildGlyphLines(
   commits: LaneCommit[],

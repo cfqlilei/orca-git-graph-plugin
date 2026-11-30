@@ -48,6 +48,7 @@ function sessionResetFields() {
     commits: [],
     nextCursor: null,
     pageStart: 0,
+    pageSeed: null,
     wip: null,
     loading: false,
     loadingMore: false,
@@ -84,6 +85,8 @@ export function initialPanelState(persisted = {}) {
     commits: [],
     nextCursor: null,
     pageStart: 0,
+    // Cross-page layout seed this page renders with (the previous page's end state)
+    pageSeed: null,
     wip: null,
     loading: false,
     loadingMore: false,
@@ -165,10 +168,14 @@ export function reduce(state, action) {
         collapsedDirs: new Set()
       }
     case 'rowsLoaded':
+      // A page landed: reset the page start (reload/search return to the newest page) and carry
+      // the cross-page seed this page renders with
       return {
         ...state,
         commits: action.commits,
         nextCursor: action.nextCursor ?? null,
+        pageStart: action.cursor ?? state.pageStart,
+        pageSeed: action.pageSeed ?? null,
         highlightSha: action.highlightSha ?? null,
         expandedRefsSha: null,
         emphasizeLane: null

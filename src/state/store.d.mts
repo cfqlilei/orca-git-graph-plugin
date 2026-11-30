@@ -1,4 +1,5 @@
 // TS-side declarations for state/store.mjs (panel state reducer, REQ-008 / REQ-010 / REQ-011).
+import type { LaneSeed } from '../logic/lane-layout.mjs'
 
 /** Persisted layout keys (storage-scope atoms in the components panel). */
 export declare const PERSIST_KEYS: string[]
@@ -51,6 +52,8 @@ export interface PanelState {
   }>
   nextCursor: number | null
   pageStart: number
+  /** Cross-page layout seed this page renders with (null on the newest page). */
+  pageSeed: LaneSeed | null
   wip: {
     files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
     summary: { add: number; mod: number; del: number }

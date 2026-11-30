@@ -67,7 +67,10 @@ export function App(props: AppProps) {
   const wipVisible = wipVisibleOf(state.wip, headSha)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
   const geo = laneTierGeometry(state.laneTier)
-  const layout = useMemo(() => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE }), [flow])
+  const layout = useMemo(
+    () => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.pageSeed ?? undefined }),
+    [flow, state.pageSeed]
+  )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
   const scene = useMemo(
     () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: state.emphasizeLane ?? undefined }),

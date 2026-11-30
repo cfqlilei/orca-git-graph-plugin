@@ -3,7 +3,7 @@
 // orphans / the WIP virtual node / palette wrap-around.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes } from '../src/logic/lane-layout.mjs'
+import { ARM_DOWN, ARM_LEFT, ARM_RIGHT, ARM_UP, buildGlyphLines, LANE_ROW_PX, LANE_TIERS, laneOfSha, laneTierGeometry, layoutLanes, layoutSeed } from '../src/logic/lane-layout.mjs'
 
 /** Minimal commit row builder (parents order = git log %P order; first parent is the trunk). */
 function c(sha, ...parents) {
@@ -187,6 +187,61 @@ test('TC-008-1 多页拼接：整段重排时跨页边不再悬垂', () => {
   const page2 = [c('c1')]
   const joined = layoutLanes([...page1, ...page2])
   assert.deepEqual(joined.items[0].downEdges, [{ toSha: 'c1', toLane: 0, dangling: false }])
+})
+
+test('TC-008-2 跨页种子：页首提交沿上页期望槽位续接 lane 与颜色', () => {
+  const page1 = [c('m', 'a1', 'b1'), c('a1', 'a0'), c('b1', 'b0')]
+  const seed = layoutSeed(layoutLanes(page1))
+  assert.deepEqual(seed.active, ['a0', 'b0'])
+  assert.equal(seed.laneCount, 2)
+  const page2 = [c('b0'), c('a0')]
+  // Unseeded: both orphan roots recycle lane0 and the previous page's lane1 branch moves
+  assert.deepEqual(
+    layoutLanes(page2).items.map((item) => item.laneIndex),
+    [0, 0]
+  )
+  // Seeded: b0 returns to lane1, a0 stays on lane0, the color follows the lane
+  const seeded = layoutLanes(page2, { seed })
+  assert.deepEqual(
+    seeded.items.map((item) => item.laneIndex),
+    [1, 0]
+  )
+  assert.deepEqual(
+    seeded.items.map((item) => item.colorIndex),
+    [1, 0]
+  )
+})
+
+test('TC-008-2 跨页种子：laneCount 取上页下限，翻页时图形列不缩宽', () => {
+  const seed = { active: ['p1', 'p2'], upEdges: [], laneCount: 4 }
+  const layout = layoutLanes([c('p1'), c('p2')], { seed })
+  assert.equal(layout.laneCount, 4)
+})
+
+test('TC-008-2 跨页种子：页首节点补上行臂并识别分叉环，页尾悬垂父补下行臂', () => {
+  const seed = layoutSeed(layoutLanes([c('k1', 'p1'), c('k2', 'p1')]))
+  assert.equal(seed.upEdges.length, 2)
+  const page = [c('p1', 'x')]
+  const layout = layoutLanes(page, { seed })
+  // Both children sit on the previous page: the seeded up edges are kept dangling and make a fork ring
+  assert.equal(layout.items[0].upEdges.length, 2)
+  assert.ok(layout.items[0].upEdges.every((edge) => edge.dangling))
+  const { lines } = buildGlyphLines(page, layout)
+  assert.equal(lines[0].slots[0].char, '◎')
+  assert.ok(lines[0].slots[0].mask & ARM_UP, '跨页子边应补上行臂')
+  assert.ok(lines[0].slots[0].mask & ARM_DOWN, '悬垂父边应补下行臂')
+})
+
+test('TC-008-2 跨页种子：父提交在页内较深位置时上方补通栏竖线', () => {
+  const seed = layoutSeed(layoutLanes([c('c1', 'p1')]))
+  const page = [c('o1'), c('p1')]
+  const layout = layoutLanes(page, { seed })
+  assert.equal(layout.items[1].laneIndex, 0)
+  const { lines } = buildGlyphLines(page, layout)
+  // The first row is not the parent: seeded lane 0 runs from the page top down to the parent row
+  assert.equal(lines[0].slots[0].char, '│')
+  assert.equal(lines[0].slots[0].mask, ARM_UP | ARM_DOWN)
+  assert.ok(lines[1].slots[0].mask & ARM_UP)
 })
 
 test('TC-008-1 槽位着色：节点与竖线继承所在 lane 颜色', () => {
