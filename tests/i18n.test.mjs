@@ -43,6 +43,7 @@ const UI_KEYS = [
   'fileViewTree',
   'filesChangedUnit',
   'filesLoadFailed',
+  'graphScroll',
   'hostTooOldDesc',
   'hostTooOldTitle',
   'hostUnavailableDesc',

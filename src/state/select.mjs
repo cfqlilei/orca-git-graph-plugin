@@ -5,6 +5,7 @@
 import {
   BASE_WIDTHS,
   badgeCharBudget,
+  graphWidthFloorOf,
   MESSAGE_CHAR_MAX,
   MIN_WIDTHS,
   REFS_ICON_GAP_PX,
@@ -28,27 +29,31 @@ export function colWidthOf(colWidths, colId, widthScale) {
 }
 
 /**
- * Graph column width: lane count × slot width plus 8px breathing room (the components panel's
- * `laneCount * geo.slotPx + 8`).
+ * Graph column content width: lane count × slot width plus 8px breathing room (the components
+ * panel's `laneCount * geo.slotPx + 8`).
  * @param {number} laneCount lanes on the page
  * @param {number} slotPx lane tier slot width
  * @returns {number}
  */
-export function graphColumnWidth(laneCount, slotPx) {
+export function graphContentWidth(laneCount, slotPx) {
   return laneCount * slotPx + 8
 }
 
 /**
- * Rendered graph column width: the lane geometry, widened by a finite drag override so lanes
- * added later never clip (a tier switch clears the override, keeping one geometry source).
+ * Rendered graph column width: a finite drag override wins over the lane content width, so the
+ * column may be narrowed below the lanes (the content then scrolls horizontally); the override
+ * floors at graphWidthFloorOf (24px, or the content width when that is narrower). A non-finite
+ * override falls back to the content width.
  * @param {number} laneCount lanes on the page
  * @param {number} slotPx lane tier slot width
  * @param {number | null | undefined} overridePx persisted drag width
  * @returns {number}
  */
 export function graphWidthOf(laneCount, slotPx, overridePx) {
-  const geometry = graphColumnWidth(laneCount, slotPx)
-  return typeof overridePx === 'number' && Number.isFinite(overridePx) ? Math.max(geometry, overridePx) : geometry
+  const contentWidth = graphContentWidth(laneCount, slotPx)
+  return typeof overridePx === 'number' && Number.isFinite(overridePx)
+    ? Math.max(graphWidthFloorOf(contentWidth), overridePx)
+    : contentWidth
 }
 
 /**

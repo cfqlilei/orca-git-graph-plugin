@@ -13,8 +13,12 @@ const REFS_BRIDGE_END_X = -6
 export interface GraphCellProps {
   /** Scene row (paths + circles) of this line. */
   row: SceneRow
-  /** Column width (lane count × slot width + padding). */
+  /** Content width (lane count × slot width + padding), independent of the rendered column width. */
   width: number
+  /** Horizontal translation (px): the centered position while it fits, the scroll offset once it overflows. */
+  offset: number
+  /** Rendered column width (px): the visible window the bridge must stay inside. */
+  columnWidth: number
   /** Whether the row's refs primary badge draws the connector bridge to its node circle. */
   hasRefsLink: boolean
 }
@@ -25,27 +29,37 @@ export interface GraphCellProps {
  *
  * The viewBox starts at this row's own y: scene coordinates are in whole-scene space, so a fixed
  * origin would clip every row below the first (rowViewBox explains the failure it prevents).
+ *
+ * The SVG is always as wide as the content; the caller centers or slides it through `offset` and
+ * clips it with the column's own overflow window.
  */
 export function GraphCell(props: GraphCellProps) {
   // The row's single node carries the lane color and the geometry the bridge ends on (the bridge
   // opacity is the row dim in CSS, never the lane dim on top of it).
   const node = props.row.circles[0]
+  // Bridge geometry: the gap end is pinned in viewport space (the scene coordinates are shifted by
+  // `offset`), and the bridge is drawn only while its node circle still intersects the visible
+  // window — an off-window node would leave a line running to the column edge with nothing on it.
+  const nodeLeft = props.offset + node.cx - node.r
+  const nodeRight = props.offset + node.cx + node.r
+  const bridgeVisible = props.hasRefsLink && nodeRight >= REFS_BRIDGE_END_X && nodeLeft <= props.columnWidth
   return (
     <svg
       width={props.width}
       height={24}
       viewBox={rowViewBox(props.row, props.width)}
+      style={{ transform: `translateX(${props.offset}px)` }}
       aria-hidden="true"
     >
       {/* Bridge under the lane paths: it spans the grid gap, ending at the circle's outer edge.
           It is the refs connector's continuation, so its fade comes from the row dim in CSS — not
           the lane opacity here, which would darken the middle of one line (DP-20261201-05 D-005). */}
-      {props.hasRefsLink ? (
+      {bridgeVisible ? (
         <line
           className="refs-bridge"
           x1={node.cx - node.r}
           y1={node.cy}
-          x2={REFS_BRIDGE_END_X}
+          x2={REFS_BRIDGE_END_X - props.offset}
           y2={node.cy}
         />
       ) : null}

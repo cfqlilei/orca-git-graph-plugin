@@ -9,7 +9,7 @@ import {
   branchLookupOf,
   colWidthOf,
   filterRowsBySearch,
-  graphColumnWidth,
+  graphContentWidth,
   graphWidthOf,
   layoutInputOf,
   messageTextOf,
@@ -20,6 +20,7 @@ import {
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
+import { graphWidthFloorOf } from '../src/logic/table-metrics.mjs'
 import { fullRefsOf } from '../src/logic/refs-cell.mjs'
 import { REFS_ICON_GAP_PX, REFS_ICON_PX } from '../src/logic/table-metrics.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
@@ -58,10 +59,10 @@ test('TC-003-1 正常：colWidthOf 覆盖优先，否则基准宽 × 预设缩�
   assert.equal(colWidthOf({}, 'datetime', 0.5), 88, '夹到 datetime 地板 88')
 })
 
-test('TC-003-2 边界：graphColumnWidth 为泳道数 × 槽宽 + 两侧留白', () => {
-  assert.equal(graphColumnWidth(0, 11), 8)
-  assert.equal(graphColumnWidth(5, 11), 63)
-  assert.equal(graphColumnWidth(5, 16), 88)
+test('TC-003-2 边界：graphContentWidth 为泳道数 × 槽宽 + 两侧留白', () => {
+  assert.equal(graphContentWidth(0, 11), 8)
+  assert.equal(graphContentWidth(5, 11), 63)
+  assert.equal(graphContentWidth(5, 16), 88)
 })
 
 test('TC-003-1 正常：refsCellOf 主徽标取 HEAD 箭头拆出的分支，计数为折叠引用数', () => {
@@ -163,20 +164,30 @@ test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，g
   assert.equal(Array.from(grow).length, 64, 'grow 模式上限 64 字符')
 })
 
-// ---- DP-20261130-02 (REQ-007 / REQ-008): graph width override and autofit row projection ----
+// ---- graph column width semantics (20261201 graph narrow/scroll, TC-001): the override wins ----
+// ---- over the lane content width and floors at 24px; autofit row projection stays untouched  ----
 
-test('TC-012-1 正常：无覆盖时 graph 宽为泳道几何宽（laneCount × slotPx + 8）', () => {
+test('TC-001-1 正常：无覆盖时列宽等于内容宽（laneCount × slotPx + 8）', () => {
+  assert.equal(graphContentWidth(5, 11), 63)
   assert.equal(graphWidthOf(0, 11, undefined), 8)
   assert.equal(graphWidthOf(5, 11, undefined), 63)
   assert.equal(graphWidthOf(5, 16, null), 88)
 })
 
-test('TC-012-2 边界：覆盖小于几何宽时取几何宽，更大时取覆盖', () => {
-  assert.equal(graphWidthOf(5, 11, 40), 63, '泳道变多后覆盖不得裁切图形')
+test('TC-001-2 边界：覆盖优先于内容宽，低于 24px 时夹到 24', () => {
+  assert.equal(graphWidthOf(5, 11, 40), 40, '低于内容宽的覆盖被采纳（缩窄不等于裁切）')
+  assert.equal(graphWidthOf(5, 11, 10), 24, '覆盖下限 24px')
   assert.equal(graphWidthOf(5, 11, 120), 120)
 })
 
-test('TC-012-3 异常：非数字覆盖按无覆盖处理', () => {
+test('TC-001-4 边界：内容宽低于 24px 时地板取内容宽，提交值与渲染值一致', () => {
+  assert.equal(graphWidthFloorOf(graphContentWidth(1, 11)), 19, '单泳道窄档内容宽 19，地板随之降到 19')
+  assert.equal(graphWidthOf(1, 11, 19), 19, '拖到地板的提交值 19 必须原样渲染（旧实现渲染成 24）')
+  assert.equal(graphWidthOf(1, 11, 10), 19, '更小的覆盖同样夹到内容宽 19')
+  assert.equal(graphWidthFloorOf(graphContentWidth(5, 11)), 24, '内容宽足够时地板仍是 24')
+})
+
+test('TC-001-3 异常：非有限数字覆盖回退内容宽', () => {
   assert.equal(graphWidthOf(5, 11, NaN), 63)
   assert.equal(graphWidthOf(5, 11, Infinity), 63)
   assert.equal(graphWidthOf(5, 11, '90'), 63)

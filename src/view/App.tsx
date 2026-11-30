@@ -22,7 +22,7 @@ import {
   branchLookupOf,
   colWidthOf,
   filterRowsBySearch,
-  graphColumnWidth,
+  graphContentWidth,
   graphWidthOf,
   layoutInputOf,
   refsCellOf,
@@ -133,7 +133,7 @@ export function App(props: AppProps) {
     sha: state.colWidths.sha ?? colWidthOf({}, 'sha', widthScale),
     changes: state.colWidths.changes ?? colWidthOf({}, 'changes', widthScale)
   }
-  const graphMinWidth = graphColumnWidth(scene.laneCount, geo.slotPx)
+  const contentWidth = graphContentWidth(scene.laneCount, geo.slotPx)
   const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   const err = state.error
@@ -359,7 +359,7 @@ export function App(props: AppProps) {
                   rowsBySha={displayRows}
                   widths={widths}
                   graphWidth={graphWidth}
-                  graphMinWidth={graphMinWidth}
+                  graphContentWidth={contentWidth}
                   selectedSha={state.selectedSha}
                   focusSha={focus?.sha ?? null}
                   dimmedShas={dimmedShas}
@@ -376,6 +376,7 @@ export function App(props: AppProps) {
                     columns: t.columns,
                     colFit: t.ui.colFitLabel,
                     laneTier: t.ui.laneTierLabel,
+                    graphScroll: t.ui.graphScroll,
                     resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,
                     refsPushed: t.ui.refsPushedLabel,

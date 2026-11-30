@@ -6,7 +6,9 @@
 // the lane tier). A handle double press fits the column on its left at once, and the header context
 // menu asks the caller to open the columns menu (DP-20261130-03 REQ-002 / REQ-004). The changes
 // column is the one toggleable column, so every grid (header, row) renders from the same
-// visible-column list.
+// visible-column list. The graph column may narrow below its lane content width: one scroll state
+// translates every row's SVG, and a zero-height sticky overlay row on the same grid template paints
+// the hover scrollbar (20261201 graph column narrow/scroll plan).
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
@@ -15,8 +17,16 @@ import type { TableRowVM } from '../state/rows.mjs'
 import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
+import {
+  graphOffsetOf,
+  graphScrollFromThumbDrag,
+  graphScrollFromWheel,
+  graphScrollMax,
+  graphThumbLeft,
+  graphThumbWidth
+} from '../logic/graph-scroll.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
-import { MIN_WIDTHS } from '../logic/table-metrics.mjs'
+import { graphWidthFloorOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
@@ -39,10 +49,10 @@ export interface CommitTableProps {
   rowsBySha: Map<string, TableRowVM>
   /** Effective column widths (px); message is the fitted width or null while it grows. */
   widths: Record<ColId, number | null>
-  /** Rendered graph column width (lane geometry widened by a drag override). */
+  /** Rendered graph column width (lane content width or a finite drag override, floored at 24px). */
   graphWidth: number
-  /** Lane-geometry width of the graph column: its drag handle never goes below it. */
-  graphMinWidth: number
+  /** Lane content width of the graph column: the scroll range and centering reference. */
+  graphContentWidth: number
   selectedSha: string | null
   /** Focused branch tip (the highlighted row); null without a concrete branch focus. */
   focusSha: string | null
@@ -66,6 +76,7 @@ export interface CommitTableProps {
     columns: Record<ColId | 'graph', string>
     colFit: string
     laneTier: string
+    graphScroll: string
     resizeHandle: string
     refsMore: string
     /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
@@ -126,12 +137,21 @@ export function CommitTable(props: CommitTableProps) {
   const dragRef = useRef<{ colId: HeadColId; startX: number; startWidth: number; minPx: number } | null>(null)
   /** Live drag width; the table renders it until pointerup commits or pointercancel discards. */
   const [preview, setPreview] = useState<{ colId: HeadColId; width: number } | null>(null)
+  /** Root node: the native wheel listener pans the graph on wheel over a graph cell. */
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  /** Graph column horizontal scroll position (px); every row derives its offset from this one state. */
+  const [graphScroll, setGraphScroll] = useState(0)
+  /** Thumb drag record: pointer origin and the scroll position at pointerdown. */
+  const thumbDragRef = useRef<{ startX: number; startScroll: number } | null>(null)
   // A panel unmount mid-drag must not leave the body cursor stuck on col-resize
   useEffect(() => () => document.body.classList.remove('col-resizing'), [])
+  // Nor may it leave the body in the graph-scrolling state
+  useEffect(() => () => document.body.classList.remove('graph-scrolling'), [])
   /** Width of the header cell a handle belongs to (its live rendered width). */
   const cellWidthOf = (handle: HTMLElement): number => handle.parentElement!.getBoundingClientRect().width
-  /** Floor of one column: the graph column keeps its lane geometry, the rest their shrink floor. */
-  const minWidthOf = (colId: HeadColId): number => (colId === 'graph' ? props.graphMinWidth : MIN_WIDTHS[colId])
+  /** Floor of one column: the graph column narrows to its content-width floor, the rest to theirs. */
+  const minWidthOf = (colId: HeadColId): number =>
+    colId === 'graph' ? graphWidthFloorOf(props.graphContentWidth) : MIN_WIDTHS[colId]
   /** Rendered graph width: the drag preview wins while its handle is being dragged. */
   const graphWidth = preview !== null && preview.colId === 'graph' ? preview.width : props.graphWidth
   /** Rendered width of one column: the drag preview wins while a gesture is active. */
@@ -144,12 +164,74 @@ export function CommitTable(props: CommitTableProps) {
   /** Rendered columns: the fixed set minus every hidden toggleable column. */
   const visibleCols: ReadonlyArray<HeadColId> = HEAD_COLS.filter((col) => col !== 'changes' || props.visibleColumns.changes)
   const template = { gridTemplateColumns: gridTemplate(visibleCols, widthOf) }
+  /** Horizontal scroll range of the graph content inside the rendered column (0 while it fits). */
+  const graphMaxScroll = graphScrollMax(props.graphContentWidth, graphWidth)
+  /** Clamped scroll position: a narrower content width shrinks the range and pulls the value in. */
+  const graphScrollLeft = Math.min(graphScroll, graphMaxScroll)
+  /** translateX shared by every row: centered while it fits, slid left once the content overflows. */
+  const graphOffset = graphOffsetOf(props.graphContentWidth, graphWidth, graphScrollLeft)
+  /** Scrollbar thumb geometry; the track spans exactly the rendered graph column. */
+  const thumbWidth = graphThumbWidth(graphWidth, props.graphContentWidth, graphWidth)
+  const thumbLeft = graphThumbLeft(graphWidth, thumbWidth, graphScrollLeft, graphMaxScroll)
+  // Wheel over a graph cell pans the graph horizontally instead of scrolling the list; the native
+  // listener must be non-passive to preventDefault and is rebuilt when the scroll range changes.
+  useEffect(() => {
+    const node = rootRef.current
+    if (node === null || graphMaxScroll <= 0) {
+      return
+    }
+    const onWheel = (event: WheelEvent): void => {
+      const target = event.target
+      if (!(target instanceof Element) || target.closest('.graph-cell') === null) {
+        return
+      }
+      event.preventDefault()
+      const delta = event.deltaX !== 0 ? event.deltaX : event.deltaY
+      setGraphScroll((current) => graphScrollFromWheel(Math.min(current, graphMaxScroll), delta, graphMaxScroll))
+    }
+    node.addEventListener('wheel', onWheel, { passive: false })
+    return () => node.removeEventListener('wheel', onWheel)
+  }, [graphMaxScroll])
 
   /** End the gesture: clear the preview, the drag record and the body cursor class. */
   function finishDrag(): void {
     dragRef.current = null
     setPreview(null)
     document.body.classList.remove('col-resizing')
+  }
+
+  /** Thumb pointerdown: capture the pointer and record the drag origin. */
+  function onThumbPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    event.currentTarget.setPointerCapture(event.pointerId)
+    thumbDragRef.current = { startX: event.clientX, startScroll: graphScrollLeft }
+    document.body.classList.add('graph-scrolling')
+  }
+
+  /** Thumb pointermove: map the pointer delta onto the scroll range. */
+  function onThumbPointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+    const drag = thumbDragRef.current
+    if (drag === null) {
+      return
+    }
+    setGraphScroll(
+      graphScrollFromThumbDrag(drag.startScroll, event.clientX - drag.startX, graphWidth, thumbWidth, graphMaxScroll)
+    )
+  }
+
+  /** Thumb pointer release/cancel: end the gesture and drop the body class. */
+  function finishThumbDrag(): void {
+    thumbDragRef.current = null
+    document.body.classList.remove('graph-scrolling')
+  }
+
+  /** Thumb arrow keys pan by the resize step (the graph column's keyboard path). */
+  function onThumbKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+      return
+    }
+    event.preventDefault()
+    const step = event.key === 'ArrowRight' ? RESIZE_KEY_STEP_PX : -RESIZE_KEY_STEP_PX
+    setGraphScroll(graphScrollFromWheel(graphScrollLeft, step, graphMaxScroll))
   }
 
   /** Pointer press on a handle: capture the pointer and record the gesture origin. */
@@ -235,7 +317,7 @@ export function CommitTable(props: CommitTableProps) {
     allLoadedLabel: props.labels.allLoaded
   })
   return (
-    <div className="commit-table">
+    <div className="commit-table" ref={rootRef}>
       <div
         className="table-head"
         style={template}
@@ -323,7 +405,13 @@ export function CommitTable(props: CommitTableProps) {
                 if (col === 'graph') {
                   return (
                     <span key={col} className="graph-cell">
-                      <GraphCell row={sceneRowOf(props.scene, index)} width={graphWidth} hasRefsLink={link !== null} />
+                      <GraphCell
+                        row={sceneRowOf(props.scene, index)}
+                        width={props.graphContentWidth}
+                        offset={graphOffset}
+                        columnWidth={graphWidth}
+                        hasRefsLink={link !== null}
+                      />
                     </span>
                   )
                 }
@@ -389,6 +477,38 @@ export function CommitTable(props: CommitTableProps) {
           <span className="muted">{footerText}</span>
         </div>
       )}
+      {graphMaxScroll > 0 ? (
+        // Zero-height overlay on the header/row grid template: the track spans exactly the graph
+        // column and sticks to the scroll body's bottom edge without taking a row of its own.
+        <div className="graph-scrollbar" style={template}>
+          {visibleCols.map((col) =>
+            col === 'graph' ? (
+              <div key={col} className="graph-scrollbar-cell">
+                <div className="graph-scrollbar-track">
+                  <div
+                    className="graph-scrollbar-thumb"
+                    role="scrollbar"
+                    aria-orientation="horizontal"
+                    aria-valuemin={0}
+                    aria-valuemax={graphMaxScroll}
+                    aria-valuenow={graphScrollLeft}
+                    aria-label={props.labels.graphScroll}
+                    tabIndex={0}
+                    style={{ width: thumbWidth, left: thumbLeft }}
+                    onPointerDown={onThumbPointerDown}
+                    onPointerMove={onThumbPointerMove}
+                    onPointerUp={finishThumbDrag}
+                    onPointerCancel={finishThumbDrag}
+                    onKeyDown={onThumbKeyDown}
+                  />
+                </div>
+              </div>
+            ) : (
+              <span key={col} />
+            )
+          )}
+        </div>
+      ) : null}
     </div>
   )
 }

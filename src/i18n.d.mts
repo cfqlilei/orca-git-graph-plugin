@@ -53,6 +53,7 @@ export interface Strings {
     columnsMenuTitle: string
     showChangesColumn: string
     laneTierLabel: string
+    graphScroll: string
     refsMoreLabel: string
     /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
     refsPushedLabel: string

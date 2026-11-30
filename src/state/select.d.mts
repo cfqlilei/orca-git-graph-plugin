@@ -3,7 +3,7 @@ import type { BadgeFlags, BranchMeta, RefEntry } from '../logic/refs-cell.mjs'
 
 export declare function colWidthOf(colWidths: Record<string, number>, colId: string, widthScale: number): number
 
-export declare function graphColumnWidth(laneCount: number, slotPx: number): number
+export declare function graphContentWidth(laneCount: number, slotPx: number): number
 
 export declare function graphWidthOf(laneCount: number, slotPx: number, overridePx: number | null | undefined): number
 

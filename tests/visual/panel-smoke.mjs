@@ -109,6 +109,8 @@ function frameStubScript() {
     const storage = new Map()
     const errors = []
     window.__errors = errors
+    // Read-only view of the storage map for the visual checks (persistence assertions only)
+    window.__storage = Object.freeze({ get: (key) => storage.get(key) })
     window.orca = Object.freeze({
       api: { major: 1, minor: 12 },
       locale: 'en',
@@ -667,6 +669,215 @@ try {
     await page.click('[aria-label="Reset column widths"]')
     await page.waitForTimeout(100)
     const templateReset = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    // Graph column narrow + horizontal scroll (20261201 graph column narrow/scroll plan, TC-004~008):
+    // the graph override now wins over the lane content width, so a left drag narrows the column to
+    // its 24px floor, rows share one scroll offset and the sticky overlay row paints the scrollbar.
+    const dragGraphHandle = async (deltaX) => {
+      const box = await page.locator('.col-resize').nth(1).boundingBox()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + deltaX, y, { steps: 4 })
+      await page.mouse.up()
+      await page.waitForTimeout(150)
+    }
+    const storageColWidths = () =>
+      page.evaluate(() => {
+        const stored = window.__storage.get('layout.colWidths') ?? {}
+        return { graph: stored.graph, keys: Object.keys(stored).sort() }
+      })
+    // TC-004-3: a bare press on the graph handle (no movement) must not pin an override.
+    const pressBox = await page.locator('.col-resize').nth(1).boundingBox()
+    await page.mouse.move(pressBox.x + pressBox.width / 2, pressBox.y + pressBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.up()
+    await page.waitForTimeout(100)
+    const graphPressStorage = await storageColWidths()
+    // TC-004-1: dragging left narrows the column to the 24px floor and persists it.
+    await dragGraphHandle(-200)
+    await page.mouse.move(5, 5)
+    await page.waitForTimeout(100)
+    const graphNarrow = await page.evaluate(() => {
+      const body = document.querySelector('.upper-body')
+      const track = document.querySelector('.graph-scrollbar-track')
+      const thumb = document.querySelector('.graph-scrollbar-thumb')
+      const graphCell = document.querySelector('.table-row .graph-cell')
+      const svg = document.querySelector('.table-row .graph-cell svg')
+      const rectOf = (el) => (el === null ? null : { left: el.getBoundingClientRect().left, width: el.getBoundingClientRect().width })
+      return {
+        graphTrack: Number((document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[1] ?? '').replace('px', '')),
+        svgWidth: Number(svg?.getAttribute('width')),
+        storageGraph: window.__storage.get('layout.colWidths')?.graph,
+        overlay: document.querySelectorAll('.graph-scrollbar').length,
+        trackOpacity: track === null ? null : getComputedStyle(track).opacity,
+        thumbLabel: thumb?.getAttribute('aria-label') ?? '',
+        valueNow: thumb === null ? null : Number(thumb.getAttribute('aria-valuenow')),
+        valueMax: thumb === null ? null : Number(thumb.getAttribute('aria-valuemax')),
+        graphCellRect: rectOf(graphCell),
+        trackRect: rectOf(track),
+        overflowX: body.scrollWidth - body.clientWidth,
+        bodyScrollLeft: body.scrollLeft
+      }
+    })
+    checks.push({
+      name: `${scheme} graph column narrows to the 24px floor and persists`,
+      ok:
+        graphPressStorage.graph === undefined &&
+        graphNarrow.graphTrack === 24 &&
+        graphNarrow.storageGraph === 24,
+      detail: { pressStorage: graphPressStorage, graphTrack: graphNarrow.graphTrack, storageGraph: graphNarrow.storageGraph }
+    })
+    // TC-005: the overlay exists only on overflow, starts hidden, lights up on graph-column hover,
+    // spans exactly the graph column and adds no horizontal overflow to the scroll body.
+    await page.hover('.table-row .graph-cell')
+    await page.waitForTimeout(100)
+    const graphHoverOpacity = await page.evaluate(() => {
+      const track = document.querySelector('.graph-scrollbar-track')
+      return track === null ? null : getComputedStyle(track).opacity
+    })
+    checks.push({
+      name: `${scheme} graph scrollbar renders on overflow and shows on hover`,
+      ok:
+        graphNarrow.overlay === 1 &&
+        graphNarrow.trackOpacity === '0' &&
+        graphHoverOpacity === '1' &&
+        graphNarrow.thumbLabel === 'Graph horizontal scroll' &&
+        graphNarrow.valueNow === 0 &&
+        graphNarrow.valueMax === graphNarrow.svgWidth - 24 &&
+        graphNarrow.graphCellRect !== null &&
+        graphNarrow.trackRect !== null &&
+        Math.abs(graphNarrow.trackRect.left - graphNarrow.graphCellRect.left) <= 1 &&
+        Math.abs(graphNarrow.trackRect.width - graphNarrow.graphCellRect.width) <= 1 &&
+        graphNarrow.overflowX === 0 &&
+        graphNarrow.bodyScrollLeft === 0,
+      detail: { ...graphNarrow, hoverOpacity: graphHoverOpacity }
+    })
+    // TC-006: dragging the thumb to the track end clamps at the range end and moves every row by
+    // the same negative offset; resetting the width restores the centered position (no overlay).
+    const thumbBox = await page.locator('.graph-scrollbar-thumb').boundingBox()
+    const trackBox = await page.locator('.graph-scrollbar-track').boundingBox()
+    await page.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(trackBox.x + trackBox.width + 60, thumbBox.y + thumbBox.height / 2, { steps: 4 })
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+    const thumbDragged = await page.evaluate(() => {
+      const offsetOf = (el) => Math.round(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 * 100) / 100
+      const thumb = document.querySelector('.graph-scrollbar-thumb')
+      const offsets = [...document.querySelectorAll('.graph-cell svg')].map(offsetOf)
+      return {
+        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
+        valueMax: Number(thumb?.getAttribute('aria-valuemax')),
+        uniqueOffsets: [...new Set(offsets)],
+        rows: offsets.length,
+        bodyScrolling: document.body.classList.contains('graph-scrolling')
+      }
+    })
+    checks.push({
+      name: `${scheme} graph thumb drag pans every row in sync`,
+      ok:
+        thumbDragged.rows > 0 &&
+        thumbDragged.uniqueOffsets.length === 1 &&
+        thumbDragged.uniqueOffsets[0] < 0 &&
+        thumbDragged.valueNow > 0 &&
+        thumbDragged.valueNow === thumbDragged.valueMax &&
+        thumbDragged.bodyScrolling === false,
+      detail: thumbDragged
+    })
+    await page.click('[aria-label="Reset column widths"]')
+    await page.waitForTimeout(150)
+    const graphRestored = await page.evaluate(() => {
+      const offsetOf = (el) => Math.round(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 * 100) / 100
+      return {
+        overlay: document.querySelectorAll('.graph-scrollbar').length,
+        uniqueOffsets: [...new Set([...document.querySelectorAll('.graph-cell svg')].map(offsetOf))]
+      }
+    })
+    checks.push({
+      name: `${scheme} restoring the graph width removes the bar and recenters`,
+      ok: graphRestored.overlay === 0 && graphRestored.uniqueOffsets.length === 1 && graphRestored.uniqueOffsets[0] === 0,
+      detail: graphRestored
+    })
+    // TC-007: wheel over a graph cell pans the graph horizontally (deltaX, or deltaY when deltaX is
+    // 0) and must not reach the list; a wheel past the end clamps at the range end. The upper region
+    // is shrunk first: with four rows the list has no vertical range, so a wheel reaching it would
+    // leave scrollTop at 0 either way and the assertion would prove nothing.
+    await dragGraphHandle(-200)
+    const wheelRegionOverflows = await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = '0 0 140px'
+      const body = document.querySelector('.upper-body')
+      return body.scrollHeight > body.clientHeight
+    })
+    const wheelScrollTopBefore = await page.evaluate(() => document.querySelector('.upper-body').scrollTop)
+    await page.hover('.table-row .graph-cell')
+    await page.mouse.wheel(0, 120)
+    await page.waitForTimeout(150)
+    const wheeled = await page.evaluate(() => {
+      const thumb = document.querySelector('.graph-scrollbar-thumb')
+      const svg = document.querySelector('.table-row .graph-cell svg')
+      return {
+        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
+        offset: Math.round(new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41 * 100) / 100,
+        scrollTop: document.querySelector('.upper-body').scrollTop
+      }
+    })
+    await page.mouse.wheel(0, 4000)
+    await page.waitForTimeout(150)
+    const wheeledToEnd = await page.evaluate(() => {
+      const thumb = document.querySelector('.graph-scrollbar-thumb')
+      return {
+        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
+        valueMax: Number(thumb?.getAttribute('aria-valuemax'))
+      }
+    })
+    // Restore the upper region (a wheel must still work on the full-height panel afterwards)
+    await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = ''
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    checks.push({
+      name: `${scheme} graph wheel pans horizontally and leaves the list scroll alone`,
+      ok:
+        wheelRegionOverflows === true &&
+        wheeled.valueNow > 0 &&
+        wheeled.offset < 0 &&
+        wheeled.scrollTop === wheelScrollTopBefore &&
+        wheeledToEnd.valueNow === wheeledToEnd.valueMax,
+      detail: { scrollTopBefore: wheelScrollTopBefore, wheelRegionOverflows, wheeled, wheeledToEnd }
+    })
+    // TC-008: the paired double press on the graph column name cycles the lane tier, which clears
+    // the width override (the new content width becomes the column width, so the bar disappears);
+    // a second cycle returns to the original tier and still carries no override.
+    const switchBefore = await page.evaluate(() => ({
+      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width'))
+    }))
+    await page.locator('.col-head').nth(1).locator('.col-name').dblclick()
+    await page.waitForTimeout(250)
+    const switched = await page.evaluate(() => ({
+      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width')),
+      graphTrack: Number((document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[1] ?? '').replace('px', '')),
+      storageGraph: window.__storage.get('layout.colWidths')?.graph,
+      overlay: document.querySelectorAll('.graph-scrollbar').length
+    }))
+    await page.waitForTimeout(500)
+    await page.locator('.col-head').nth(1).locator('.col-name').dblclick()
+    await page.waitForTimeout(250)
+    const switchedBack = await page.evaluate(() => ({
+      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width')),
+      overlay: document.querySelectorAll('.graph-scrollbar').length
+    }))
+    checks.push({
+      name: `${scheme} graph lane tier switch clears the width override`,
+      ok:
+        switched.svgWidth > switchBefore.svgWidth &&
+        switched.graphTrack === switched.svgWidth &&
+        switched.storageGraph === undefined &&
+        switched.overlay === 0 &&
+        switchedBack.svgWidth === switchBefore.svgWidth &&
+        switchedBack.overlay === 0,
+      detail: { before: switchBefore, switched, switchedBack }
+    })
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })

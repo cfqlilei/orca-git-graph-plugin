@@ -436,13 +436,19 @@ body.col-resizing * {
 
 .graph-cell {
   display: flex;
-  justify-content: center;
-  /* the refs connector's bridge paints left of the column edge, across the grid gap */
+  /* Centering and panning are both carried by the shared graph offset transform, so the cell only
+     clips at its edges. The clip is asymmetric on purpose: the right edge cuts the scrolled lanes
+     at the column boundary, while the left extends one grid gap (6px) so the refs connector's
+     bridge can keep painting across the gap (DP-20261201-05); the 1px vertical bleed keeps the
+     lane verticals continuous between rows. */
+  justify-content: flex-start;
   overflow: visible;
+  clip-path: inset(-1px 0 -1px -6px);
 }
 
 .graph-cell svg {
   display: block;
+  flex: 0 0 auto;
   overflow: visible;
 }
 
@@ -457,6 +463,68 @@ body.col-resizing * {
    halfway across the grid gap (D-005). */
 .table-row.dimmed .refs-bridge {
   opacity: 0.4;
+}
+
+/* ---- graph column horizontal scrollbar (20261201 graph column narrow/scroll plan) ----
+   Zero-height overlay row on the header/row grid template: the track spans exactly the graph column
+   and sticky bottom pins it to the scroll body's visible bottom edge without taking a row. */
+.graph-scrollbar {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 6px;
+  height: 0;
+  min-width: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.graph-scrollbar-cell {
+  position: relative;
+}
+
+.graph-scrollbar-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.graph-scrollbar-thumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 3px;
+  background: var(--orca-muted-foreground, #999);
+  opacity: 0.7;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.graph-scrollbar-thumb:active {
+  cursor: grabbing;
+}
+
+.graph-scrollbar-thumb:focus-visible {
+  outline: 1px solid var(--orca-ring, #5af);
+  outline-offset: 1px;
+}
+
+/* The bar shows while the pointer is over the graph column (the thumb itself stays hittable), while
+   the thumb is focused, or during a thumb drag. */
+.commit-table:has(.graph-cell:hover) .graph-scrollbar-track,
+.commit-table:has(.graph-scrollbar-thumb:hover) .graph-scrollbar-track,
+.commit-table:has(.graph-scrollbar-thumb:focus-visible) .graph-scrollbar-track,
+body.graph-scrolling .graph-scrollbar-track {
+  opacity: 1;
+}
+
+body.graph-scrolling {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .refs-cell {
