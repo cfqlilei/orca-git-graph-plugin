@@ -149,6 +149,90 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    // Upper-table flush (DP-20261201-02, TC-002): the column header row must sit flush under the
+    // region head border and hug the upper scroll body's inner edges (0.5px tolerance), both at
+    // rest and while the sticky head is scrolled. The scroll case shrinks the upper region
+    // inline so the four fixture commits actually overflow, then restores the layout.
+    const measureFlush = () =>
+      page.evaluate(() => {
+        const regionHead = document.querySelector('.upper-region .region-head')
+        const tableHead = document.querySelector('.table-head')
+        const body = document.querySelector('.upper-body')
+        const bodyRect = body.getBoundingClientRect()
+        const headRect = regionHead.getBoundingClientRect()
+        const tableRect = tableHead.getBoundingClientRect()
+        // Padding-box edges of the scroll body: 0 means the table hugs the region border's inner
+        // edge. (A content-box comparison would be padding-invariant and could never flag the
+        // 6px inset this DP removes, so the inner edge is the contract here.)
+        const innerLeft = bodyRect.left + body.clientLeft
+        const innerRight = innerLeft + body.clientWidth
+        return {
+          topGap: tableRect.top - headRect.bottom,
+          leftGap: tableRect.left - innerLeft,
+          rightGap: innerRight - tableRect.right,
+          scrollTop: body.scrollTop,
+          scrollLeft: body.scrollLeft
+        }
+      })
+    const flushBefore = await measureFlush()
+    const flushScrolled = await page.evaluate(() => {
+      const region = document.querySelector('.upper-region')
+      const body = document.querySelector('.upper-body')
+      const savedFlex = region.style.flex
+      region.style.flex = '0 0 140px'
+      body.scrollTop = 40
+      const regionHead = document.querySelector('.upper-region .region-head')
+      const tableHead = document.querySelector('.table-head')
+      const bodyRect = body.getBoundingClientRect()
+      const headRect = regionHead.getBoundingClientRect()
+      const tableRect = tableHead.getBoundingClientRect()
+      const innerLeft = bodyRect.left + body.clientLeft
+      const innerRight = innerLeft + body.clientWidth
+      const state = {
+        topGap: tableRect.top - headRect.bottom,
+        leftGap: tableRect.left - innerLeft,
+        rightGap: innerRight - tableRect.right,
+        scrollTop: body.scrollTop
+      }
+      region.style.flex = savedFlex
+      body.scrollTop = 0
+      return state
+    })
+    const flushOk = (state) =>
+      Math.abs(state.topGap) <= 0.5 && Math.abs(state.leftGap) <= 0.5 && Math.abs(state.rightGap) <= 0.5
+    checks.push({
+      name: `${scheme} upper table is flush with the region border`,
+      ok: flushOk(flushBefore) && flushOk(flushScrolled),
+      detail: { before: flushBefore, scrolled: flushScrolled }
+    })
+    // Horizontal clipping (TC-003): the 3px resize-handle overhang must be clipped by the scroll
+    // body itself — hidden computed overflow, no horizontal scrollbar, no sideways wheel scroll.
+    const upperBox = await page.locator('.upper-body').boundingBox()
+    await page.mouse.move(upperBox.x + upperBox.width / 2, upperBox.y + 20)
+    await page.mouse.wheel(120, 0)
+    await page.waitForTimeout(100)
+    const overflowState = await page.evaluate(() => {
+      const body = document.querySelector('.upper-body')
+      return {
+        overflowX: getComputedStyle(body).overflowX,
+        heightBar: body.offsetHeight - body.clientHeight,
+        scrollLeft: body.scrollLeft,
+        scrollWidth: body.scrollWidth,
+        clientWidth: body.clientWidth
+      }
+    })
+    checks.push({
+      name: `${scheme} upper body clips horizontal overflow`,
+      // At the preset widths the table itself must not overflow (scrollWidth === clientWidth): the
+      // last column's resize handle now sits inside the table, so there is nothing to scroll
+      // programmatically. The wheel above must not have moved the body either.
+      ok:
+        overflowState.overflowX === 'hidden' &&
+        overflowState.heightBar === 0 &&
+        overflowState.scrollLeft === 0 &&
+        overflowState.scrollWidth === overflowState.clientWidth,
+      detail: overflowState
+    })
     // Keyboard resize evidence (TC-010-2): the first header handle widens its column by one step
     const templateBefore = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
     await page.focus('.col-resize')
@@ -284,6 +368,15 @@ try {
       }
     })
     await page.waitForTimeout(300)
+    // Final-state flush (REQ-002): after every interaction above — including the double-click on
+    // the last column's handle and the drag/fit steps — the table must still hug the body's
+    // padding box with no sideways scroll, so the screenshot cannot hide a programmatic shift.
+    const finalFlush = await measureFlush()
+    checks.push({
+      name: `${scheme} final state keeps the table flush with no sideways scroll`,
+      ok: Math.abs(finalFlush.leftGap) <= 0.5 && Math.abs(finalFlush.rightGap) <= 0.5 && finalFlush.scrollLeft === 0,
+      detail: finalFlush
+    })
     const out = join(outDir, `20261130-visual-${scheme}.png`)
     const stats = await page.evaluate(() => {
       // The panel frame paints the lane graph as inline SVG; the graph column must stay visible
