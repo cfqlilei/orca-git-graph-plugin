@@ -134,13 +134,39 @@ export function layoutInputOf(commits, ctx) {
 }
 
 /**
- * Whether the WIP virtual row shows: a HEAD exists and the working tree has changes.
+ * Branch focus derived from the one branch-filter source: 'all' and 'current' keep no focus, a
+ * concrete branch focuses its tip only when the loaded branch list knows that branch.
+ * @param {string} branchFilter current branch filter ('all' | 'current' | a branch name)
+ * @param {Array<{name: string, sha: string}>} branchList branches of the selected repository
+ * @returns {{name: string, sha: string} | null} focus or null (no branch, unknown branch, no sha)
+ */
+export function branchFocusOf(branchFilter, branchList) {
+  if (branchFilter === 'all' || branchFilter === 'current') {
+    return null
+  }
+  const branch = branchList.find((item) => item.name === branchFilter)
+  if (!branch || typeof branch.sha !== 'string') {
+    return null
+  }
+  return { name: branch.name, sha: branch.sha }
+}
+
+/**
+ * Whether the WIP virtual row shows: a HEAD exists, the working tree has changes, and the branch
+ * filter keeps the whole window ('all' | 'current'). A concrete branch window is anchored at that
+ * branch's tip, so the working tree has no row there.
  * @param {{files: unknown[]} | null} wip wip.status answer
  * @param {string | null} headSha HEAD sha of the selected repository
+ * @param {string} branchFilter current branch filter ('all' | 'current' | a branch name)
  * @returns {boolean}
  */
-export function wipVisibleOf(wip, headSha) {
-  return wip !== null && headSha !== null && wip.files.length > 0
+export function wipVisibleOf(wip, headSha, branchFilter) {
+  return (
+    wip !== null &&
+    headSha !== null &&
+    wip.files.length > 0 &&
+    (branchFilter === 'all' || branchFilter === 'current')
+  )
 }
 
 /**

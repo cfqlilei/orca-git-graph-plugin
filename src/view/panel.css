@@ -356,6 +356,11 @@ body.col-resizing * {
   background: color-mix(in srgb, var(--orca-muted-foreground, #999) 16%, transparent);
 }
 
+/* Branch focus: rows outside the focused lane fade, so the focused commit chain stands out. */
+.table-row.dimmed {
+  opacity: 0.4;
+}
+
 .table-row.elbow {
   min-height: 24px;
 }

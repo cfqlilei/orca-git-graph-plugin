@@ -46,6 +46,8 @@ export interface CommitTableProps {
   selectedSha: string | null
   highlightSha: string | null
   emphasizeLane: number | null
+  /** Rows outside the focused branch lane; null disables dimming (no branch focus). */
+  dimmedShas: Set<string> | null
   expandedRefsSha: string | null
   loading: boolean
   /** Kind of the block load in flight ('older' | 'newer' | 'statistics'), null while idle. */
@@ -288,10 +290,11 @@ export function CommitTable(props: CommitTableProps) {
         const refs = props.refsViewOf(row)
         const selected = props.selectedSha === row.sha
         const highlighted = props.highlightSha === row.sha
+        const dimmed = props.dimmedShas?.has(row.sha) === true
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
-        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${row.isHead ? ' head-row' : ''}`
+        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}${row.isHead ? ' head-row' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}

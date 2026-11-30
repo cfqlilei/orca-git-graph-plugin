@@ -8,7 +8,7 @@ import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import { rowsOf } from '../state/rows.mjs'
-import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes } from '../logic/lane-layout.mjs'
+import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes, laneOfSha } from '../logic/lane-layout.mjs'
 import { paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
 import { aheadBehindText, ellipsizeRef, extraRefCount, fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
@@ -18,6 +18,7 @@ import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
 import {
+  branchFocusOf,
   colWidthOf,
   filterRowsBySearch,
   graphColumnWidth,
@@ -68,8 +69,12 @@ export function App(props: AppProps) {
     [state.search, state.caseSensitive, state.regexOn]
   )
   const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-  // The WIP row only rides a window that still contains the newest page (REQ-008)
-  const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
+  // Branch focus is derived from the one branch-filter source (no second focus state): a concrete
+  // branch focuses its tip, 'all'/'current' focus nothing.
+  const focus = branchFocusOf(state.branchFilter, state.branchList)
+  // The WIP row only rides a window that still contains the newest page (REQ-008); a concrete
+  // branch window is anchored at that branch's tip, so the working tree has no row there.
+  const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha, state.branchFilter)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
   const geo = laneTierGeometry(state.laneTier)
   const layout = useMemo(
@@ -77,9 +82,19 @@ export function App(props: AppProps) {
     [flow, state.windowSeed]
   )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
+  // Focus lane: the tip's lane while the focused row is inside the window, otherwise no focus.
+  const focusLane = focus === null ? null : laneOfSha(layout, focus.sha)
   const scene = useMemo(
-    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: state.emphasizeLane ?? undefined }),
-    [glyph, geo, theme, state.emphasizeLane]
+    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: focusLane ?? state.emphasizeLane ?? undefined }),
+    [glyph, geo, theme, focusLane, state.emphasizeLane]
+  )
+  // Rows outside the focused lane dim while a branch focus is active (null = no dimming).
+  const dimmedShas = useMemo(
+    () =>
+      focusLane === null
+        ? null
+        : new Set(layout.items.filter((item) => item.laneIndex !== focusLane).map((item) => item.sha)),
+    [focusLane, layout]
   )
   const rows = useMemo(
     () =>
@@ -342,8 +357,9 @@ export function App(props: AppProps) {
                   graphWidth={graphWidth}
                   graphMinWidth={graphMinWidth}
                   selectedSha={state.selectedSha}
-                  highlightSha={state.highlightSha}
+                  highlightSha={focus?.sha ?? state.highlightSha}
                   emphasizeLane={state.emphasizeLane}
+                  dimmedShas={dimmedShas}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
                   loadingKind={state.loadingKind}

@@ -40,6 +40,15 @@ export declare function layoutInputOf(
   ctx: { wipVisible: boolean; headSha: string | null }
 ): Array<{ sha: string; parents: string[]; refs: string[] }>
 
-export declare function wipVisibleOf(wip: { files: unknown[] } | null, headSha: string | null): boolean
+export declare function branchFocusOf(
+  branchFilter: string,
+  branchList: Array<{ name: string; sha?: string | null }>
+): { name: string; sha: string } | null
+
+export declare function wipVisibleOf(
+  wip: { files: unknown[] } | null,
+  headSha: string | null,
+  branchFilter: string
+): boolean
 
 export declare function messageTextOf(message: string, opts: { fitWidth: number | null }): string

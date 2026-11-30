@@ -168,7 +168,7 @@ export function createController(ports) {
   function laneOf(sha) {
     const state = getState()
     const headSha = headShaOf(state)
-    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
+    const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha, state.branchFilter)
     const flow = layoutInputOf(state.commits, { wipVisible, headSha })
     const layout = layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined })
     for (const item of layout.items) {
@@ -352,7 +352,7 @@ export function createController(ports) {
     resetSeeds()
     const block = blockOf(graphResult, 0)
     const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
-    const wipVisible = wipVisibleOf(wipResult, head)
+    const wipVisible = wipVisibleOf(wipResult, head, branch)
     seedByStart.set(0, null)
     tailSeed = seedAfterBlock(block, null, wipVisible, head)
     dispatch({
@@ -696,7 +696,7 @@ export function createController(ports) {
       const latest = getState()
       const headSha = headShaOf(latest)
       seedByStart.set(0, null)
-      tailSeed = seedAfterBlock(block, null, wipVisibleOf(latest.wip, headSha), headSha)
+      tailSeed = seedAfterBlock(block, null, wipVisibleOf(latest.wip, headSha, latest.branchFilter), headSha)
       dispatch({
         type: 'windowLoaded',
         blocks: [block],
@@ -816,7 +816,7 @@ export function createController(ports) {
         branchList: state.branchList,
         repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
         wip: state.wip,
-        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null),
+        wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),
         wipLabel: strings().ui.wipRowMessage
       })
     )
