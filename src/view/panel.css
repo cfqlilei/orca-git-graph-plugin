@@ -254,6 +254,11 @@ main.main {
   min-width: 0;
 }
 
+/* refs header shares the 4px left inset of its column content (DP-20261201-08 REQ-002). */
+.col-head-refs .col-name {
+  padding-left: 4px;
+}
+
 /* 6px pointer target straddling the column boundary; the 1px line stays visible at low contrast
    and lights up on hover/focus (DP-20261130-03 REQ-001). */
 .col-resize {
@@ -465,6 +470,8 @@ body.col-resizing * {
   gap: 4px;
   min-width: 0;
   overflow: hidden;
+  /* 4px inset from the panel's inner left edge, mirrored by the refs header cell (DP-20261201-08 REQ-001) */
+  padding-left: 4px;
   /* 4px inner gap to the graph column, on top of the 6px grid gap (REQ-007) */
   padding-right: 4px;
 }

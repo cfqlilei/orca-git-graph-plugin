@@ -245,7 +245,7 @@ export function CommitTable(props: CommitTableProps) {
         }}
       >
         {visibleCols.map((col) => (
-          <div key={col} className="col-head">
+          <div key={col} className={col === 'refs' ? 'col-head col-head-refs' : 'col-head'}>
             <button
               type="button"
               className="col-name"
