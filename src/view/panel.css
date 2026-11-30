@@ -562,8 +562,12 @@ body.graph-scrolling {
   background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
-  /* Same shift as the bridge: the 1px box is aligned to the bridge's whole-pixel stroke. */
-  transform: translateY(var(--refs-link-shift, 0.5px));
+  /* A relative offset paints the 1px box on one whole device row. A transform cannot do this: the
+     compositor snaps the shifted layer, so a 1px box at a half pixel stays anti-aliased across two
+     rows even though its rect reads whole. The bridge uses a transform because SVG strokes paint in
+     user space; both end up on the same row. */
+  position: relative;
+  top: var(--refs-link-shift, 0.5px);
 }
 
 .badge {
