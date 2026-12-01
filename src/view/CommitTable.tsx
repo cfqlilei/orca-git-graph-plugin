@@ -159,6 +159,8 @@ export function CommitTable(props: CommitTableProps) {
   const graphScrollRef = useRef(0)
   /** Pending auto-follow animation frame; null while no animation runs. */
   const followRafRef = useRef<number | null>(null)
+  /** Row sha the last follow animation targeted; null while none (manual input clears it). */
+  const followShaRef = useRef<string | null>(null)
   /** Pending scroll-coalescing frame of the vertical scroll listener; null while idle. */
   const scrollRafRef = useRef<number | null>(null)
   /** Row index of the last first-visible row; the next scroll adjusts from it instead of scanning all. */
@@ -208,17 +210,19 @@ export function CommitTable(props: CommitTableProps) {
   // The animation callbacks run outside the render, so they read the latest clamped value here.
   graphScrollRef.current = graphScrollLeft
 
-  /** Cancel the pending auto-follow animation frame (manual input or unmount). */
+  /** Cancel the pending auto-follow animation frame and forget its target row (manual input or unmount). */
   function cancelFollow(): void {
     if (followRafRef.current !== null) {
       cancelAnimationFrame(followRafRef.current)
       followRafRef.current = null
     }
+    followShaRef.current = null
   }
 
-  /** Ease the graph scroll from its current value to the target over GRAPH_FOLLOW_MS. */
-  function startFollow(target: number): void {
+  /** Ease the graph scroll from its current value to the target row's centered target. */
+  function startFollow(target: number, sha: string): void {
     cancelFollow()
+    followShaRef.current = sha
     const from = graphScrollRef.current
     const startedAt = performance.now()
     const step = (now: number): void => {
@@ -260,15 +264,29 @@ export function CommitTable(props: CommitTableProps) {
       return
     }
     const sha = rowNodes[index].dataset.rowSha
-    const lineIndex = sha === undefined ? undefined : lineIndexBySha.get(sha)
+    if (sha === undefined) {
+      return
+    }
+    const lineIndex = lineIndexBySha.get(sha)
     const circle = lineIndex === undefined ? undefined : sceneRowOf(props.scene, lineIndex).circles[0]
     if (circle === undefined) {
       return
     }
     if (graphNodeVisible(circle.cx, graphScrollRef.current, graphWidth, circle.r)) {
+      // The new top node already fits: an animation started for another row would keep moving
+      // toward that row's center and clip this node, so it is dropped; the same row's animation
+      // may run on and settle at the column center.
+      if (followShaRef.current !== sha) {
+        cancelFollow()
+      }
       return
     }
-    startFollow(graphFollowTarget(circle.cx, graphWidth, graphMaxScroll))
+    // The same row's animation already heads for the same target: restarting it on every scroll
+    // frame would keep resetting the ease-out start.
+    if (followShaRef.current === sha && followRafRef.current !== null) {
+      return
+    }
+    startFollow(graphFollowTarget(circle.cx, graphWidth, graphMaxScroll), sha)
   }
 
   // Vertical scrolling drives the follow: coalesce scroll events into one rAF measurement per frame
