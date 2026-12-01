@@ -1217,6 +1217,78 @@ try {
       ok: refollowed.valueNow !== null && refollowed.valueNow <= 0.6 && refollowed.valueNow !== takeover.valueNow,
       detail: refollowed
     })
+    // TC-007-4: a follow started for a deeper row must stop once a different row becomes the first
+    // visible one — a running animation keeps moving toward the old row's center and clips the new
+    // top node, the "line without a dot" this feature removes. Switch back to the earlier row while
+    // the animation is in flight and require the new top node to stay inside the column.
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(450)
+    const staleGeometry = await followRows()
+    const staleStart = await followState()
+    // Ease-out progress after the 60ms switch (GRAPH_FOLLOW_MS = 200).
+    const easedAtSwitch = 1 - (1 - 0.3) ** 3
+    const stalePairs = []
+    for (let i = 0; i < staleGeometry.rows.length; i++) {
+      const r0 = staleGeometry.rows[i]
+      if (r0.nodeX === null || r0.radius === null || r0.scrollTop <= 0 || r0.scrollTop > staleGeometry.maxVertical) {
+        continue
+      }
+      for (let j = i + 1; j < staleGeometry.rows.length; j++) {
+        const r1 = staleGeometry.rows[j]
+        if (r1.nodeX === null || r1.radius === null || r1.scrollTop <= 0 || r1.scrollTop > staleGeometry.maxVertical) {
+          continue
+        }
+        // The deeper row's node is clipped at the current offset, so its scroll starts a follow.
+        const clippedAtStart =
+          r1.nodeX - staleStart.offset + r1.radius > staleGeometry.cellWidth ||
+          r1.nodeX - staleStart.offset - r1.radius < 0
+        const target1 = Math.min(Math.max(r1.nodeX - staleGeometry.cellWidth / 2, 0), staleGeometry.valueMax)
+        // The old animation's landing clips the new top node: the defect this check guards.
+        const clipMargin = Math.max(
+          target1 - (r0.nodeX - r0.radius),
+          r0.nodeX - staleGeometry.cellWidth + r0.radius - target1
+        )
+        // At the switch the top node still fits when the eased offset sits inside its visible window.
+        const atSwitch = staleStart.offset + (target1 - staleStart.offset) * easedAtSwitch
+        const fitLower = Math.max(0, r0.nodeX - staleGeometry.cellWidth + r0.radius)
+        const fitUpper = r0.nodeX - r0.radius
+        const fitMargin = Math.min(atSwitch - fitLower, fitUpper - atSwitch)
+        if (clippedAtStart && clipMargin > 0.5) {
+          stalePairs.push({ r0: r0.sha, r1: r1.sha, scrollTop0: r0.scrollTop, scrollTop1: r1.scrollTop, target1, clipMargin, fitMargin })
+        }
+      }
+    }
+    // Prefer the pairs whose switch lands while the new top node still fits (the stale animation
+    // would otherwise be re-judged as "invisible" and restarted toward the same wrong target).
+    const stalePick = stalePairs.sort(
+      (a, b) => (b.fitMargin > 0.5 ? 1 : 0) - (a.fitMargin > 0.5 ? 1 : 0) || b.clipMargin - a.clipMargin
+    )[0]
+    if (stalePick === undefined) {
+      throw new Error(`visual smoke fixture has no row pair for the stale-follow check: ${JSON.stringify(staleGeometry)}`)
+    }
+    await page.evaluate((top) => {
+      document.querySelector('.upper-body').scrollTop = top
+    }, stalePick.scrollTop1)
+    await page.waitForTimeout(60)
+    await page.evaluate((top) => {
+      document.querySelector('.upper-body').scrollTop = top
+    }, stalePick.scrollTop0)
+    await page.waitForTimeout(450)
+    const staleSettled = await followState()
+    await page.waitForTimeout(150)
+    const staleHeld = await followState()
+    checks.push({
+      name: `${scheme} graph follow cancels the stale animation when the top row changes`,
+      ok:
+        staleSettled.topSha === stalePick.r0 &&
+        staleSettled.circle !== null &&
+        staleSettled.circle.left >= staleSettled.cell.left - 0.5 &&
+        staleSettled.circle.right <= staleSettled.cell.right + 0.5 &&
+        Math.abs(staleHeld.valueNow - staleSettled.valueNow) <= 0.01,
+      detail: { pick: stalePick, settled: staleSettled, held: staleHeld }
+    })
     await resetWidths()
     await page.evaluate(() => {
       document.querySelector('.upper-region').style.flex = ''
