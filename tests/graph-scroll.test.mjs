@@ -1,10 +1,15 @@
 // TC-002 / TC-003 graph column horizontal scroll geometry (graph-column narrow scroll plan
 // §6.2.3): offset, thumb size/position and the drag/wheel mappings are pure functions so the
-// view stays a thin renderer over one scroll state.
+// view stays a thin renderer over one scroll state. TC-004 / TC-005 / TC-006 add the auto-follow
+// geometry (DP-20261201-10): node visibility, centered target and the ease-out curve.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  GRAPH_FOLLOW_MS,
   GRAPH_THUMB_MIN_PX,
+  graphEaseOut,
+  graphFollowTarget,
+  graphNodeVisible,
   graphOffsetOf,
   graphScrollFromThumbDrag,
   graphScrollFromWheel,
@@ -55,4 +60,55 @@ test('TC-003-3 异常：行程为 0 或 delta 非有限值时不产生滚动', (
   assert.equal(graphScrollFromWheel(20, -30, 40), 0, '负向超程夹紧为 0')
   assert.equal(graphScrollFromWheel(20, NaN, 40), 20)
   assert.equal(graphScrollFromWheel(20, Infinity, 40), 20)
+})
+
+test('TC-004-1 正常：圆点完整落在列宽内时判定为可见', () => {
+  assert.equal(GRAPH_FOLLOW_MS, 200, '跟随时长常量')
+  assert.equal(graphNodeVisible(5.5, 0, 24, 3.5), true, '首道圆点贴左但完整可见')
+  assert.equal(graphNodeVisible(16.5, 0, 24, 3.5), true, '中部圆点完整可见')
+})
+
+test('TC-004-2 边界：圆点恰好贴住左右边缘判为可见，超出 1px 判为不可见', () => {
+  assert.equal(graphNodeVisible(3.5, 0, 24, 3.5), true, 'x − r = 0 贴左边缘')
+  assert.equal(graphNodeVisible(20.5, 0, 24, 3.5), true, 'x + r = 列宽贴右边缘')
+  assert.equal(graphNodeVisible(2.5, 0, 24, 3.5), false, '左边缘超出 1px')
+  assert.equal(graphNodeVisible(21.5, 0, 24, 3.5), false, '右边缘超出 1px')
+})
+
+test('TC-004-3 异常：滚动值大于圆点横坐标时圆点被裁到左侧，判为不可见', () => {
+  assert.equal(graphNodeVisible(5.5, 20, 24, 3.5), false, '屏幕横坐标 x = 5.5 − 20')
+  assert.equal(graphNodeVisible(38.5, 0, 24, 3.5), false, '圆点在列右侧之外')
+})
+
+test('TC-005-1 正常：目标把圆点中心对到列中心', () => {
+  assert.equal(graphFollowTarget(38.5, 24, 100), 26.5, '38.5 − 24 / 2')
+})
+
+test('TC-005-2 边界：目标夹紧在 [0, max] 内', () => {
+  assert.equal(graphFollowTarget(5.5, 24, 100), 0, '居中量为负时夹紧为 0')
+  assert.equal(graphFollowTarget(200, 24, 100), 100, '居中量超过上限时夹紧为 max')
+})
+
+test('TC-005-3 异常：上限为 0 或圆点坐标非有限值时返回 0', () => {
+  assert.equal(graphFollowTarget(38.5, 24, 0), 0)
+  assert.equal(graphFollowTarget(NaN, 24, 100), 0)
+  assert.equal(graphFollowTarget(Infinity, 24, 100), 0)
+  assert.equal(graphFollowTarget(-Infinity, 24, 100), 0)
+})
+
+test('TC-006-1 正常：缓出曲线 0→0、1→1、0.5→0.875', () => {
+  assert.equal(graphEaseOut(0), 0)
+  assert.equal(graphEaseOut(1), 1)
+  assert.equal(graphEaseOut(0.5), 0.875, '1 − (1 − 0.5)³')
+})
+
+test('TC-006-2 边界：负进度与大于 1 的进度夹紧到 0 与 1', () => {
+  assert.equal(graphEaseOut(-0.5), 0)
+  assert.equal(graphEaseOut(1.5), 1)
+})
+
+test('TC-006-3 异常：非有限进度给出确定的夹紧值', () => {
+  assert.equal(graphEaseOut(NaN), 0, 'NaN 按 0 处理')
+  assert.equal(graphEaseOut(Infinity), 1, '正无穷夹紧为 1')
+  assert.equal(graphEaseOut(-Infinity), 0, '负无穷夹紧为 0')
 })
