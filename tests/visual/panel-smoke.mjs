@@ -1036,6 +1036,193 @@ try {
         switchedBack.overlay === 0,
       detail: { before: switchBefore, switched, switchedBack }
     })
+    // Graph auto-follow (DP-20261201-10, TC-007): narrowing the graph column and compressing the
+    // upper region gives the list a real vertical range; a vertical scroll must then ease the graph
+    // until the first visible row's node fully fits the column, a fitting node must keep the offset,
+    // a manual wheel must take over mid-animation and the next vertical scroll must re-engage the
+    // follow. The graph width, region height and scrollTop are restored before the later checks.
+    const followState = () =>
+      page.evaluate(() => {
+        const body = document.querySelector('.upper-body')
+        const bodyTop = body.getBoundingClientRect().top
+        const thumb = document.querySelector('.graph-scrollbar-thumb')
+        const cellRect = document.querySelector('.table-row .graph-cell').getBoundingClientRect()
+        const svg = document.querySelector('.table-row .graph-cell svg')
+        const offset = Math.round(new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41 * 100) / 100
+        // First visible row, the same rule as the load anchor: the first row whose bottom crosses
+        // the scroll container's top edge.
+        const topRow = [...document.querySelectorAll('.table-row[data-row-sha]')].find(
+          (row) => row.getBoundingClientRect().bottom > bodyTop
+        ) ?? null
+        const circle = topRow === null ? null : topRow.querySelector('.graph-cell svg circle')
+        const circleRect = circle === null ? null : circle.getBoundingClientRect()
+        return {
+          scrollTop: body.scrollTop,
+          valueNow: thumb === null ? null : Number(thumb.getAttribute('aria-valuenow')),
+          valueMax: thumb === null ? null : Number(thumb.getAttribute('aria-valuemax')),
+          offset,
+          cell: { left: cellRect.left, right: cellRect.right, width: cellRect.width },
+          topSha: topRow === null ? null : topRow.dataset.rowSha,
+          circle: circleRect === null ? null : { left: circleRect.left, right: circleRect.right }
+        }
+      })
+    // Every row's scrollTop-to-top position plus its node geometry in content coordinates. The node
+    // position removes the current SVG offset, so the same probe works on the unfollowed artifact.
+    const followRows = () =>
+      page.evaluate(() => {
+        const body = document.querySelector('.upper-body')
+        const bodyTop = body.getBoundingClientRect().top
+        const scrollTop = body.scrollTop
+        const cellRect = document.querySelector('.table-row .graph-cell').getBoundingClientRect()
+        const svg = document.querySelector('.table-row .graph-cell svg')
+        const offset = new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41
+        const thumb = document.querySelector('.graph-scrollbar-thumb')
+        return {
+          cellWidth: cellRect.width,
+          valueMax: thumb === null ? 0 : Number(thumb.getAttribute('aria-valuemax')),
+          maxVertical: body.scrollHeight - body.clientHeight,
+          rows: [...document.querySelectorAll('.table-row[data-row-sha]')].map((row) => {
+            const rect = row.getBoundingClientRect()
+            const circleRect = row.querySelector('.graph-cell svg circle')?.getBoundingClientRect() ?? null
+            return {
+              sha: row.dataset.rowSha,
+              scrollTop: scrollTop + (rect.top - bodyTop) + 1,
+              nodeX: circleRect === null ? null : circleRect.left + circleRect.width / 2 - cellRect.left - offset,
+              radius: circleRect === null ? null : circleRect.width / 2
+            }
+          })
+        }
+      })
+    // First row that can become the first visible row with its node clipped on the right and a
+    // column-centered target inside the scroll range (so the manual-wheel endpoint differs from it).
+    const pickFollowRow = (geometry) =>
+      geometry.rows.find(
+        (row) =>
+          row.nodeX !== null &&
+          row.radius !== null &&
+          row.scrollTop > 0 &&
+          row.scrollTop <= geometry.maxVertical &&
+          row.nodeX - row.radius >= 0 &&
+          row.nodeX + row.radius > geometry.cellWidth &&
+          row.nodeX - geometry.cellWidth / 2 > 0 &&
+          row.nodeX - geometry.cellWidth / 2 < geometry.valueMax
+      )
+    const resetWidths = async () => {
+      await page.click('[aria-label="Reset column widths"]')
+      await page.waitForTimeout(150)
+    }
+    // TC-007-1: the first visible row's clipped node is centered by the animation; the vertical
+    // scroll position and the thumb/aria pairing stay untouched.
+    await dragGraphHandle(-200)
+    await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = '0 0 140px'
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(250)
+    const followGeometry = await followRows()
+    const followPick = pickFollowRow(followGeometry)
+    if (followPick === undefined) {
+      throw new Error('visual smoke fixture has no row whose node is clipped out of the narrowed graph column')
+    }
+    const followTarget = Math.min(Math.max(followPick.nodeX - followGeometry.cellWidth / 2, 0), followGeometry.valueMax)
+    await page.evaluate((top) => {
+      document.querySelector('.upper-body').scrollTop = top
+    }, followPick.scrollTop)
+    await page.waitForTimeout(450)
+    const followed = await followState()
+    checks.push({
+      name: `${scheme} graph follows the first visible row node on vertical scroll`,
+      ok:
+        followGeometry.maxVertical > 0 &&
+        followed.topSha === followPick.sha &&
+        followed.circle !== null &&
+        followed.circle.left >= followed.cell.left - 0.5 &&
+        followed.circle.right <= followed.cell.right + 0.5 &&
+        Math.abs(followed.offset + followTarget) <= 0.6 &&
+        Math.abs(followed.valueNow + followed.offset) <= 0.01 &&
+        Math.abs(followed.scrollTop - followPick.scrollTop) <= 0.5,
+      detail: { maxVertical: followGeometry.maxVertical, pick: followPick, target: followTarget, followed }
+    })
+    // TC-007-2: at the top the first node fits the column, so a further small scroll must keep the
+    // offset; without horizontal overflow the offset stays the centered value while scrolled.
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(450)
+    const topSettled = await followState()
+    const topFits =
+      topSettled.circle !== null &&
+      topSettled.circle.left >= topSettled.cell.left - 0.5 &&
+      topSettled.circle.right <= topSettled.cell.right + 0.5
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 6
+    })
+    await page.waitForTimeout(300)
+    const held = await followState()
+    checks.push({
+      name: `${scheme} graph follow keeps the offset while the top node fits`,
+      ok: topFits && held.offset === topSettled.offset && held.valueNow === topSettled.valueNow,
+      detail: { topSettled, held }
+    })
+    await resetWidths()
+    const noOverflowRange = await page.evaluate(() => {
+      const body = document.querySelector('.upper-body')
+      body.scrollTop = body.scrollHeight - body.clientHeight
+      return { maxVertical: body.scrollHeight - body.clientHeight }
+    })
+    await page.waitForTimeout(250)
+    const noOverflow = await followState()
+    checks.push({
+      name: `${scheme} graph follow stays off without horizontal overflow`,
+      ok: noOverflowRange.maxVertical > 0 && noOverflow.valueNow === null && noOverflow.offset === 0 && noOverflow.scrollTop > 0,
+      detail: { ...noOverflowRange, ...noOverflow }
+    })
+    // TC-007-3: a manual wheel mid-animation lands on the wheel endpoint; the next vertical scroll
+    // re-engages the follow on the new first row.
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await dragGraphHandle(-200)
+    await page.waitForTimeout(200)
+    const takeoverGeometry = await followRows()
+    const takeoverPick = pickFollowRow(takeoverGeometry)
+    if (takeoverPick === undefined) {
+      throw new Error('visual smoke fixture has no row whose node is clipped for the takeover check')
+    }
+    const takeoverTarget = Math.min(Math.max(takeoverPick.nodeX - takeoverGeometry.cellWidth / 2, 0), takeoverGeometry.valueMax)
+    await page.hover('.table-row .graph-cell')
+    await page.evaluate((top) => {
+      document.querySelector('.upper-body').scrollTop = top
+    }, takeoverPick.scrollTop)
+    await page.waitForTimeout(60)
+    await page.mouse.wheel(0, 4000)
+    await page.waitForTimeout(350)
+    const takeover = await followState()
+    checks.push({
+      name: `${scheme} manual wheel takes over the running graph follow`,
+      ok:
+        takeover.valueNow === takeover.valueMax &&
+        Math.abs(takeover.offset + takeover.valueMax) <= 0.01 &&
+        Math.abs(takeover.scrollTop - takeoverPick.scrollTop) <= 0.5 &&
+        Math.abs(takeover.valueMax - takeoverTarget) > 1,
+      detail: { pick: takeoverPick, target: takeoverTarget, takeover }
+    })
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(450)
+    const refollowed = await followState()
+    checks.push({
+      name: `${scheme} the next vertical scroll re-engages the graph follow`,
+      ok: refollowed.valueNow !== null && refollowed.valueNow <= 0.6 && refollowed.valueNow !== takeover.valueNow,
+      detail: refollowed
+    })
+    await resetWidths()
+    await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = ''
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(200)
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
