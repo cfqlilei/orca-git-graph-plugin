@@ -360,6 +360,7 @@ export function App(props: AppProps) {
                   widths={widths}
                   graphWidth={graphWidth}
                   graphContentWidth={contentWidth}
+                  viewportRef={upperBodyRef}
                   selectedSha={state.selectedSha}
                   focusSha={focus?.sha ?? null}
                   dimmedShas={dimmedShas}

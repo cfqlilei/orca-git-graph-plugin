@@ -8,9 +8,17 @@
 // column is the one toggleable column, so every grid (header, row) renders from the same
 // visible-column list. The graph column may narrow below its lane content width: one scroll state
 // translates every row's SVG, and a zero-height sticky overlay row on the same grid template paints
-// the hover scrollbar (20261201 graph column narrow/scroll plan).
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
+// the hover scrollbar (20261201 graph column narrow/scroll plan). Vertical scrolling of the upper
+// region auto-follows the first visible row's node: when that node is clipped out of the graph
+// column, an ease-out animation moves the same scroll state until the node sits in the column
+// center, and manual thumb/wheel/keyboard input cancels it (DP-20261201-10).
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type {
+  CSSProperties,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject
+} from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
@@ -18,6 +26,10 @@ import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import {
+  GRAPH_FOLLOW_MS,
+  graphEaseOut,
+  graphFollowTarget,
+  graphNodeVisible,
   graphOffsetOf,
   graphScrollFromThumbDrag,
   graphScrollFromWheel,
@@ -53,6 +65,8 @@ export interface CommitTableProps {
   graphWidth: number
   /** Lane content width of the graph column: the scroll range and centering reference. */
   graphContentWidth: number
+  /** Scroll container of the upper region (vertical scrolling drives the graph auto-follow). */
+  viewportRef: RefObject<HTMLDivElement | null>
   selectedSha: string | null
   /** Focused branch tip (the highlighted row); null without a concrete branch focus. */
   focusSha: string | null
@@ -141,6 +155,24 @@ export function CommitTable(props: CommitTableProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   /** Graph column horizontal scroll position (px); every row derives its offset from this one state. */
   const [graphScroll, setGraphScroll] = useState(0)
+  /** Latest clamped scroll position, mirror for the animation callbacks outside the render. */
+  const graphScrollRef = useRef(0)
+  /** Pending auto-follow animation frame; null while no animation runs. */
+  const followRafRef = useRef<number | null>(null)
+  /** Pending scroll-coalescing frame of the vertical scroll listener; null while idle. */
+  const scrollRafRef = useRef<number | null>(null)
+  /** Row index of the last first-visible row; the next scroll adjusts from it instead of scanning all. */
+  const firstRowIndexRef = useRef(0)
+  /** Line index of every rendered row sha (the first visible row maps to its scene row). */
+  const lineIndexBySha = useMemo(() => {
+    const map = new Map<string, number>()
+    props.lines.forEach((line, index) => {
+      if (line.sha !== undefined) {
+        map.set(line.sha, index)
+      }
+    })
+    return map
+  }, [props.lines])
   /** Thumb drag record: pointer origin and the scroll position at pointerdown. */
   const thumbDragRef = useRef<{ startX: number; startScroll: number } | null>(null)
   // A panel unmount mid-drag must not leave the body cursor stuck on col-resize
@@ -173,6 +205,101 @@ export function CommitTable(props: CommitTableProps) {
   /** Scrollbar thumb geometry; the track spans exactly the rendered graph column. */
   const thumbWidth = graphThumbWidth(graphWidth, props.graphContentWidth, graphWidth)
   const thumbLeft = graphThumbLeft(graphWidth, thumbWidth, graphScrollLeft, graphMaxScroll)
+  // The animation callbacks run outside the render, so they read the latest clamped value here.
+  graphScrollRef.current = graphScrollLeft
+
+  /** Cancel the pending auto-follow animation frame (manual input or unmount). */
+  function cancelFollow(): void {
+    if (followRafRef.current !== null) {
+      cancelAnimationFrame(followRafRef.current)
+      followRafRef.current = null
+    }
+  }
+
+  /** Ease the graph scroll from its current value to the target over GRAPH_FOLLOW_MS. */
+  function startFollow(target: number): void {
+    cancelFollow()
+    const from = graphScrollRef.current
+    const startedAt = performance.now()
+    const step = (now: number): void => {
+      const progress = Math.min((now - startedAt) / GRAPH_FOLLOW_MS, 1)
+      setGraphScroll(from + (target - from) * graphEaseOut(progress))
+      followRafRef.current = progress < 1 ? requestAnimationFrame(step) : null
+    }
+    followRafRef.current = requestAnimationFrame(step)
+  }
+
+  /**
+   * Follow the first visible upper row: find the first row whose bottom crosses the scroll
+   * container's top edge (the anchor-row rule of the load compensation), map its sha to the scene
+   * node and pan the graph when that node is clipped out of the column. A state without overflow,
+   * rows or a node circle simply has nothing to follow.
+   */
+  function followTopRow(): void {
+    const viewport = props.viewportRef.current
+    const table = rootRef.current
+    if (viewport === null || table === null || graphMaxScroll <= 0) {
+      return
+    }
+    const rowNodes = Array.from(table.querySelectorAll<HTMLElement>('[data-row-sha]'))
+    if (rowNodes.length === 0) {
+      return
+    }
+    const containerTop = viewport.getBoundingClientRect().top
+    let index = Math.min(Math.max(firstRowIndexRef.current, 0), rowNodes.length - 1)
+    // Adjust from the previously hit row: a scroll usually moves by a few rows, so neither loop
+    // rescans the whole table.
+    while (index > 0 && rowNodes[index - 1].getBoundingClientRect().bottom > containerTop) {
+      index -= 1
+    }
+    while (index < rowNodes.length - 1 && rowNodes[index].getBoundingClientRect().bottom <= containerTop) {
+      index += 1
+    }
+    firstRowIndexRef.current = index
+    if (rowNodes[index].getBoundingClientRect().bottom <= containerTop) {
+      return
+    }
+    const sha = rowNodes[index].dataset.rowSha
+    const lineIndex = sha === undefined ? undefined : lineIndexBySha.get(sha)
+    const circle = lineIndex === undefined ? undefined : sceneRowOf(props.scene, lineIndex).circles[0]
+    if (circle === undefined) {
+      return
+    }
+    if (graphNodeVisible(circle.cx, graphScrollRef.current, graphWidth, circle.r)) {
+      return
+    }
+    startFollow(graphFollowTarget(circle.cx, graphWidth, graphMaxScroll))
+  }
+
+  // Vertical scrolling drives the follow: coalesce scroll events into one rAF measurement per frame
+  // and drop the listener, the coalescing frame and any running animation when the row set or the
+  // scroll range changes, a loading/empty state replaces the table, or the table unmounts.
+  useEffect(() => {
+    const viewport = props.viewportRef.current
+    if (viewport === null || graphMaxScroll <= 0 || props.loading || props.empty) {
+      return
+    }
+    const onScroll = (): void => {
+      if (scrollRafRef.current !== null) {
+        return
+      }
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null
+        followTopRow()
+      })
+    }
+    viewport.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      viewport.removeEventListener('scroll', onScroll)
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = null
+      }
+      cancelFollow()
+    }
+    // followTopRow reads the render values through this effect's closure; the scroll position
+    // itself travels through graphScrollRef, so it is not a dependency.
+  }, [props.viewportRef, props.lines, props.scene, graphWidth, graphMaxScroll, props.loading, props.empty])
   // Wheel over a graph cell pans the graph horizontally instead of scrolling the list; the native
   // listener must be non-passive to preventDefault and is rebuilt when the scroll range changes.
   useEffect(() => {
@@ -186,6 +313,7 @@ export function CommitTable(props: CommitTableProps) {
         return
       }
       event.preventDefault()
+      cancelFollow()
       const delta = event.deltaX !== 0 ? event.deltaX : event.deltaY
       setGraphScroll((current) => graphScrollFromWheel(Math.min(current, graphMaxScroll), delta, graphMaxScroll))
     }
@@ -200,8 +328,9 @@ export function CommitTable(props: CommitTableProps) {
     document.body.classList.remove('col-resizing')
   }
 
-  /** Thumb pointerdown: capture the pointer and record the drag origin. */
+  /** Thumb pointerdown: capture the pointer and record the drag origin (manual input wins). */
   function onThumbPointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    cancelFollow()
     event.currentTarget.setPointerCapture(event.pointerId)
     thumbDragRef.current = { startX: event.clientX, startScroll: graphScrollLeft }
     document.body.classList.add('graph-scrolling')
@@ -213,6 +342,7 @@ export function CommitTable(props: CommitTableProps) {
     if (drag === null) {
       return
     }
+    cancelFollow()
     setGraphScroll(
       graphScrollFromThumbDrag(drag.startScroll, event.clientX - drag.startX, graphWidth, thumbWidth, graphMaxScroll)
     )
@@ -230,6 +360,7 @@ export function CommitTable(props: CommitTableProps) {
       return
     }
     event.preventDefault()
+    cancelFollow()
     const step = event.key === 'ArrowRight' ? RESIZE_KEY_STEP_PX : -RESIZE_KEY_STEP_PX
     setGraphScroll(graphScrollFromWheel(graphScrollLeft, step, graphMaxScroll))
   }
