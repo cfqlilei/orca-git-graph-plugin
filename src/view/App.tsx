@@ -412,7 +412,9 @@ export function App(props: AppProps) {
         <NameDialog
           mode={dialog.mode}
           title={dialogTitle}
-          busy={state.actionBusy}
+          // The reload a successful action starts is part of its busy window: the dialog must not
+          // accept a second submit before it closes itself.
+          busy={state.actionBusy || state.loading}
           error={dialog.error}
           labels={{
             placeholder: t.ui.dialogBranchPlaceholder,

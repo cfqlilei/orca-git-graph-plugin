@@ -17,7 +17,8 @@ export interface NameDialogLabels {
 export interface NameDialogProps {
   mode: 'create' | 'switch'
   title: string
-  /** One write action in flight: the dialog cannot be closed until it settles. */
+  /** One write action in flight (the panel reload it triggered included): the dialog cannot be
+   *  closed or submitted again until it settles. */
   busy: boolean
   /** Host refusal reason; '' while none. */
   error: string
