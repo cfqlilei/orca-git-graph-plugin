@@ -46,7 +46,7 @@ test('TC-103-2 technical fields are unaffected by the translation', () => {
   assert.equal(manifest.execution, 'trusted-worker', 'execution')
   assert.equal(manifest.id, 'git-graph-panel', 'plugin id')
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'version stays semver')
-  assert.equal(manifest.engines.orca, '>=1.4.284', 'engines.orca floor')
+  assert.equal(manifest.engines.orca, '>=1.4.286', 'engines.orca floor')
   assert.equal(manifest.pluginApi, 1, 'pluginApi')
   assert.equal(manifest.main, 'worker/main.mjs', 'worker entry')
   const panel = manifest.contributes.panels[0]
@@ -58,9 +58,9 @@ test('TC-103-2 technical fields are unaffected by the translation', () => {
 
 // ---- TC-007 (REQ-006): the capability surface and version track the editor-open-diff feature ----
 
-test('TC-007-1 正常：workspace:write 能力、0.3.0 版本与含 API 1.13 的 engines 门槛', () => {
-  assert.equal(manifest.version, '0.3.0')
-  assert.equal(manifest.engines.orca, '>=1.4.284')
+test('TC-007-1 正常：workspace:write 能力、0.4.0 版本与含 API 1.15 的 engines 门槛', () => {
+  assert.equal(manifest.version, '0.4.0')
+  assert.equal(manifest.engines.orca, '>=1.4.286')
   assert.equal(
     manifest.capabilities.some((capability) => capability.kind === 'workspace:write'),
     true,
@@ -81,4 +81,22 @@ test('TC-103-3 the gate detects Chinese in any checked static field', () => {
     offenders.some((f) => f.field === 'name' && f.value === 'Git 分支图'),
     'a Chinese name must be flagged with its field name'
   )
+})
+
+// ---- DP-20261201-11 (REQ-017): the executable-action release track ----
+
+test('TC-012-1 正常：0.4.0 版本、engines 覆盖 API 1.15 地板、capabilities 含 workspace:write', () => {
+  assert.equal(manifest.version, '0.4.0')
+  assert.equal(manifest.engines.orca, '>=1.4.286')
+  assert.equal(
+    manifest.capabilities.some((capability) => capability.kind === 'workspace:write'),
+    true,
+    'write actions keep the workspace:write capability'
+  )
+})
+
+test('TC-012-2 边界：description 不再声明只读，且仍为英文', () => {
+  assert.equal(/read-only/i.test(manifest.description), false, '描述不得再含 read-only')
+  assert.equal(manifest.description.trim() === '', false)
+  assert.equal(hasChinese(manifest.description), false)
 })

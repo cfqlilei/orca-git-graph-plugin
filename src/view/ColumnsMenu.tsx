@@ -1,8 +1,8 @@
 // CMP-012 ColumnsMenu: the column-visibility menu (DP-20261130-03 REQ-004). App renders one menu
 // for both triggers — the table header context menu and the toolbar button — anchored at the
-// trigger's viewport position. It closes on an outside pointer press, on Escape, and after its one
-// item toggles a column; the item is a keyboard-operable checkbox.
-import { useEffect, useRef } from 'react'
+// trigger's viewport position. The floating shell (positioning, clamp, outside press, Escape)
+// comes from PopupMenu (DP-20261201-11 D-005); this file only holds the one checkbox item.
+import { PopupMenu } from './PopupMenu'
 
 /** ColumnsMenu props. */
 export interface ColumnsMenuProps {
@@ -26,43 +26,8 @@ export interface ColumnsMenuProps {
  * One-item columns menu: a checkbox item showing the changes column.
  */
 export function ColumnsMenu(props: ColumnsMenuProps) {
-  /** Menu root, used to tell an inside press from an outside one. */
-  const rootRef = useRef<HTMLDivElement | null>(null)
-  // The listeners live on the document (the menu has no backdrop): capture the pointer press so a
-  // handler inside the panel cannot swallow the close.
-  useEffect(() => {
-    /** Close on a pointer press outside the menu. */
-    function onPointerDown(event: PointerEvent): void {
-      if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
-        props.onClose()
-      }
-    }
-    /** Close on Escape (the keyboard twin of the outside press). */
-    function onKeyDown(event: KeyboardEvent): void {
-      if (event.key === 'Escape') {
-        props.onClose()
-      }
-    }
-    document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [props.onClose])
   return (
-    <div
-      ref={rootRef}
-      className="col-menu"
-      role="menu"
-      aria-label={props.labels.title}
-      // The anchor is the trigger's viewport point; `clamp` keeps the menu on screen when that
-      // point sits near the right edge (the width token matches `.col-menu`'s min-width).
-      style={{
-        left: `clamp(0px, ${props.x}px, calc(100vw - var(--col-menu-width) - 8px))`,
-        top: props.y
-      }}
-    >
+    <PopupMenu x={props.x} y={props.y} className="col-menu" ariaLabel={props.labels.title} onClose={props.onClose}>
       <button
         type="button"
         role="menuitemcheckbox"
@@ -75,6 +40,6 @@ export function ColumnsMenu(props: ColumnsMenuProps) {
         </span>
         {props.labels.showChanges}
       </button>
-    </div>
+    </PopupMenu>
   )
 }

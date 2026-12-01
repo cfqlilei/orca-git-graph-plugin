@@ -19,6 +19,13 @@ function keyList(dict) {
 
 /** The ui key set of both packs (one shared shape after the html-carrier cleanup). */
 const UI_KEYS = [
+  'actionCreateDone',
+  'actionFailedPrefix',
+  'actionFetchDone',
+  'actionFetching',
+  'actionPullDone',
+  'actionPulling',
+  'actionSwitchDone',
   'allLoaded',
   'branchAll',
   'branchCurrent',
@@ -33,10 +40,19 @@ const UI_KEYS = [
   'copyFailed',
   'copyPathLabel',
   'copyRemoteLabel',
+  'dialogBranchPlaceholder',
+  'dialogCancel',
+  'dialogConfirm',
+  'dialogCreateTitle',
+  'dialogNameLeadingDash',
+  'dialogNameRequired',
+  'dialogSwitchTitle',
   'dismiss',
   'emptyCommitsDesc',
   'emptyCommitsTitle',
   'expandRemoteLabel',
+  'fetchButton',
+  'fetchRootOnly',
   'fileBinary',
   'fileViewLabel',
   'fileViewList',
@@ -80,6 +96,16 @@ const UI_KEYS = [
   'resizeHandle',
   'retry',
   'rootRepoSuffix',
+  'rowMenuCopyBranch',
+  'rowMenuCopyPath',
+  'rowMenuCopyRemote',
+  'rowMenuCopySha',
+  'rowMenuCopyTag',
+  'rowMenuCreateBranch',
+  'rowMenuFetch',
+  'rowMenuLabel',
+  'rowMenuPull',
+  'rowMenuSwitchBranch',
   'searchInvalidPrefix',
   'searchLabel',
   'searchPlaceholder',
@@ -252,4 +278,76 @@ test('TC-006-1 正常：分支状态图标文案在 en/zh 两包就位，未知 
   assert.equal(en.refsWorktreeLabel, 'Worktree')
   assert.equal(zh.refsWorktreeLabel, '工作树')
   assert.equal(stringsFor('fr').ui.refsPushedLabel, 'Pushed to remote')
+})
+
+// ---- DP-20261201-11 (REQ-012): row menu, name dialog, action lines and the fetch button copy ----
+
+/** Placeholder tokens of one template string, sorted for comparison. */
+function placeholdersOf(value) {
+  return (value.match(/\{[a-z]+\}/g) ?? []).sort().join(',')
+}
+
+test('TC-010-1 正常：行菜单文案在 en/zh 两包就位且互不相同', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  const pairs = [
+    ['rowMenuFetch', 'Fetch', '获取'],
+    ['rowMenuPull', 'Pull', '拉取'],
+    ['rowMenuCreateBranch', 'Create branch…', '创建分支…'],
+    ['rowMenuSwitchBranch', 'Switch branch…', '切换分支…'],
+    ['rowMenuCopyBranch', 'Copy branch name', '复制分支名称'],
+    ['rowMenuCopyTag', 'Copy tag name', '复制 tag 名称'],
+    ['rowMenuCopySha', 'Copy SHA', '复制 SHA'],
+    ['rowMenuCopyRemote', 'Copy Git URL', '复制 git 地址'],
+    ['rowMenuCopyPath', 'Copy workspace path', '复制工作区路径']
+  ]
+  for (const [key, enValue, zhValue] of pairs) {
+    assert.equal(en[key], enValue, `en.${key}`)
+    assert.equal(zh[key], zhValue, `zh.${key}`)
+    assert.notEqual(en[key], zh[key], `${key} 两包值应不同`)
+  }
+})
+
+test('TC-010-1 正常：名称弹窗、动作提示与 fetch 按钮文案在 en/zh 两包就位', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  const pairs = [
+    ['dialogCreateTitle', 'Create branch at {sha}', '基于 {sha} 创建分支'],
+    ['dialogSwitchTitle', 'Switch branch', '切换分支'],
+    ['dialogBranchPlaceholder', 'Branch name', '分支名称'],
+    ['dialogConfirm', 'Confirm', '确定'],
+    ['dialogCancel', 'Cancel', '取消'],
+    ['dialogNameRequired', 'Enter a branch name.', '请输入分支名称。'],
+    ['dialogNameLeadingDash', 'A branch name cannot start with "-".', '分支名称不能以 "-" 开头。'],
+    ['actionFetching', 'Fetching…', '正在获取…'],
+    ['actionPulling', 'Pulling…', '正在拉取…'],
+    ['actionFetchDone', 'Fetched.', '已获取。'],
+    ['actionPullDone', 'Pulled.', '已拉取。'],
+    ['actionCreateDone', 'Branch {name} created.', '已创建分支 {name}。'],
+    ['actionSwitchDone', 'Switched to {name}.', '已切换到 {name}。'],
+    ['actionFailedPrefix', 'Action failed: ', '操作失败：'],
+    ['fetchButton', 'Fetch', '获取'],
+    ['fetchRootOnly', 'Only the workspace root repository can be fetched here.', '仅工作区根仓库支持获取。']
+  ]
+  for (const [key, enValue, zhValue] of pairs) {
+    assert.equal(en[key], enValue, `en.${key}`)
+    assert.equal(zh[key], zhValue, `zh.${key}`)
+  }
+})
+
+test('TC-010-2 边界：stringsFor 按 locale 返回对应动作文案', () => {
+  assert.equal(stringsFor('zh-CN').ui.rowMenuFetch, '获取')
+  assert.equal(stringsFor('en').ui.rowMenuFetch, 'Fetch')
+  assert.equal(stringsFor('fr').ui.rowMenuFetch, 'Fetch', '未知 locale 回落 EN')
+})
+
+test('TC-010-3 异常：占位符 {sha}、{name} 在两包中一致', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  for (const key of ['dialogCreateTitle', 'actionCreateDone', 'actionSwitchDone']) {
+    assert.equal(placeholdersOf(zh[key]), placeholdersOf(en[key]), `${key} 占位符两包必须一致`)
+  }
+  assert.equal(placeholdersOf(en.dialogCreateTitle), '{sha}')
+  assert.equal(placeholdersOf(en.actionCreateDone), '{name}')
+  assert.equal(placeholdersOf(en.actionSwitchDone), '{name}')
 })

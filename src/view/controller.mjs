@@ -20,6 +20,7 @@ import {
 import { stringsFor } from '../i18n.mjs'
 import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
+import { branchNameErrorKey } from '../logic/branch-name.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
 import {
   autofitRowsOf,
@@ -85,6 +86,10 @@ export function createController(ports) {
   let lastFitPress = null
   /** Workspace generation: a switch bumps it so every in-flight load can tell it is stale. */
   let workspaceGen = 0
+  /** Workspace session: bumped only on a real workspace switch, so an in-flight write action can
+   *  tell whether the session that started it still owns the panel (a same-session reload must not
+   *  discard its result). */
+  let sessionGen = 0
   /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
   let loadedSignature = null
   /** Seed each in-window block was laid out with, keyed by the block's raw start (kept across clips). */
@@ -518,6 +523,50 @@ export function createController(ports) {
   }
 
   /**
+   * One workspace write action (fetch, pull, create/switch branch): root repository only, one at a
+   * time. Success reloads the page through the existing loadAll (remote refs and the current
+   * branch may both have moved); a failure only lands in the result line, so the name dialog stays
+   * open with the host's reason.
+   * @param {string} name worker request name
+   * @param {object} input request fields beyond workspaceId/repoKey
+   * @param {string} doneText localized success line
+   * @param {string | null} busyText interim line while the request runs (null keeps the old notice)
+   * @returns {Promise<{ok: boolean, error: string}>} outcome; error is '' when there is nothing to show
+   */
+  async function runAction(name, input, doneText, busyText) {
+    const state = getState()
+    if (state.repoKey !== '' || state.actionBusy) {
+      return { ok: false, error: '' }
+    }
+    // The session (not the load generation) decides whether this result still belongs on screen: a
+    // refresh bumps workspaceGen on every load, but only a workspace switch ends the session.
+    const session = sessionGen
+    dispatch({ type: 'actionStart' })
+    if (busyText !== null) {
+      dispatch({ type: 'actionNotice', notice: { tone: 'accent', text: busyText } })
+    }
+    try {
+      await api.request(name, { workspaceId: state.workspaceId, repoKey: state.repoKey, ...input })
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, error: '' }
+      }
+      const text = errorOf(error)
+      const message = text === '' ? strings().ui.actionFailedPrefix : text
+      dispatch({ type: 'actionDone', notice: { tone: 'danger', text: message } })
+      return { ok: false, error: message }
+    }
+    // A workspace switch mid-action owns the panel: its reset cleared the busy slot and the new
+    // session must not show this workspace's result line or reload a second time.
+    if (session !== sessionGen) {
+      return { ok: true, error: '' }
+    }
+    dispatch({ type: 'actionDone', notice: { tone: 'accent', text: doneText } })
+    await loadAll()
+    return { ok: true, error: '' }
+  }
+
+  /**
    * Append one older block (scroll near the bottom): request at the window end, append, then
    * extend the per-block seed chain with the new block. A failure keeps the loaded blocks and
    * surfaces the error (no retry).
@@ -847,6 +896,58 @@ export function createController(ports) {
     dismissShaReveal() {
       dispatch({ type: 'dismissSha' })
     },
+    /** Fetch the workspace root repository; success reloads the graph (REQ-002). */
+    async fetchRepo() {
+      return runAction('repo.fetch', {}, strings().ui.actionFetchDone, strings().ui.actionFetching)
+    },
+    /** Pull the workspace root repository's current branch; success reloads the graph (REQ-003). */
+    async pullRepo() {
+      return runAction('repo.pull', {}, strings().ui.actionPullDone, strings().ui.actionPulling)
+    },
+    /**
+     * Create a branch at one commit without checking it out (the host createBranch semantics).
+     * @param {string} name new branch name as typed (trimmed before the request)
+     * @param {string} startPoint full commit sha the row carries
+     * @returns {Promise<{ok: boolean, error: string}>} outcome for the name dialog
+     */
+    async createBranchAt(name, startPoint) {
+      const branch = name.trim()
+      if (branchNameErrorKey(branch) !== null) {
+        return { ok: false, error: '' }
+      }
+      return runAction(
+        'branch.create',
+        { name: branch, startPoint },
+        strings().ui.actionCreateDone.replace('{name}', branch),
+        null
+      )
+    },
+    /**
+     * Check out one existing local branch in the workspace root repository.
+     * @param {string} name branch name as typed (trimmed before the request)
+     * @returns {Promise<{ok: boolean, error: string}>} outcome for the name dialog
+     */
+    async switchBranchTo(name) {
+      const branch = name.trim()
+      if (branchNameErrorKey(branch) !== null) {
+        return { ok: false, error: '' }
+      }
+      return runAction('branch.switch', { name: branch }, strings().ui.actionSwitchDone.replace('{name}', branch), null)
+    },
+    /**
+     * Copy feedback: one transient result line (the existing copied/failed copy).
+     * @param {boolean} ok whether the clipboard write succeeded
+     */
+    notifyCopy(ok) {
+      dispatch({
+        type: 'actionNotice',
+        notice: { tone: ok ? 'accent' : 'danger', text: ok ? strings().ui.copiedLabel : strings().ui.copyFailed }
+      })
+    },
+    /** Close the action result line (the reducer keeps a no-op press a no-op). */
+    dismissActionNotice() {
+      dispatch({ type: 'dismissActionNotice' })
+    },
     /**
      * Column-name press (paired double press): a metric column toggles its autofit override, the
      * graph column cycles the lane tier (the components table's gestures, REQ-005 / REQ-014).
@@ -978,8 +1079,10 @@ export function createController(ports) {
       }
       loadedSignature = next
       // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
-      // still-running load must not repaint the cleared panel.
+      // still-running load must not repaint the cleared panel. The session bump is what tells an
+      // in-flight write action its result no longer belongs to the panel.
       workspaceGen += 1
+      sessionGen += 1
       // The remote read is per workspace session: the next load fetches it for the new workspace.
       remoteLoadedFor = null
       // Pending debounces belong to the workspace being left: firing them against the new one

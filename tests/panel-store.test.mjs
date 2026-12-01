@@ -567,3 +567,44 @@ test('TC-007 存储-3 异常：已删除的 refHighlight 动作走默认分支�
   const state = initialPanelState()
   assert.equal(reduce(state, { type: 'refHighlight', sha: 'abc', lane: 1 }), state)
 })
+
+// ---- DP-20261201-11 (REQ-016): action busy flag and the transient action notice ----
+
+test('TC-003-1 正常：actionStart 置忙碌，actionDone 结束并落地提示', () => {
+  const idle = initialPanelState()
+  assert.equal(idle.actionBusy, false)
+  assert.equal(idle.actionNotice, null)
+  const busy = reduce(idle, { type: 'actionStart' })
+  assert.equal(busy.actionBusy, true)
+  const notice = { tone: 'accent', text: 'Fetched.' }
+  const done = reduce(busy, { type: 'actionDone', notice })
+  assert.equal(done.actionBusy, false)
+  assert.deepEqual(done.actionNotice, notice)
+})
+
+test('TC-003-2 边界：已忙碌再次 actionStart 返回原对象；无提示时 dismiss 返回原对象', () => {
+  const busy = reduce(initialPanelState(), { type: 'actionStart' })
+  assert.equal(reduce(busy, { type: 'actionStart' }), busy, '重复 actionStart 不产生新对象')
+  const idle = initialPanelState()
+  assert.equal(reduce(idle, { type: 'dismissActionNotice' }), idle, '无提示时关闭不改变状态')
+})
+
+test('TC-003-3 异常：actionNotice 只替换提示不清忙碌，dismiss 清空提示', () => {
+  const busy = reduce(initialPanelState(), { type: 'actionStart' })
+  const noted = reduce(busy, { type: 'actionNotice', notice: { tone: 'danger', text: 'boom' } })
+  assert.equal(noted.actionBusy, true, '提示不改变忙碌位')
+  assert.deepEqual(noted.actionNotice, { tone: 'danger', text: 'boom' })
+  const dismissed = reduce(noted, { type: 'dismissActionNotice' })
+  assert.equal(dismissed.actionNotice, null)
+  assert.equal(dismissed.actionBusy, true)
+})
+
+test('TC-003-3 异常：workspaceReset 清空忙碌与提示', () => {
+  const busy = run([
+    { type: 'actionStart' },
+    { type: 'actionNotice', notice: { tone: 'accent', text: 'Fetching…' } }
+  ])
+  const reset = reduce(busy, { type: 'workspaceReset' })
+  assert.equal(reset.actionBusy, false)
+  assert.equal(reset.actionNotice, null)
+})

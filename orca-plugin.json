@@ -3,10 +3,10 @@
   "execution": "trusted-worker",
   "id": "git-graph-panel",
   "name": "Git Graph",
-  "version": "0.3.0",
-  "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and file diffs opened in Orca's editor, read-only end to end.",
+  "version": "0.4.0",
+  "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and file diffs opened in Orca's editor, with fetch, pull and branch actions on the workspace root repository.",
   "engines": {
-    "orca": ">=1.4.284"
+    "orca": ">=1.4.286"
   },
   "pluginApi": 1,
   "main": "worker/main.mjs",

@@ -22,6 +22,13 @@ export interface ControllerPorts {
   gitChangedDebounceMs?: number
 }
 
+/** Outcome of one write action: the dialog keeps itself open and shows the host reason on failure. */
+export interface ActionOutcome {
+  ok: boolean
+  /** Localized/plain failure reason; '' when there is nothing to show (rejected no-op). */
+  error: string
+}
+
 /** Controller actions the view layer binds to. */
 export interface PanelController {
   loadAll(): Promise<void>
@@ -39,6 +46,18 @@ export interface PanelController {
   rowPress(sha: string): Promise<void>
   shaPress(sha: string): Promise<void>
   toggleRefsExpand(sha: string): void
+  /** Fetch the workspace root repository (busy-gated; success reloads and shows the result line). */
+  fetchRepo(): Promise<ActionOutcome>
+  /** Pull the workspace root repository's current branch (busy-gated). */
+  pullRepo(): Promise<ActionOutcome>
+  /** Create a branch at one commit (full SHA); the name dialog shows the outcome. */
+  createBranchAt(name: string, startPoint: string): Promise<ActionOutcome>
+  /** Check out one existing local branch; the name dialog shows the outcome. */
+  switchBranchTo(name: string): Promise<ActionOutcome>
+  /** Copy feedback line (the existing copied/copy-failed copy). */
+  notifyCopy(ok: boolean): void
+  /** Close the action result line. */
+  dismissActionNotice(): void
   colFitPress(colId: string): void
   /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */
   fitColumn(colId: string): void

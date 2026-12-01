@@ -82,6 +82,35 @@ export interface Strings {
     resizeHandle: string
     prefSaveWarningTitle: string
     prefReadFailed: string
+    /** Row context menu entries (DP-20261201-11). */
+    rowMenuLabel: string
+    rowMenuFetch: string
+    rowMenuPull: string
+    rowMenuCreateBranch: string
+    rowMenuSwitchBranch: string
+    rowMenuCopyBranch: string
+    rowMenuCopyTag: string
+    rowMenuCopySha: string
+    rowMenuCopyRemote: string
+    rowMenuCopyPath: string
+    /** Branch-name dialog: title templates ({sha}) and the two local validation messages. */
+    dialogCreateTitle: string
+    dialogSwitchTitle: string
+    dialogBranchPlaceholder: string
+    dialogConfirm: string
+    dialogCancel: string
+    dialogNameRequired: string
+    dialogNameLeadingDash: string
+    /** Write-action result lines ({name} templates) and the toolbar fetch button copy. */
+    actionFetching: string
+    actionPulling: string
+    actionFetchDone: string
+    actionPullDone: string
+    actionCreateDone: string
+    actionSwitchDone: string
+    actionFailedPrefix: string
+    fetchButton: string
+    fetchRootOnly: string
   }
   columns: {
     datetime: string

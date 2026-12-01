@@ -27,7 +27,7 @@ function fakeOrca(options = {}) {
     posted,
     logs,
     hostCalls: calls,
-    api: { major: 1, minor: options.apiMinor ?? 13 },
+    api: { major: 1, minor: options.apiMinor ?? 15 },
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -123,8 +123,8 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
 })
 
-test('TC-004-1 正常：minor=13 时 ping ok，graph.load 默认不请求统计', async () => {
-  const orca = await activated({ answers: baseAnswers(), apiMinor: 13 })
+test('TC-004-1 正常：minor=15 时 ping ok，graph.load 默认不请求统计', async () => {
+  const orca = await activated({ answers: baseAnswers(), apiMinor: 15 })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')
@@ -420,4 +420,93 @@ test('TC-004 门禁：worker/ 与 src/ 不含本地 git 执行与 fs 监听', ()
     })
   }
   assert.deepEqual(offenders, [], `生产代码不应本地执行 git 或监听文件：${offenders.join(', ')}`)
+})
+
+// ---- DP-20261201-11 (REQ-013): the four write handlers on the workspace root repository ----
+
+test('TC-006-1 正常：repo.fetch / repo.pull 路由到 git.fetch / git.pull', async () => {
+  const orca = await activated({
+    answers: baseAnswers({ 'git.fetch': { ok: true }, 'git.pull': { ok: true } })
+  })
+  const fetched = await orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(fetched, { ok: true })
+  assert.deepEqual(orca.hostCalls.at(-1), { method: 'git.fetch', params: { workspaceId: 'ws-1' } })
+  const pulled = await orca.handlers.get('repo.pull')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(pulled, { ok: true })
+  assert.deepEqual(orca.hostCalls.at(-1), { method: 'git.pull', params: { workspaceId: 'ws-1' } })
+})
+
+test('TC-006-1 正常：branch.create 带 name 与完整 startPoint，branch.switch 带 name', async () => {
+  const startPoint = 'c'.repeat(40)
+  const orca = await activated({
+    answers: baseAnswers({
+      'git.createBranch': { ok: true, branch: 'feat' },
+      'git.switchBranch': { ok: true, branch: 'main' }
+    })
+  })
+  const created = await orca.handlers.get('branch.create')(
+    { workspaceId: 'ws-1', repoKey: '', name: 'feat', startPoint },
+    ctx
+  )
+  assert.deepEqual(created, { ok: true, branch: 'feat' })
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.createBranch',
+    params: { workspaceId: 'ws-1', name: 'feat', startPoint }
+  })
+  const switched = await orca.handlers.get('branch.switch')({ workspaceId: 'ws-1', repoKey: '', name: 'main' }, ctx)
+  assert.deepEqual(switched, { ok: true, branch: 'main' })
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.switchBranch',
+    params: { workspaceId: 'ws-1', name: 'main' }
+  })
+})
+
+test('TC-006-1 正常：四个写处理器全部注册', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  for (const name of ['repo.fetch', 'repo.pull', 'branch.create', 'branch.switch']) {
+    assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
+  }
+})
+
+test('TC-006-2 边界：repoKey 非根仓库时拒绝且不调用宿主', async () => {
+  const orca = await activated({
+    answers: baseAnswers({ 'git.fetch': { ok: true }, 'git.createBranch': { ok: true, branch: 'feat' } })
+  })
+  await assert.rejects(
+    () => orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: 'sub' }, ctx),
+    /root repository/
+  )
+  await assert.rejects(
+    () =>
+      orca.handlers.get('branch.create')(
+        { workspaceId: 'ws-1', repoKey: 'sub', name: 'feat', startPoint: 'c'.repeat(40) },
+        ctx
+      ),
+    /root repository/
+  )
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-006-2 边界：缺少 workspaceId、name 或 startPoint 时拒绝且不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  await assert.rejects(() => orca.handlers.get('repo.fetch')({ repoKey: '' }, ctx), /workspaceId/)
+  await assert.rejects(
+    () => orca.handlers.get('branch.create')({ workspaceId: 'ws-1', repoKey: '', name: 'feat' }, ctx),
+    /startPoint/
+  )
+  await assert.rejects(
+    () => orca.handlers.get('branch.switch')({ workspaceId: 'ws-1', repoKey: '', name: '  ' }, ctx),
+    /name/
+  )
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-006-3 异常：宿主拒绝时错误向上抛出，不被吞掉', async () => {
+  const refusal = Object.assign(new Error('worktree has uncommitted changes'), { code: 'action_failed' })
+  const orca = await activated({ answers: baseAnswers({ 'git.fetch': refusal }) })
+  await assert.rejects(
+    () => orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: '' }, ctx),
+    (error) => error === refusal
+  )
+  assert.equal(orca.hostCalls.length, 1)
 })
