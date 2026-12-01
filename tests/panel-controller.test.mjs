@@ -1854,3 +1854,129 @@ test('TC-008-3 异常：旧工作区迟到的远端响应不覆盖新工作区',
   assert.equal(state.remoteRepoKey, '')
 })
 
+
+// ---- DP-20261201-11 (REQ-002..005 / REQ-016): repository and branch write actions ----
+
+/** The action requests a harness recorded, in order. */
+function actionCalls(h, name) {
+  return h.api.calls.filter((call) => call.name === name)
+}
+
+test('TC-004-1 正常：根仓库 fetch 发出 repo.fetch，成功后刷新并置成功提示', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const outcome = await h.controller.fetchRepo()
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'repo.fetch').map((call) => call.input), [{ workspaceId: 'ws-1', repoKey: '' }])
+  const state = h.getState()
+  assert.equal(state.actionBusy, false, '动作结束复位忙碌')
+  assert.deepEqual(state.actionNotice, { tone: 'accent', text: 'Fetched.' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 2, '成功后重新加载面板')
+})
+
+test('TC-004-1 正常：根仓库 pull 同样发出请求、刷新并提示', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const outcome = await h.controller.pullRepo()
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'repo.pull').map((call) => call.input), [{ workspaceId: 'ws-1', repoKey: '' }])
+  assert.deepEqual(h.getState().actionNotice, { tone: 'accent', text: 'Pulled.' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 2)
+})
+
+test('TC-004-2 边界：忙碌时第二次 fetch 不发请求', async () => {
+  let releaseFetch
+  const gate = new Promise((resolve) => {
+    releaseFetch = resolve
+  })
+  const h = harness({ answers: baseAnswers({ 'repo.fetch': async () => gate }) })
+  await h.controller.loadAll()
+  const first = h.controller.fetchRepo()
+  const second = await h.controller.fetchRepo()
+  assert.deepEqual(second, { ok: false, error: '' }, '忙碌中的重复调用被拒绝')
+  assert.equal(actionCalls(h, 'repo.fetch').length, 1)
+  releaseFetch({ ok: true })
+  await first
+})
+
+test('TC-004-2 边界：嵌套仓库不发写请求', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.switchRepo('sub')
+  const outcome = await h.controller.fetchRepo()
+  assert.deepEqual(outcome, { ok: false, error: '' })
+  assert.equal(actionCalls(h, 'repo.fetch').length, 0)
+})
+
+test('TC-004-3 异常：worker 抛错时置 danger 提示、忙碌复位且不重载', async () => {
+  const h = harness({ answers: baseAnswers({ 'repo.fetch': new Error('workspace host unavailable') }) })
+  await h.controller.loadAll()
+  const outcome = await h.controller.fetchRepo()
+  assert.deepEqual(outcome, { ok: false, error: 'workspace host unavailable' })
+  const state = h.getState()
+  assert.equal(state.actionBusy, false)
+  assert.deepEqual(state.actionNotice, { tone: 'danger', text: 'workspace host unavailable' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 1, '失败不重新加载')
+})
+
+test('TC-005-1 正常：创建分支请求带 name 与完整 startPoint，成功后刷新并提示', async () => {
+  const startPoint = 'b'.repeat(40)
+  const h = harness({ answers: baseAnswers({ 'branch.create': { ok: true, branch: 'feat' } }) })
+  await h.controller.loadAll()
+  const outcome = await h.controller.createBranchAt('feat', startPoint)
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'branch.create').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', name: 'feat', startPoint }
+  ])
+  assert.deepEqual(h.getState().actionNotice, { tone: 'accent', text: 'Branch feat created.' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 2)
+})
+
+test('TC-005-1 正常：切换分支请求带 name，成功后刷新并提示', async () => {
+  const h = harness({ answers: baseAnswers({ 'branch.switch': { ok: true, branch: 'main' } }) })
+  await h.controller.loadAll()
+  const outcome = await h.controller.switchBranchTo('main')
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'branch.switch').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', name: 'main' }
+  ])
+  assert.deepEqual(h.getState().actionNotice, { tone: 'accent', text: 'Switched to main.' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 2)
+})
+
+test('TC-005-2 边界：名称为空不发请求，重复提交在忙碌期被拒绝', async () => {
+  let releaseCreate
+  const gate = new Promise((resolve) => {
+    releaseCreate = resolve
+  })
+  const h = harness({ answers: baseAnswers({ 'branch.create': async () => gate }) })
+  await h.controller.loadAll()
+  const empty = await h.controller.createBranchAt('   ', 'b'.repeat(40))
+  assert.deepEqual(empty, { ok: false, error: '' })
+  assert.equal(actionCalls(h, 'branch.create').length, 0, '空名称不发请求')
+  const first = h.controller.createBranchAt('feat', 'b'.repeat(40))
+  const second = await h.controller.createBranchAt('other', 'b'.repeat(40))
+  assert.deepEqual(second, { ok: false, error: '' })
+  assert.equal(actionCalls(h, 'branch.create').length, 1, '忙碌期重复提交被拒绝')
+  releaseCreate({ ok: true, branch: 'feat' })
+  await first
+})
+
+test('TC-005-3 异常：宿主拒绝原因进入 danger 提示并作为结果返回', async () => {
+  const h = harness({ answers: baseAnswers({ 'branch.create': new Error('branch feat already exists') }) })
+  await h.controller.loadAll()
+  const outcome = await h.controller.createBranchAt('feat', 'b'.repeat(40))
+  assert.deepEqual(outcome, { ok: false, error: 'branch feat already exists' })
+  assert.deepEqual(h.getState().actionNotice, { tone: 'danger', text: 'branch feat already exists' })
+  assert.equal(h.api.calls.filter((call) => call.name === 'repos.scan').length, 1, '失败不重新加载')
+})
+
+test('TC-003-1 正常：复制反馈走 actionNotice，关闭清空提示', async () => {
+  const h = harness({ answers: baseAnswers() })
+  h.controller.notifyCopy(true)
+  assert.deepEqual(h.getState().actionNotice, { tone: 'accent', text: 'Copied' })
+  h.controller.notifyCopy(false)
+  assert.deepEqual(h.getState().actionNotice, { tone: 'danger', text: 'Copy failed' })
+  h.controller.dismissActionNotice()
+  assert.equal(h.getState().actionNotice, null)
+})

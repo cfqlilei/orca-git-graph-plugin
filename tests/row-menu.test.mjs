@@ -1,0 +1,98 @@
+// TC-001 row context-menu model (REQ-001 / REQ-006..011, plan DP-20261201-11 §6.2.3 item 2): the
+// grouped, visibility-filtered item list the row menu renders, as a pure function over one
+// TableRowVM plus the panel facts (root repository, remote, workspace path, busy, branch names).
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { rowMenuOf } from '../src/logic/row-menu.mjs'
+
+const SHA = 'a'.repeat(40)
+
+/** One commit row view model carrying a refs decoration. */
+function commitRow(refs) {
+  return {
+    kind: 'commit',
+    sha: SHA,
+    datetime: '2026-11-01 10:00',
+    refs,
+    message: 'm',
+    author: 'A',
+    files: null,
+    insertions: null,
+    deletions: null,
+    isHead: false
+  }
+}
+
+/** Full panel facts: root repository, remote and path loaded, idle, main is a local branch. */
+function ctxOf(overrides = {}) {
+  return {
+    rootRepo: true,
+    hasRemote: true,
+    hasWorkspacePath: true,
+    busy: false,
+    localBranches: new Set(['main']),
+    ...overrides
+  }
+}
+
+/** Item ids per group. */
+function idsOf(groups) {
+  return groups.map((group) => group.map((item) => item.id))
+}
+
+test('TC-001-1 正常：根仓库提交行生成三组完整菜单（fetch/pull；创建切换复制；复制地址路径）', () => {
+  const groups = rowMenuOf(commitRow(['HEAD -> main', 'main', 'tag: v1']), ctxOf())
+  assert.deepEqual(idsOf(groups), [
+    ['fetch', 'pull'],
+    ['createBranch', 'switchBranch', 'copyBranch', 'copyTag', 'copySha'],
+    ['copyRemote', 'copyPath']
+  ])
+  assert.equal(groups.flat().every((item) => item.disabled !== true), true, '空闲时全部项可点')
+})
+
+test('TC-001-2 边界：WIP 行返回 null', () => {
+  assert.equal(rowMenuOf({ ...commitRow([]), kind: 'wip', sha: 'WIP' }, ctxOf()), null)
+})
+
+test('TC-001-2 边界：非根仓库隐藏 fetch/pull 与创建/切换，复制项保留', () => {
+  const groups = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf({ rootRepo: false }))
+  assert.deepEqual(idsOf(groups), [['copyBranch', 'copyTag', 'copySha'], ['copyRemote', 'copyPath']])
+})
+
+test('TC-001-2 边界：无分支主徽标不生成 copyBranch，无 tag 不生成 copyTag', () => {
+  const tagOnly = rowMenuOf(commitRow(['tag: v1']), ctxOf())
+  assert.deepEqual(idsOf(tagOnly), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copyTag', 'copySha'], ['copyRemote', 'copyPath']])
+  const remoteOnly = rowMenuOf(commitRow(['origin/main']), ctxOf())
+  assert.deepEqual(idsOf(remoteOnly), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copySha'], ['copyRemote', 'copyPath']])
+  const bare = rowMenuOf(commitRow([]), ctxOf())
+  assert.deepEqual(idsOf(bare), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copySha'], ['copyRemote', 'copyPath']])
+})
+
+test('TC-001-2 边界：斜杠命名的本地分支仍算分支主徽标', () => {
+  const groups = rowMenuOf(commitRow(['HEAD -> feature/x']), ctxOf({ localBranches: new Set(['feature/x']) }))
+  assert.deepEqual(idsOf(groups), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copyBranch', 'copySha'], ['copyRemote', 'copyPath']])
+})
+
+test('TC-001-2 边界：无远端不生成 copyRemote，路径未加载不生成 copyPath，空组不生成', () => {
+  const groups = rowMenuOf(commitRow([]), ctxOf({ hasRemote: false, hasWorkspacePath: false, rootRepo: false }))
+  assert.deepEqual(idsOf(groups), [['copySha']])
+})
+
+test('TC-001-3 异常：忙碌时写项全部禁用，复制项仍可用', () => {
+  const groups = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf({ busy: true }))
+  const items = groups.flat()
+  const writeIds = ['fetch', 'pull', 'createBranch', 'switchBranch']
+  for (const item of items.filter((entry) => writeIds.includes(entry.id))) {
+    assert.equal(item.disabled, true, `${item.id} 忙碌时必须禁用`)
+  }
+  for (const item of items.filter((entry) => !writeIds.includes(entry.id))) {
+    assert.notEqual(item.disabled, true, `${item.id} 复制项忙碌时仍可用`)
+  }
+})
+
+test('TC-001-3 异常：重复调用不产生重复条目，组内顺序固定', () => {
+  const first = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf())
+  const second = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf())
+  assert.deepEqual(idsOf(second), idsOf(first))
+  assert.equal(second.flat().length, new Set(second.flat().map((item) => item.id)).size, '条目 id 不重复')
+})

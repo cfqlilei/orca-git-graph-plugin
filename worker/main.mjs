@@ -1,12 +1,13 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
-// over the host's read-only git methods plus the editor diff action (host API minor 13, plan
-// DP-20261130-04 §6.3.3) and the footer metadata reads (plan DP-20261201-01 §6.3.3). Command
-// surface: ping / repos.scan / branches.list / graph.load / commit.files / file.openDiff /
-// wip.status / workspace.location / repo.remote.
+// over the host's git methods plus the editor diff action (host API minor 15, plan DP-20261201-11
+// §6.3.3) and the footer metadata reads (plan DP-20261201-01 §6.3.3). Command surface: ping /
+// repos.scan / branches.list / graph.load / commit.files / file.openDiff / wip.status /
+// workspace.location / repo.remote / repo.fetch / repo.pull / branch.create / branch.switch.
 // The worker runs no git and watches no files: repositories, history, refs, status and remotes come
-// from `host.call('git.*', { workspaceId, repo })`, the focused workspace path from the worker's own
-// `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's editor
-// action, so local, SSH and paired workspaces share one path.
+// from `host.call('git.*', { workspaceId, repo })`, the write actions from `host.call('git.*',
+// { workspaceId })` on the workspace root repository, the focused workspace path from the worker's
+// own `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's
+// editor action, so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -18,8 +19,8 @@ export const GIT_CAPABILITY_METHOD = 'git.history'
 /** The host method that opens a file diff in an editor tab (DP-20261130-04 REQ-004). */
 export const OPEN_DIFF_CAPABILITY_METHOD = 'editor.openDiff'
 
-/** Host API minor carrying `editor.openDiff` (plan §6.3.3 item 1). */
-export const REQUIRED_HOST_API_MINOR = 13
+/** Host API minor carrying the plugin git write methods (plan §6.3.3 item 2). */
+export const REQUIRED_HOST_API_MINOR = 15
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -57,6 +58,28 @@ export default async function activate(orca) {
       throw new Error('request is missing repoKey')
     }
     return input.repoKey
+  }
+
+  /**
+   * Write actions address the workspace root repository only: the host write methods carry no
+   * repository path (plan D-003), so a nested key is refused before any host call.
+   * @param {object} input request input
+   */
+  function rootRepoOf(input) {
+    const repo = repoOf(input)
+    if (repo !== '') {
+      throw new Error('write actions are limited to the workspace root repository')
+    }
+    return repo
+  }
+
+  /** One branch name of a write request: a trimmed non-empty string. */
+  function branchNameOf(input) {
+    const name = typeof input.name === 'string' ? input.name.trim() : ''
+    if (name === '') {
+      throw new Error('request is missing name')
+    }
+    return name
   }
 
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
@@ -187,5 +210,37 @@ export default async function activate(orca) {
     }
     const answer = await orca.host.call('git.remotes', { workspaceId, repo })
     return { remotes: answer.remotes }
+  })
+
+  // Write actions (plan DP-20261201-11 §6.5): root repository only, one host call each, results
+  // projected unchanged so the panel sees the host's branch name or refusal.
+  orca.panels.handle('repo.fetch', async (input) => {
+    const workspaceId = workspaceOf(input)
+    rootRepoOf(input)
+    return orca.host.call('git.fetch', { workspaceId })
+  })
+
+  orca.panels.handle('repo.pull', async (input) => {
+    const workspaceId = workspaceOf(input)
+    rootRepoOf(input)
+    return orca.host.call('git.pull', { workspaceId })
+  })
+
+  // Create a branch at one commit without checking it out (the host createBranch semantics).
+  orca.panels.handle('branch.create', async (input) => {
+    const workspaceId = workspaceOf(input)
+    rootRepoOf(input)
+    const name = branchNameOf(input)
+    if (typeof input.startPoint !== 'string' || input.startPoint === '') {
+      throw new Error('request is missing startPoint')
+    }
+    return orca.host.call('git.createBranch', { workspaceId, name, startPoint: input.startPoint })
+  })
+
+  // Check out one existing local branch of the workspace root repository.
+  orca.panels.handle('branch.switch', async (input) => {
+    const workspaceId = workspaceOf(input)
+    rootRepoOf(input)
+    return orca.host.call('git.switchBranch', { workspaceId, name: branchNameOf(input) })
   })
 }

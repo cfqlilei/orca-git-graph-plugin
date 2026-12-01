@@ -55,6 +55,9 @@ function sessionResetFields() {
     wip: null,
     loading: false,
     error: null,
+    // A write action and its notice belong to the workspace session, not to the panel.
+    actionBusy: false,
+    actionNotice: null,
     search: '',
     searchInvalid: false,
     searchError: '',
@@ -102,6 +105,10 @@ export function initialPanelState(persisted = {}) {
     wip: null,
     loading: false,
     error: null,
+    // One repository/branch write action in flight (the menu and toolbar disable their write entries)
+    actionBusy: false,
+    // Transient result line of the last write/copy action ({tone, text}); null while none is shown
+    actionNotice: null,
     search: '',
     caseSensitive: false,
     regexOn: false,
@@ -238,6 +245,18 @@ export function reduce(state, action) {
       }
     case 'clearError':
       return state.error === null ? state : { ...state, error: null }
+    // ---- write actions ----
+    case 'actionStart':
+      // One action at a time: a second start while busy is a no-op the controller can detect by
+      // the unchanged state object.
+      return state.actionBusy ? state : { ...state, actionBusy: true }
+    case 'actionDone':
+      // Busy ends with the action's own result line (the controller always names one).
+      return { ...state, actionBusy: false, actionNotice: action.notice ?? null }
+    case 'actionNotice':
+      return { ...state, actionNotice: action.notice }
+    case 'dismissActionNotice':
+      return state.actionNotice === null ? state : { ...state, actionNotice: null }
     // ---- selection / linkage ----
     case 'selectRow':
       if (state.selectedSha === action.sha) {

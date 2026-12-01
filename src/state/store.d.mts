@@ -72,6 +72,10 @@ export interface PanelState {
   } | null
   loading: boolean
   error: PanelError | null
+  /** One repository/branch write action in flight (the menu and toolbar disable their write entries). */
+  actionBusy: boolean
+  /** Transient result line of the last write/copy action; null while none is shown. */
+  actionNotice: { tone: 'accent' | 'danger'; text: string } | null
   search: string
   caseSensitive: boolean
   regexOn: boolean

@@ -33,7 +33,7 @@ function fakeOrca(options = {}) {
   }
   const orca = {
     handlers,
-    api: { major: 1, minor: options.apiMinor ?? 13 },
+    api: { major: 1, minor: options.apiMinor ?? 15 },
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -115,8 +115,8 @@ test('TC-004 异常：宿主错误原样抛给面板（不本地重试、不降�
   assert.equal(calls.length, 1)
 })
 
-test('TC-006-1 正常：minor=13 且宿主具备 editor.openDiff 时 ping ok', async () => {
-  const { orca } = await activated({ apiMinor: 13, hasGitHistory: true, hasEditorOpenDiff: true })
+test('TC-006-1 正常：minor=15 且宿主具备 editor.openDiff 时 ping ok', async () => {
+  const { orca } = await activated({ apiMinor: 15, hasGitHistory: true, hasEditorOpenDiff: true })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
 })
 
@@ -126,6 +126,6 @@ test('TC-006-2 边界：minor=12 时 ping false（面板进入升级空态）', 
 })
 
 test('TC-006-3 异常：宿主缺 editor.openDiff 时 ping false', async () => {
-  const { orca } = await activated({ apiMinor: 13, hasGitHistory: true, hasEditorOpenDiff: false })
+  const { orca } = await activated({ apiMinor: 15, hasGitHistory: true, hasEditorOpenDiff: false })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
 })
