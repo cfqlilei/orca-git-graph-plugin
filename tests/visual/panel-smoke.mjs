@@ -1289,6 +1289,56 @@ try {
         Math.abs(staleHeld.valueNow - staleSettled.valueNow) <= 0.01,
       detail: { pick: stalePick, settled: staleSettled, held: staleHeld }
     })
+    // TC-007-5: an unrelated panel re-render must not interrupt a running follow. Selecting a row
+    // re-renders the panel (the palette and the derived scene are new objects every render), which
+    // used to rebuild the scroll effect and cancel the animation mid-way. Settle the offset first,
+    // start the follow from a clipped row and press a fully visible row's message cell while it is
+    // in flight (the anchor row itself sits half behind the sticky head and a press would scroll).
+    await page.evaluate(() => {
+      document.querySelector('.upper-body').scrollTop = 0
+    })
+    await page.waitForTimeout(450)
+    const rerenderGeometry = await followRows()
+    const rerenderPick = pickFollowRow(rerenderGeometry)
+    // A row low enough to clear the sticky head and high enough to stay inside the shrunk body.
+    const pressRow = rerenderGeometry.rows.find((row) => {
+      const delta = row.scrollTop - (rerenderPick?.scrollTop ?? 0)
+      return delta >= 30 && delta <= 100
+    })
+    if (rerenderPick === undefined || pressRow === undefined) {
+      throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
+    }
+    const rerenderTarget = Math.min(
+      Math.max(rerenderPick.nodeX - rerenderGeometry.cellWidth / 2, 0),
+      rerenderGeometry.valueMax
+    )
+    await page.evaluate((top) => {
+      document.querySelector('.upper-body').scrollTop = top
+    }, rerenderPick.scrollTop)
+    await page.waitForTimeout(60)
+    const midFollow = await followState()
+    await page.locator(`.table-row[data-row-sha="${pressRow.sha}"] .message-cell`).click()
+    await page.waitForTimeout(450)
+    const rerendered = await followState()
+    checks.push({
+      name: `${scheme} an unrelated re-render keeps the graph follow running`,
+      ok:
+        rerendered.topSha === rerenderPick.sha &&
+        rerendered.circle !== null &&
+        rerendered.circle.left >= rerendered.cell.left - 0.5 &&
+        rerendered.circle.right <= rerendered.cell.right + 0.5 &&
+        Math.abs(rerendered.offset + rerenderTarget) <= 0.6 &&
+        Math.abs(midFollow.offset + rerenderTarget) > 0.6,
+      detail: { pick: rerenderPick, press: pressRow.sha, target: rerenderTarget, mid: midFollow, settled: rerendered }
+    })
+    // Restore the default WIP selection the press above replaced, so the later badge checks keep
+    // their row choice.
+    await page.locator('.table-row[data-row-sha="WIP"] .message-cell').click()
+    await page.waitForFunction(
+      () => document.querySelector('.table-row[data-row-sha="WIP"]')?.classList.contains('selected') === true,
+      undefined,
+      { timeout: 5000 }
+    )
     await resetWidths()
     await page.evaluate(() => {
       document.querySelector('.upper-region').style.flex = ''
