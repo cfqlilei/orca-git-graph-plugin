@@ -1170,7 +1170,7 @@ test('TC-004-1 正常：fitColumn refs 计入当前页最大图标宽', async ()
   const h = harness({
     answers: baseAnswers({
       'branches.list': {
-        branches: [{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' }],
+        branches: [{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: true }],
         tags: []
       }
     })

@@ -3,7 +3,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { mkdir, realpath, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import activate from '../worker/main.mjs'
@@ -184,7 +184,7 @@ test('TC-006-1 正常：branches.list 返回分支/tag，分支项含 pushed 与
   assert.deepEqual(Object.keys(mainBranch).sort(), ['isHead', 'name', 'pushed', 'sha', 'worktree'])
   assert.equal(mainBranch.isHead, true)
   assert.equal(mainBranch.pushed, false, 'clone 领先 origin/main 一个提交，尖端不一致即未推送')
-  assert.equal(mainBranch.worktree, await realpath(clone), '当前工作区检出路径')
+  assert.equal(mainBranch.worktree, true, '当前工作区检出了该分支')
   assert.equal(tags.length, 1)
   assert.equal(tags[0].name, 'v1.0.0')
   assert.match(tags[0].sha, /^[0-9a-f]{40}$/)

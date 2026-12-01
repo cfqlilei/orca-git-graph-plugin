@@ -73,8 +73,8 @@ function StatusIcons(props: { flags: BadgeFlags; labels: { head: string; pushed:
           <CheckIcon />
         </span>
       ) : null}
-      {props.flags.worktree !== null ? (
-        <span className="refs-status-icon" title={`${props.labels.worktree}: ${props.flags.worktree}`}>
+      {props.flags.worktree ? (
+        <span className="refs-status-icon" title={props.labels.worktree}>
           <FolderIcon />
         </span>
       ) : null}

@@ -17,7 +17,7 @@ export declare function branchLookupOf(branchList: Array<{
   name: string
   isHead: boolean
   pushed: boolean
-  worktree: string | null
+  worktree: boolean
 }>): BranchLookup
 
 export declare function refsCellOf(

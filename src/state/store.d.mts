@@ -45,7 +45,7 @@ export interface PanelState {
   remoteRepoKey: string | null
   repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
   repoKey: string | null
-  branchList: Array<{ name: string; sha: string; isHead: boolean; pushed: boolean; worktree: string | null }>
+  branchList: Array<{ name: string; sha: string; isHead: boolean; pushed: boolean; worktree: boolean }>
   branchFilter: string
   commits: Array<{
     sha: string

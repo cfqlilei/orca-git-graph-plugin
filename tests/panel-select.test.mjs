@@ -27,7 +27,7 @@ import { compileSearch } from '../src/logic/search-matcher.mjs'
 
 /** Branch lookup fixture: main is checked out, pushed and carried by one worktree. */
 function mainLookup() {
-  return branchLookupOf([{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' }])
+  return branchLookupOf([{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: true }])
 }
 
 /** Lookup without any branch facts (no icons, name-only classification). */
@@ -70,7 +70,7 @@ test('TC-003-1 正常：refsCellOf 主徽标取 HEAD 箭头拆出的分支，计
   assert.deepEqual(refsCellOf(row('a', { refs }), mainLookup()), {
     primary: { kind: 'head', label: 'main', tone: 'accent' },
     extra: 2,
-    flags: { head: true, pushed: true, worktree: '/w' }
+    flags: { head: true, pushed: true, worktree: true }
   })
   assert.equal(fullRefsOf(refs, mainLookup().names).length, 2, '远端名在折叠列表中，条数与 +N 一致')
 })
@@ -79,7 +79,7 @@ test('TC-003-2 边界：WIP 行 refs 为当前分支时主徽标即该分支，�
   assert.deepEqual(refsCellOf(row('WIP', { kind: 'wip', refs: ['main'] }), mainLookup()), {
     primary: { kind: 'branch', label: 'main', tone: 'accent' },
     extra: 0,
-    flags: { head: true, pushed: true, worktree: '/w' }
+    flags: { head: true, pushed: true, worktree: true }
   })
 })
 
@@ -87,7 +87,7 @@ test('TC-003-3 异常：空引用无主徽标且计数为 0', () => {
   assert.deepEqual(refsCellOf(row('a'), mainLookup()), {
     primary: null,
     extra: 0,
-    flags: { head: false, pushed: false, worktree: null }
+    flags: { head: false, pushed: false, worktree: false }
   })
 })
 
@@ -251,12 +251,12 @@ test('TC-006-3 异常：空引用测量文本为空串，WIP 行带 WIP 前缀',
 
 test('TC-003-1 正常：branchLookupOf 以名字集合分类、以事实表驱动图标', () => {
   const lookup = branchLookupOf([
-    { name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: '/w' },
-    { name: 'feat/x', sha: 'f1', isHead: false, pushed: false, worktree: null }
+    { name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: true },
+    { name: 'feat/x', sha: 'f1', isHead: false, pushed: false, worktree: false }
   ])
   assert.deepEqual([...lookup.names].sort(), ['feat/x', 'main'])
-  assert.deepEqual(lookup.meta.get('main'), { isHead: true, pushed: true, worktree: '/w' })
-  assert.deepEqual(lookup.meta.get('feat/x'), { isHead: false, pushed: false, worktree: null })
+  assert.deepEqual(lookup.meta.get('main'), { isHead: true, pushed: true, worktree: true })
+  assert.deepEqual(lookup.meta.get('feat/x'), { isHead: false, pushed: false, worktree: false })
 })
 
 test('TC-003-2 边界：分支不在名单时 flags 全 false 且分类回落到斜杠规则；展开条数与 +N 一致', () => {
@@ -264,7 +264,7 @@ test('TC-003-2 边界：分支不在名单时 flags 全 false 且分类回落到
   assert.deepEqual(refsCellOf(row('a', { refs: ['feat/x'] }), lookup), {
     primary: { kind: 'remote', label: 'feat/x', tone: 'neutral' },
     extra: 0,
-    flags: { head: false, pushed: false, worktree: null }
+    flags: { head: false, pushed: false, worktree: false }
   })
   const refs = ['HEAD -> main', 'main', 'origin/main', 'tag: v1']
   assert.equal(fullRefsOf(refs, lookup.names).length, refsCellOf(row('a', { refs }), lookup).extra)
@@ -274,15 +274,15 @@ test('TC-003-3 异常：空 branchList 不抛错，所有 flags 为 false', () =
   assert.deepEqual(refsCellOf(row('a', { refs: ['main'] }), emptyLookup()), {
     primary: { kind: 'branch', label: 'main', tone: 'accent' },
     extra: 0,
-    flags: { head: false, pushed: false, worktree: null }
+    flags: { head: false, pushed: false, worktree: false }
   })
 })
 
 test('TC-004-2 边界：refsIconPxOf 按图标数量累计，零枚为 0', () => {
-  assert.equal(refsIconPxOf({ head: false, pushed: false, worktree: null }), 0)
-  assert.equal(refsIconPxOf({ head: true, pushed: false, worktree: null }), REFS_ICON_PX)
-  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: null }), 2 * REFS_ICON_PX + REFS_ICON_GAP_PX)
-  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: '/w' }), 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX)
+  assert.equal(refsIconPxOf({ head: false, pushed: false, worktree: false }), 0)
+  assert.equal(refsIconPxOf({ head: true, pushed: false, worktree: false }), REFS_ICON_PX)
+  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: false }), 2 * REFS_ICON_PX + REFS_ICON_GAP_PX)
+  assert.equal(refsIconPxOf({ head: true, pushed: true, worktree: true }), 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX)
 })
 
 // ---- DP-20261201-05 (REQ-001): the refs badge connector state ----

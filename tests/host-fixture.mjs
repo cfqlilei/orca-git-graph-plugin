@@ -101,8 +101,8 @@ async function historyOf(repoPath, params) {
 }
 
 /**
- * Branch/tag/remote-tracking refs of one repository, as host git.refs answers them: worktreePath
- * carries `%(worktreepath)` (the path of a worktree checking the ref out, empty → null).
+ * Branch/tag/remote-tracking refs of one repository, as host git.refs answers them: `worktree`
+ * says whether some worktree checks the ref out; the host never sends the checkout's path.
  * @param {string} repoPath repository root
  */
 async function refsOf(repoPath) {
@@ -126,7 +126,7 @@ async function refsOf(repoPath) {
       name,
       revision,
       category,
-      worktreePath: worktreePath === '' ? null : worktreePath
+      worktree: worktreePath !== ''
     })
   }
   return { refs }

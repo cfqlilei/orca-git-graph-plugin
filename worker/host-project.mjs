@@ -172,8 +172,8 @@ function isPushedToRemote(remoteRef, branchRef) {
 /**
  * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries the fields the refs
  * badge consumes: its name, tip sha, checked-out flag, whether a same-named remote-tracking ref
- * carries the same tip (the pushed icon) and the worktree path checking it out (the folder icon;
- * null when no worktree does).
+ * carries the same tip (the pushed icon) and whether a worktree checks it out (the folder icon).
+ * The host reports a flag, never the checkout's path, so the panel cannot learn where it lives.
  * @param {{refs: Array}} refsAnswer host git.refs answer
  * @param {string} branch the checked-out branch ('' when detached)
  * @returns {{branches: Array, tags: Array}}
@@ -195,7 +195,7 @@ export function projectRefs(refsAnswer, branch) {
       sha: ref.revision,
       isHead: ref.name === branch,
       pushed: remoteRefs.some((remote) => isPushedToRemote(remote, ref)),
-      worktree: ref.worktreePath ?? null
+      worktree: ref.worktree === true
     })
   }
   return { branches, tags }

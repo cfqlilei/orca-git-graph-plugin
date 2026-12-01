@@ -65,10 +65,10 @@ function baseAnswers(overrides = {}) {
     },
     'git.refs': {
       refs: [
-        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktreePath: '/w/root' },
-        { id: 'refs/heads/feat', name: 'feat', revision: SHA1, category: 'branches', worktreePath: null },
-        { id: 'refs/remotes/origin/main', name: 'origin/main', revision: SHA2, category: 'remote branches', worktreePath: null },
-        { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktreePath: null }
+        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktree: true },
+        { id: 'refs/heads/feat', name: 'feat', revision: SHA1, category: 'branches', worktree: false },
+        { id: 'refs/remotes/origin/main', name: 'origin/main', revision: SHA2, category: 'remote branches', worktree: false },
+        { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktree: false }
       ]
     },
     'git.history': {
@@ -241,8 +241,8 @@ test('TC-005-1 正常：branches.list 走 git.refs + git.status，分支项投�
   const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
   assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'], '宿主调用仍为两项')
   assert.deepEqual(result.branches, [
-    { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: '/w/root' },
-    { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: null }
+    { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: true },
+    { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: false }
   ])
   assert.deepEqual(result.tags, [{ name: 'v1', sha: SHA1 }])
 })

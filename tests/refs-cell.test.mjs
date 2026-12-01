@@ -141,13 +141,13 @@ test('TC-002-5 边界：名单外斜杠名仍按远端；同名 tag 与分支共
 })
 
 test('TC-002-6 异常：tag、远端与游离 HEAD entry 恒无图标；entry 或 meta 为 null 同样全 false', () => {
-  const meta = { isHead: true, pushed: true, worktree: '/w' }
-  const none = { head: false, pushed: false, worktree: null }
+  const meta = { isHead: true, pushed: true, worktree: true }
+  const none = { head: false, pushed: false, worktree: false }
   assert.deepEqual(badgeFlagsOf({ kind: 'tag', label: 'main', tone: 'success' }, meta), none, '同名 tag 不命分支事实')
   assert.deepEqual(badgeFlagsOf({ kind: 'remote', label: 'origin/main', tone: 'neutral' }, meta), none)
   assert.deepEqual(badgeFlagsOf({ kind: 'head', label: 'HEAD', tone: 'warning' }, null), none, '游离 HEAD 没有分支事实')
   assert.deepEqual(badgeFlagsOf(null, meta), none)
   assert.deepEqual(badgeFlagsOf({ kind: 'branch', label: 'main', tone: 'accent' }, null), none)
-  assert.deepEqual(badgeFlagsOf({ kind: 'branch', label: 'main', tone: 'accent' }, meta), { head: true, pushed: true, worktree: '/w' })
-  assert.deepEqual(badgeFlagsOf({ kind: 'head', label: 'main', tone: 'accent' }, { isHead: false, pushed: false, worktree: null }), none)
+  assert.deepEqual(badgeFlagsOf({ kind: 'branch', label: 'main', tone: 'accent' }, meta), { head: true, pushed: true, worktree: true })
+  assert.deepEqual(badgeFlagsOf({ kind: 'head', label: 'main', tone: 'accent' }, { isHead: false, pushed: false, worktree: false }), none)
 })

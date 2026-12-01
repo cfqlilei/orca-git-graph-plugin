@@ -110,14 +110,14 @@ export function fullRefsOf(refs, localBranches) {
  * ref carries (cloud) and a branch some worktree checks out (folder). Tags, remote refs and a
  * detached HEAD carry none (REQ-006).
  * @param {{kind: string, label: string} | null} entry primary badge entry
- * @param {{isHead: boolean, pushed: boolean, worktree: string | null} | null} meta branch facts
- * @returns {{head: boolean, pushed: boolean, worktree: string | null}}
+ * @param {{isHead: boolean, pushed: boolean, worktree: boolean} | null} meta branch facts
+ * @returns {{head: boolean, pushed: boolean, worktree: boolean}}
  */
 export function badgeFlagsOf(entry, meta) {
   if (entry === null || meta === null || (entry.kind !== 'head' && entry.kind !== 'branch')) {
-    return { head: false, pushed: false, worktree: null }
+    return { head: false, pushed: false, worktree: false }
   }
-  return { head: meta.isHead === true, pushed: meta.pushed === true, worktree: meta.worktree ?? null }
+  return { head: meta.isHead === true, pushed: meta.pushed === true, worktree: meta.worktree === true }
 }
 
 /** Shared clip core: over-long text cuts to the first max-1 characters plus an ellipsis. */

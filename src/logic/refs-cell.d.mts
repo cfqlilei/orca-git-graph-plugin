@@ -17,14 +17,14 @@ export interface RefEntry {
 export interface BranchMeta {
   isHead: boolean
   pushed: boolean
-  worktree: string | null
+  worktree: boolean
 }
 
 /** Status icon facts one branch badge carries (REQ-001..003). */
 export interface BadgeFlags {
   head: boolean
   pushed: boolean
-  worktree: string | null
+  worktree: boolean
 }
 
 export declare function primaryRefOf(refs: string[], localBranches: ReadonlySet<string>): RefEntry | null
