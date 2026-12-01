@@ -1981,9 +1981,9 @@ test('TC-003-1 正常：复制反馈走 actionNotice，关闭清空提示', asyn
   assert.equal(h.getState().actionNotice, null)
 })
 
-// ---- DP-20261201-11 TC-016: an action settles across a same-session reload ----
+// ---- DP-20261201-11 TC-015: an action settles across a same-session reload ----
 
-test('TC-016 正常：动作在途时同会话刷新，动作结束仍复位忙碌并提示成功', async () => {
+test('TC-015-1 正常：动作在途时同会话刷新，动作结束仍复位忙碌并提示成功', async () => {
   let releaseFetch
   const gate = new Promise((resolve) => {
     releaseFetch = resolve
@@ -2003,7 +2003,7 @@ test('TC-016 正常：动作在途时同会话刷新，动作结束仍复位忙�
   assert.deepEqual(state.actionNotice, { tone: 'accent', text: 'Fetched.' })
 })
 
-test('TC-016 异常：动作在途时同会话刷新，动作失败仍复位忙碌并置 danger 提示', async () => {
+test('TC-015-2 边界：动作在途时同会话刷新，动作失败仍复位忙碌并置 danger 提示', async () => {
   let failFetch
   const gate = new Promise((resolve, reject) => {
     failFetch = reject
@@ -2019,4 +2019,27 @@ test('TC-016 异常：动作在途时同会话刷新，动作失败仍复位忙�
   const state = h.getState()
   assert.equal(state.actionBusy, false, '同会话刷新不得让忙碌位卡死')
   assert.deepEqual(state.actionNotice, { tone: 'danger', text: 'network down' })
+})
+
+test('TC-015-3 异常：动作在途时切换工作区，旧会话结果不写入新会话', async () => {
+  let releaseFetch
+  const gate = new Promise((resolve) => {
+    releaseFetch = resolve
+  })
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers({ 'repo.fetch': async () => gate }) })
+  await h.controller.loadAll()
+  const action = h.controller.fetchRepo()
+  assert.equal(h.getState().actionBusy, true, '前置：动作在途时忙碌')
+  // A real focus switch ends the session: its reset already cleared the busy slot and the result line.
+  context = contextOf('ws-2')
+  h.controller.onWorkspaceChanged({ context })
+  await flush()
+  assert.equal(h.getState().workspaceId, 'ws-2', '前置：已切到新工作区会话')
+  releaseFetch({ ok: true })
+  const outcome = await action
+  assert.deepEqual(outcome, { ok: true, error: '' }, '旧会话的动作按成功收尾但不写新会话')
+  const state = h.getState()
+  assert.equal(state.actionBusy, false, '切换后忙碌位保持清空')
+  assert.equal(state.actionNotice, null, '旧会话的结果提示不得出现在新会话')
 })
