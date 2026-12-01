@@ -13,6 +13,8 @@ export interface RepoBarProps {
   branches: Array<{ name: string; isHead: boolean }>
   branchFilter: string
   loading: boolean
+  /** One repository/branch write action in flight: the fetch button disables and spins. */
+  actionBusy: boolean
   search: string
   searchInvalid: boolean
   caseSensitive: boolean
@@ -38,11 +40,16 @@ export interface RepoBarProps {
     widthWide: string
     resetWidths: string
     columnsMenu: string
+    fetchButton: string
+    /** Tooltip when a nested repository is selected: write actions need the workspace root. */
+    fetchRootOnly: string
   }
   repoLabelOf: (repo: { name: string; relPath: string }) => string
   onRepoChange: (key: string) => void
   onBranchChange: (branch: string) => void
   onRefresh: () => void
+  /** Fetch the workspace root repository. */
+  onFetch: () => void
   onSearchChange: (value: string) => void
   onCaseToggle: () => void
   onRegexToggle: () => void
@@ -50,6 +57,24 @@ export interface RepoBarProps {
   onResetWidths: () => void
   /** Columns-menu request anchored under the trigger (viewport coordinates). */
   onColumnsMenu: (x: number, y: number) => void
+}
+
+/** Fetch glyph: a download arrow onto a baseline, independent of the system font. */
+function FetchIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path d="M8 2v8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path
+        d="M4.5 7.5 8 11l3.5-3.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M2.5 13.5h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
 }
 
 /** Branch picker options: the two fixed scopes first, then every loaded branch (HEAD marked). */
@@ -94,6 +119,18 @@ export function RepoBar(props: RepoBarProps) {
         labels={pickerLabels}
         onChange={(branch) => props.onBranchChange(branch)}
       />
+      {/* Write actions need the workspace root repository: a nested selection disables the button
+          and explains why through its tooltip. */}
+      <button
+        type="button"
+        className={props.actionBusy ? 'icon-button fetch-button spinning' : 'icon-button fetch-button'}
+        title={props.repoKey !== '' ? props.labels.fetchRootOnly : props.labels.fetchButton}
+        aria-label={props.labels.fetchButton}
+        disabled={props.loading || props.actionBusy || props.repoKey !== ''}
+        onClick={props.onFetch}
+      >
+        <FetchIcon />
+      </button>
       <button type="button" className="icon-button" title={props.labels.refresh} aria-label={props.labels.refresh} disabled={props.loading} onClick={props.onRefresh}>
         ↻
       </button>

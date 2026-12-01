@@ -119,6 +119,8 @@ export interface CommitTableProps {
   onToggleColumn: (colId: ToggleColId) => void
   /** Header context-menu request with viewport coordinates (the caller anchors its menu). */
   onOpenColumnsMenu: (x: number, y: number) => void
+  /** Commit row context-menu request: select the row and anchor its menu at the pointer. */
+  onRowContextMenu: (sha: string, x: number, y: number) => void
   /** Commit one resized column width (px); the controller persists the layout map. */
   onColResize: (colId: HeadColId, width: number) => void
 }
@@ -550,7 +552,20 @@ export function CommitTable(props: CommitTableProps) {
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}
-            <div className={className} style={rowStyle} data-row-sha={row.sha}>
+            <div
+              className={className}
+              style={rowStyle}
+              data-row-sha={row.sha}
+              onContextMenu={(event) => {
+                // The WIP row has no commit of its own: it suppresses the native menu and opens none.
+                event.preventDefault()
+                if (row.kind === 'wip') {
+                  return
+                }
+                props.onRowSelect(row.sha)
+                props.onRowContextMenu(row.sha, event.clientX, event.clientY)
+              }}
+            >
               {visibleCols.map((col) => {
                 if (col === 'refs') {
                   return (

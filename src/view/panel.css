@@ -102,6 +102,29 @@ input.search.invalid {
   line-height: 18px;
 }
 
+/* Toolbar fetch button: inline SVG glyph, spinning while the fetch request runs. */
+.fetch-button svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.fetch-button.spinning svg {
+  animation: fetch-spin 1s linear infinite;
+}
+
+@keyframes fetch-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fetch-button.spinning svg {
+    animation: none;
+  }
+}
+
 .toggle.active {
   background: var(--orca-primary, #888);
   color: var(--orca-primary-foreground, #000);
@@ -324,19 +347,54 @@ body.col-resizing * {
   user-select: none;
 }
 
-/* Column-visibility menu: anchored at the trigger's viewport point, above the table. The width is
-   a token so the anchor can stay inside the viewport when the trigger sits near the right edge. */
-.col-menu {
+/* Floating menu surface shared by the columns menu and the commit-row menu (DP-20261201-11
+   D-005): anchored at the pointer's viewport point, above the table. The width is a token so the
+   anchor can stay inside the viewport when the point sits near the right edge. */
+.popup-menu {
   position: fixed;
   z-index: 10;
-  --col-menu-width: 168px;
-  min-width: var(--col-menu-width);
+  --popup-menu-width: 168px;
+  min-width: var(--popup-menu-width);
   max-width: calc(100vw - 16px);
   padding: 4px;
   background: var(--orca-background, #222);
   border: 1px solid var(--orca-border, #444);
   border-radius: 6px;
   box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent);
+}
+
+/* Column-visibility menu: the base surface with the columns width token. */
+.col-menu {
+  --popup-menu-width: 168px;
+}
+
+/* Commit-row menu: wider item labels; a long menu scrolls instead of leaving the viewport. */
+.row-menu {
+  --popup-menu-width: 200px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.popup-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: none;
+  text-align: left;
+  padding: 3px 6px;
+  border-radius: 3px;
+}
+
+.popup-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.popup-menu-separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--orca-border, #444);
 }
 
 .col-menu-item {
@@ -354,6 +412,41 @@ body.col-resizing * {
   width: 10px;
   flex: 0 0 auto;
   font-size: 10px;
+}
+
+/* Branch-name dialog (CMP-015): centered card over a dimming overlay. */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #000 35%, transparent);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 280px;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 12px;
+  background: var(--orca-background, #222);
+  border: 1px solid var(--orca-border, #444);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 45%, transparent);
+}
+
+.dialog-error {
+  color: var(--orca-destructive, #e40014);
+  font-size: 11px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 /* Searchable picker (branch/repository dropdowns): trigger button plus a fixed panel that reuses

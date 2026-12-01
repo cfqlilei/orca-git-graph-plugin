@@ -30,9 +30,14 @@ import {
   wipVisibleOf
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
+import { rowMenuOf } from '../logic/row-menu.mjs'
+import { copyText } from './clipboard.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
 import { ColumnsMenu } from './ColumnsMenu'
+import { RowContextMenu } from './RowContextMenu'
+import type { RowMenuItem } from './RowContextMenu'
+import { NameDialog } from './NameDialog'
 import { LowerRegion } from './LowerRegion'
 import { WorkspaceLocation } from './WorkspaceLocation'
 
@@ -65,6 +70,10 @@ export function App(props: AppProps) {
   const t = stringsFor(locale)
   /** Open columns menu anchor (viewport coordinates); null while the menu is closed. */
   const [columnsMenu, setColumnsMenu] = useState<{ x: number; y: number } | null>(null)
+  /** Open commit-row menu (row sha + viewport anchor); null while closed. */
+  const [rowMenu, setRowMenu] = useState<{ sha: string; x: number; y: number } | null>(null)
+  /** Open branch-name dialog; create carries the row's full sha, switch starts empty. */
+  const [dialog, setDialog] = useState<{ mode: 'create' | 'switch'; sha: string; error: string } | null>(null)
   const theme = paletteFor(state.theme)
   const compiled = useMemo(
     () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
@@ -147,6 +156,104 @@ export function App(props: AppProps) {
       label: full,
       tone: primaryRefOf([full], branchLookup.names)?.tone ?? 'neutral'
     }))
+  /** Row-menu id → localized label (the model only carries ids and busy flags). */
+  const rowMenuLabels: Record<string, string> = {
+    fetch: t.ui.rowMenuFetch,
+    pull: t.ui.rowMenuPull,
+    createBranch: t.ui.rowMenuCreateBranch,
+    switchBranch: t.ui.rowMenuSwitchBranch,
+    copyBranch: t.ui.rowMenuCopyBranch,
+    copyTag: t.ui.rowMenuCopyTag,
+    copySha: t.ui.rowMenuCopySha,
+    copyRemote: t.ui.rowMenuCopyRemote,
+    copyPath: t.ui.rowMenuCopyPath
+  }
+  /** The menu's row (null when the row left the window, e.g. after a workspace switch). */
+  const menuRow = rowMenu === null ? null : (rowsBySha.get(rowMenu.sha) ?? null)
+  /** Visible groups of the open row menu; empty while no row resolves. */
+  const menuGroups: RowMenuItem[][] =
+    menuRow === null
+      ? []
+      : (
+          rowMenuOf(menuRow, {
+            rootRepo: state.repoKey === '',
+            hasRemote: state.remoteUrl !== null,
+            hasWorkspacePath: state.workspacePath !== null,
+            busy: state.actionBusy,
+            localBranches: branchLookup.names
+          }) ?? []
+        ).map((group) =>
+          group.map((item) => ({
+            id: item.id,
+            label: rowMenuLabels[item.id] ?? item.id,
+            disabled: item.disabled === true
+          }))
+        )
+  /** Branch-name dialog title: create names the row's short SHA as the start point. */
+  const dialogTitle =
+    dialog === null
+      ? ''
+      : dialog.mode === 'create'
+        ? t.ui.dialogCreateTitle.replace('{sha}', dialog.sha.slice(0, 7))
+        : t.ui.dialogSwitchTitle
+
+  /**
+   * Copy one resolved menu text through the click gesture; the controller shows the one-line
+   * result (the guest denies the async clipboard API, D-005).
+   */
+  function copyRowText(text: string | null): void {
+    if (text === null) {
+      return
+    }
+    controller.notifyCopy(copyText({ document, text }))
+  }
+
+  /** Row-menu select: copy items resolve their text here, write items go through the controller. */
+  function onRowMenuSelect(id: string): void {
+    const row = menuRow
+    if (row === null) {
+      return
+    }
+    if (id === 'fetch') {
+      void controller.fetchRepo()
+    } else if (id === 'pull') {
+      void controller.pullRepo()
+    } else if (id === 'createBranch') {
+      setDialog({ mode: 'create', sha: row.sha, error: '' })
+    } else if (id === 'switchBranch') {
+      setDialog({ mode: 'switch', sha: '', error: '' })
+    } else if (id === 'copyBranch') {
+      copyRowText(primaryRefOf(row.refs, branchLookup.names)?.label ?? null)
+    } else if (id === 'copyTag') {
+      copyRowText(row.refs.find((ref) => ref.startsWith('tag: '))?.slice(5) ?? null)
+    } else if (id === 'copySha') {
+      copyRowText(row.sha)
+    } else if (id === 'copyRemote') {
+      copyRowText(state.remoteUrl)
+    } else if (id === 'copyPath') {
+      copyRowText(state.workspacePath)
+    }
+  }
+
+  /** Name-dialog submit: a failure keeps the dialog open with the host reason on its error line. */
+  async function submitDialog(name: string): Promise<void> {
+    if (dialog === null) {
+      return
+    }
+    const pending = dialog
+    setDialog({ ...pending, error: '' })
+    const outcome =
+      pending.mode === 'create'
+        ? await controller.createBranchAt(name, pending.sha)
+        : await controller.switchBranchTo(name)
+    if (outcome.ok) {
+      setDialog(null)
+      return
+    }
+    if (outcome.error !== '') {
+      setDialog((current) => (current === null ? null : { ...current, error: outcome.error }))
+    }
+  }
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
   /**
@@ -237,6 +344,7 @@ export function App(props: AppProps) {
         branches={state.branchList}
         branchFilter={state.branchFilter}
         loading={state.loading}
+        actionBusy={state.actionBusy}
         search={state.search}
         searchInvalid={!compiled.ok}
         caseSensitive={state.caseSensitive}
@@ -261,12 +369,15 @@ export function App(props: AppProps) {
           widthNormal: t.ui.widthNormal,
           widthWide: t.ui.widthWide,
           resetWidths: t.ui.resetWidths,
-          columnsMenu: t.ui.columnsMenuTitle
+          columnsMenu: t.ui.columnsMenuTitle,
+          fetchButton: t.ui.fetchButton,
+          fetchRootOnly: t.ui.fetchRootOnly
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
         onRepoChange={(key) => void controller.switchRepo(key)}
         onBranchChange={(branch) => void controller.switchBranch(branch)}
         onRefresh={() => void controller.loadAll()}
+        onFetch={() => void controller.fetchRepo()}
         onSearchChange={(value) => controller.searchInput(value)}
         onCaseToggle={() => controller.caseToggle()}
         onRegexToggle={() => controller.regexToggle()}
@@ -285,6 +396,33 @@ export function App(props: AppProps) {
             void controller.toggleColumn('changes')
           }}
           onClose={() => setColumnsMenu(null)}
+        />
+      ) : null}
+      {rowMenu !== null && menuGroups.length > 0 ? (
+        <RowContextMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          groups={menuGroups}
+          ariaLabel={t.ui.rowMenuLabel}
+          onSelect={onRowMenuSelect}
+          onClose={() => setRowMenu(null)}
+        />
+      ) : null}
+      {dialog !== null ? (
+        <NameDialog
+          mode={dialog.mode}
+          title={dialogTitle}
+          busy={state.actionBusy}
+          error={dialog.error}
+          labels={{
+            placeholder: t.ui.dialogBranchPlaceholder,
+            confirm: t.ui.dialogConfirm,
+            cancel: t.ui.dialogCancel,
+            nameRequired: t.ui.dialogNameRequired,
+            nameLeadingDash: t.ui.dialogNameLeadingDash
+          }}
+          onSubmit={(name) => void submitDialog(name)}
+          onCancel={() => setDialog(null)}
         />
       ) : null}
       {state.revealedSha !== null ? (
@@ -306,6 +444,14 @@ export function App(props: AppProps) {
         <div className="notice warning">
           <strong>{t.ui.prefSaveWarningTitle}</strong>
           <span>{state.prefWarning}</span>
+        </div>
+      ) : null}
+      {state.actionNotice !== null ? (
+        <div className={`notice ${state.actionNotice.tone}`}>
+          <span>{state.actionNotice.text}</span>
+          <button type="button" className="notice-dismiss" onClick={() => controller.dismissActionNotice()}>
+            {t.ui.dismiss}
+          </button>
         </div>
       ) : null}
       {err !== null
@@ -401,6 +547,7 @@ export function App(props: AppProps) {
                   onColFitNow={(col) => controller.fitColumn(col)}
                   onToggleColumn={(col) => void controller.toggleColumn(col)}
                   onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
+                  onRowContextMenu={(sha, x, y) => setRowMenu({ sha, x, y })}
                   onColResize={(colId, width) => void controller.setColWidth(colId, width)}
                 />
               )}
