@@ -1980,3 +1980,43 @@ test('TC-003-1 正常：复制反馈走 actionNotice，关闭清空提示', asyn
   h.controller.dismissActionNotice()
   assert.equal(h.getState().actionNotice, null)
 })
+
+// ---- DP-20261201-11 TC-016: an action settles across a same-session reload ----
+
+test('TC-016 正常：动作在途时同会话刷新，动作结束仍复位忙碌并提示成功', async () => {
+  let releaseFetch
+  const gate = new Promise((resolve) => {
+    releaseFetch = resolve
+  })
+  const h = harness({ answers: baseAnswers({ 'repo.fetch': async () => gate }) })
+  await h.controller.loadAll()
+  const action = h.controller.fetchRepo()
+  assert.equal(h.getState().actionBusy, true, '前置：动作在途时忙碌')
+  // A toolbar refresh re-runs the whole load while the write request is still pending.
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId, 'ws-1', '前置：刷新仍是同一工作区会话')
+  releaseFetch({ ok: true })
+  const outcome = await action
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  const state = h.getState()
+  assert.equal(state.actionBusy, false, '同会话刷新不得让忙碌位卡死')
+  assert.deepEqual(state.actionNotice, { tone: 'accent', text: 'Fetched.' })
+})
+
+test('TC-016 异常：动作在途时同会话刷新，动作失败仍复位忙碌并置 danger 提示', async () => {
+  let failFetch
+  const gate = new Promise((resolve, reject) => {
+    failFetch = reject
+  })
+  const h = harness({ answers: baseAnswers({ 'repo.fetch': async () => gate }) })
+  await h.controller.loadAll()
+  const action = h.controller.fetchRepo()
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId, 'ws-1', '前置：刷新仍是同一工作区会话')
+  failFetch(new Error('network down'))
+  const outcome = await action
+  assert.deepEqual(outcome, { ok: false, error: 'network down' })
+  const state = h.getState()
+  assert.equal(state.actionBusy, false, '同会话刷新不得让忙碌位卡死')
+  assert.deepEqual(state.actionNotice, { tone: 'danger', text: 'network down' })
+})

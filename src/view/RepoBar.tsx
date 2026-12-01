@@ -124,7 +124,7 @@ export function RepoBar(props: RepoBarProps) {
       <button
         type="button"
         className={props.actionBusy ? 'icon-button fetch-button spinning' : 'icon-button fetch-button'}
-        title={props.repoKey !== '' ? props.labels.fetchRootOnly : props.labels.fetchButton}
+        title={props.repoKey !== null && props.repoKey !== '' ? props.labels.fetchRootOnly : props.labels.fetchButton}
         aria-label={props.labels.fetchButton}
         disabled={props.loading || props.actionBusy || props.repoKey !== ''}
         onClick={props.onFetch}

@@ -31,6 +31,7 @@ import {
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { rowMenuOf } from '../logic/row-menu.mjs'
+import { rowCopyTextOf } from '../logic/row-copy.mjs'
 import { copyText } from './clipboard.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
@@ -208,7 +209,8 @@ export function App(props: AppProps) {
     controller.notifyCopy(copyText({ document, text }))
   }
 
-  /** Row-menu select: copy items resolve their text here, write items go through the controller. */
+  /** Row-menu select: write items go through the controller, copy items resolve their text
+   *  through the pure lookup and land in the one-line result. */
   function onRowMenuSelect(id: string): void {
     const row = menuRow
     if (row === null) {
@@ -222,16 +224,14 @@ export function App(props: AppProps) {
       setDialog({ mode: 'create', sha: row.sha, error: '' })
     } else if (id === 'switchBranch') {
       setDialog({ mode: 'switch', sha: '', error: '' })
-    } else if (id === 'copyBranch') {
-      copyRowText(primaryRefOf(row.refs, branchLookup.names)?.label ?? null)
-    } else if (id === 'copyTag') {
-      copyRowText(row.refs.find((ref) => ref.startsWith('tag: '))?.slice(5) ?? null)
-    } else if (id === 'copySha') {
-      copyRowText(row.sha)
-    } else if (id === 'copyRemote') {
-      copyRowText(state.remoteUrl)
-    } else if (id === 'copyPath') {
-      copyRowText(state.workspacePath)
+    } else {
+      copyRowText(
+        rowCopyTextOf(id, row, {
+          localBranches: branchLookup.names,
+          remoteUrl: state.remoteUrl,
+          workspacePath: state.workspacePath
+        })
+      )
     }
   }
 

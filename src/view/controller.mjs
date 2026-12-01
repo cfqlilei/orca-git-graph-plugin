@@ -86,6 +86,10 @@ export function createController(ports) {
   let lastFitPress = null
   /** Workspace generation: a switch bumps it so every in-flight load can tell it is stale. */
   let workspaceGen = 0
+  /** Workspace session: bumped only on a real workspace switch, so an in-flight write action can
+   *  tell whether the session that started it still owns the panel (a same-session reload must not
+   *  discard its result). */
+  let sessionGen = 0
   /** Signature of the workspace the panel last loaded (null before the first load, and when none is focused). */
   let loadedSignature = null
   /** Seed each in-window block was laid out with, keyed by the block's raw start (kept across clips). */
@@ -534,7 +538,9 @@ export function createController(ports) {
     if (state.repoKey !== '' || state.actionBusy) {
       return { ok: false, error: '' }
     }
-    const gen = workspaceGen
+    // The session (not the load generation) decides whether this result still belongs on screen: a
+    // refresh bumps workspaceGen on every load, but only a workspace switch ends the session.
+    const session = sessionGen
     dispatch({ type: 'actionStart' })
     if (busyText !== null) {
       dispatch({ type: 'actionNotice', notice: { tone: 'accent', text: busyText } })
@@ -542,7 +548,7 @@ export function createController(ports) {
     try {
       await api.request(name, { workspaceId: state.workspaceId, repoKey: state.repoKey, ...input })
     } catch (error) {
-      if (stale(gen)) {
+      if (session !== sessionGen) {
         return { ok: false, error: '' }
       }
       const text = errorOf(error)
@@ -552,7 +558,7 @@ export function createController(ports) {
     }
     // A workspace switch mid-action owns the panel: its reset cleared the busy slot and the new
     // session must not show this workspace's result line or reload a second time.
-    if (stale(gen)) {
+    if (session !== sessionGen) {
       return { ok: true, error: '' }
     }
     dispatch({ type: 'actionDone', notice: { tone: 'accent', text: doneText } })
@@ -1073,8 +1079,10 @@ export function createController(ports) {
       }
       loadedSignature = next
       // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
-      // still-running load must not repaint the cleared panel.
+      // still-running load must not repaint the cleared panel. The session bump is what tells an
+      // in-flight write action its result no longer belongs to the panel.
       workspaceGen += 1
+      sessionGen += 1
       // The remote read is per workspace session: the next load fetches it for the new workspace.
       remoteLoadedFor = null
       // Pending debounces belong to the workspace being left: firing them against the new one

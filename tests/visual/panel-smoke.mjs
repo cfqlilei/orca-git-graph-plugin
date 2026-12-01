@@ -829,6 +829,53 @@ try {
       ok: dialogState.focused && dialogState.mode === 'create' && dialogState.title.includes('Create branch at'),
       detail: dialogState
     })
+    // Switch-branch item (DP-20261201-11 TC-012): the same dialog opens in switch mode with the
+    // caret in the input, and the two local name rules keep it open on their error line instead of
+    // reaching the host (a host write fails in this fixture, so only the local rules are asserted).
+    await rightClickRow('commit')
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    await page.click('.row-menu .popup-menu-item:has-text("Switch branch…")')
+    await page.waitForSelector('.dialog', { timeout: 5000 })
+    await page.waitForFunction(
+      () => document.activeElement !== null && document.activeElement.matches('.dialog input'),
+      undefined,
+      { timeout: 5000 }
+    )
+    const switchDialogState = await page.evaluate(() => ({
+      focused: document.activeElement !== null && document.activeElement.matches('.dialog input'),
+      mode: document.querySelector('.dialog')?.dataset.mode ?? null,
+      title: document.querySelector('.dialog strong')?.textContent ?? ''
+    }))
+    checks.push({
+      name: `${scheme} switch-branch item opens a focused name dialog`,
+      ok: switchDialogState.focused && switchDialogState.mode === 'switch' && switchDialogState.title === 'Switch branch',
+      detail: switchDialogState
+    })
+    const confirmButton = '.dialog .dialog-actions button:nth-child(2)'
+    await page.fill('.dialog input', '-bad')
+    await page.click(confirmButton)
+    const leadingDashState = await page.evaluate(() => ({
+      error: document.querySelector('.dialog-error')?.textContent ?? '',
+      dialogs: document.querySelectorAll('.dialog').length
+    }))
+    checks.push({
+      name: `${scheme} leading-dash name keeps the dialog open with the rule error`,
+      ok: leadingDashState.dialogs === 1 && leadingDashState.error.includes('cannot start with "-"'),
+      detail: leadingDashState
+    })
+    await page.fill('.dialog input', '')
+    await page.click(confirmButton)
+    const requiredState = await page.evaluate(() => ({
+      error: document.querySelector('.dialog-error')?.textContent ?? '',
+      dialogs: document.querySelectorAll('.dialog').length
+    }))
+    checks.push({
+      name: `${scheme} empty name keeps the dialog open with the required hint`,
+      ok: requiredState.dialogs === 1 && requiredState.error === 'Enter a branch name.',
+      detail: requiredState
+    })
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelectorAll('.dialog').length === 0, undefined, { timeout: 5000 })
     // Keyboard resize evidence (TC-010-2): the first header handle widens its column by one step
     const templateBefore = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
     await page.focus('.col-resize')
