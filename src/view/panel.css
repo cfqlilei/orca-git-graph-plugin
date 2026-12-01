@@ -90,6 +90,13 @@ input.search.invalid {
   flex: 0 0 auto;
 }
 
+/* One integer height for every control: the inherited 1.4 line-height resolves to a fractional
+   16.8px, and a wrapped toolbar row would carry that fraction down the column, leaving the 1px
+   connectors on half device pixels. */
+.toolbar > * {
+  height: 21px;
+}
+
 .icon-button {
   padding: 0 5px;
   line-height: 18px;
@@ -355,7 +362,24 @@ body.col-resizing * {
 .search-select {
   display: inline-flex;
   min-width: 0;
-  max-width: 220px;
+}
+
+/* Fixed picker widths: the branch picker and the repository (worktree name) picker both keep
+   250px. The trigger fills its picker, so the dropdown panel — sized from the trigger — inherits
+   the same width; over-long names ellipsize inside the trigger and the option rows. */
+.search-select.repo-picker {
+  width: 250px;
+  max-width: 250px;
+}
+
+.search-select.branch-picker {
+  width: 250px;
+  max-width: 250px;
+}
+
+.search-select.repo-picker .search-select-trigger,
+.search-select.branch-picker .search-select-trigger {
+  width: 100%;
 }
 
 .search-select-trigger {

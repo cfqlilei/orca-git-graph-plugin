@@ -77,6 +77,7 @@ export function RepoBar(props: RepoBarProps) {
   return (
     <div className="toolbar">
       <SearchSelect
+        className="repo-picker"
         ariaLabel={props.labels.repoSelect}
         value={props.repoKey}
         disabled={props.loading || props.repos.length === 0}
@@ -85,6 +86,7 @@ export function RepoBar(props: RepoBarProps) {
         onChange={(key) => props.onRepoChange(key)}
       />
       <SearchSelect
+        className="branch-picker"
         ariaLabel={props.labels.branchSelect}
         value={props.branchFilter}
         disabled={props.loading || props.branches.length === 0}

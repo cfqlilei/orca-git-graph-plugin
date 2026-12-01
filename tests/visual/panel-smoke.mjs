@@ -1159,6 +1159,17 @@ try {
     await page.click('[aria-label="Repository"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     const repoOptions = await page.locator('.search-select-option').allTextContents()
+    // Picker widths (toolbar width tokens): the repository (worktree name) picker and the branch
+    // picker below both keep 250px, trigger and dropdown panel alike.
+    const repoPickerWidths = await page.evaluate(() => {
+      const picker = document.querySelector('.search-select.repo-picker')
+      const trigger = picker?.querySelector('.search-select-trigger')
+      const panel = picker?.querySelector('.search-select-panel')
+      return {
+        trigger: trigger ? Math.round(trigger.getBoundingClientRect().width) : null,
+        panel: panel ? Math.round(panel.getBoundingClientRect().width) : null
+      }
+    })
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => document.querySelectorAll('.search-select-panel').length === 0, undefined, { timeout: 5000 })
     checks.push({
@@ -1168,6 +1179,11 @@ try {
         repoOptions.some((label) => label.includes('workspace root')) &&
         repoOptions.some((label) => label.startsWith('sub')),
       detail: repoOptions
+    })
+    checks.push({
+      name: `${scheme} repository picker keeps its 250px width`,
+      ok: repoPickerWidths.trigger === 250 && repoPickerWidths.panel === 250,
+      detail: repoPickerWidths
     })
     // Repository switch: picking the nested repository reloads its history and resets the branch
     // filter to all branches; the picker then returns to the root repository for the branch checks.
@@ -1208,6 +1224,21 @@ try {
     await page.click('[aria-label="Branch"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     const branchOptionCount = await page.locator('.search-select-option').count()
+    // Branch picker width (toolbar width token): 250px on trigger and panel.
+    const branchPickerWidths = await page.evaluate(() => {
+      const picker = document.querySelector('.search-select.branch-picker')
+      const trigger = picker?.querySelector('.search-select-trigger')
+      const panel = picker?.querySelector('.search-select-panel')
+      return {
+        trigger: trigger ? Math.round(trigger.getBoundingClientRect().width) : null,
+        panel: panel ? Math.round(panel.getBoundingClientRect().width) : null
+      }
+    })
+    checks.push({
+      name: `${scheme} branch picker keeps its 250px width`,
+      ok: branchPickerWidths.trigger === 250 && branchPickerWidths.panel === 250,
+      detail: branchPickerWidths
+    })
     await page.fill('.search-select-input', 'main')
     await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
     const filteredBranch = (await page.locator('.search-select-option').allTextContents())[0] ?? ''

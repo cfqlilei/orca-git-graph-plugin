@@ -24,6 +24,8 @@ export interface SearchSelectProps {
   disabled: boolean
   /** Filter input placeholder and the empty-result copy. */
   labels: { placeholder: string; noMatch: string }
+  /** Extra root class: the toolbar pickers carry their fixed width through it. */
+  className?: string
   onChange: (value: string) => void
 }
 
@@ -142,7 +144,7 @@ export function SearchSelect(props: SearchSelectProps) {
   }
 
   return (
-    <div className="search-select" ref={rootRef}>
+    <div className={props.className === undefined ? 'search-select' : `search-select ${props.className}`} ref={rootRef}>
       <button
         type="button"
         ref={triggerRef}
