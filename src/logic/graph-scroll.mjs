@@ -5,6 +5,9 @@
 /** Smallest thumb width (px): a 24px track still leaves an 8px drag travel. */
 export const GRAPH_THUMB_MIN_PX = 16
 
+/** Auto-follow animation duration (ms) for the graph column's vertical-scroll following. */
+export const GRAPH_FOLLOW_MS = 200
+
 /**
  * Clamp a scroll position into [0, max]; a non-finite value counts as 0.
  * @param {number} scrollLeft requested scroll position (px)
@@ -99,4 +102,39 @@ export function graphScrollFromThumbDrag(startScroll, deltaX, trackWidth, thumbW
  */
 export function graphScrollFromWheel(scrollLeft, delta, max) {
   return clampScroll(scrollLeft + (Number.isFinite(delta) ? delta : 0), max)
+}
+
+/**
+ * Whether a node circle sits fully inside the graph column at a given scroll position: the on-screen
+ * center is `nodeX − scrollLeft`, and both outer edges must stay within [0, columnWidth].
+ * @param {number} nodeX node center in content coordinates (px)
+ * @param {number} scrollLeft clamped scroll position (px)
+ * @param {number} columnWidth rendered column width (px)
+ * @param {number} radius node radius (px)
+ * @returns {boolean} true when the whole circle is visible
+ */
+export function graphNodeVisible(nodeX, scrollLeft, columnWidth, radius) {
+  const x = nodeX - scrollLeft
+  return x - radius >= 0 && x + radius <= columnWidth
+}
+
+/**
+ * Scroll target that puts a node center onto the column center, clamped to the scroll range.
+ * @param {number} nodeX node center in content coordinates (px)
+ * @param {number} columnWidth rendered column width (px)
+ * @param {number} max scroll range (px)
+ * @returns {number} clamped scroll target (px)
+ */
+export function graphFollowTarget(nodeX, columnWidth, max) {
+  return clampScroll(nodeX - columnWidth / 2, max)
+}
+
+/**
+ * Ease-out curve of the follow animation: progress clamped to [0, 1], then 1 − (1 − t)³.
+ * @param {number} progress animation progress (NaN counts as 0)
+ * @returns {number} eased progress in [0, 1]
+ */
+export function graphEaseOut(progress) {
+  const t = Math.min(Math.max(Number.isNaN(progress) ? 0 : progress, 0), 1)
+  return 1 - (1 - t) ** 3
 }
