@@ -2,16 +2,20 @@
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
 branch topology of every git repository in your workspace, with a change region whose files open
-as diffs in Orca's editor — fully read-only, no writes to your repositories.
+as diffs in Orca's editor, plus fetch, pull and branch actions on the workspace root repository.
 
 The panel UI follows Orca's UI language: English by default, with a complete Chinese pack
 (`orca.env.locale`, BCP-47). Switching the Orca language applies the next time the panel opens.
 
 ## Features
 
-- **Multi-repo discovery** — Orca's read-only git host API lists the git repositories inside the
-  workspace (root included), so local, SSH and paired-server workspaces share one path; the root
-  repository is selected by default.
+- **Multi-repo discovery** — Orca's git host API lists the git repositories inside the workspace
+  (root included), so local, SSH and paired-server workspaces share one path; the root repository
+  is selected by default.
+- **Commit row actions** — right-click a commit row of the workspace root repository to fetch,
+  pull, create a branch or switch branch, and to copy the branch name, tag name, full SHA, Git URL
+  or workspace path; a toolbar **Fetch** button sits next to the branch picker. Write actions stay
+  on the root repository; rows of other repositories keep the copy items only.
 - **Branch topology graph** — lane-based graph column with commit nodes and a WIP virtual row on
   top of HEAD; cross-lane edges leave the source node and turn into the target lane with a
   quarter arc, one row per commit; branch/tag/HEAD badges with ahead/behind counts.
@@ -56,7 +60,8 @@ orca plugin install <your-git-host>/orca-git-graph-plugin.git#vX.Y.Z
 
 The plugin runs as a `trusted-worker` plugin, so the first install asks for
 `--approve <fingerprint>` (Orca prints it). Without a version tag Orca installs the newest
-`vX.Y.Z` tag.
+`vX.Y.Z` tag. This release needs Orca 1.4.286 or newer (`engines.orca`): the row actions call the
+host's Git write API, and an older Orca refuses the install.
 
 ## Develop
 
