@@ -209,6 +209,20 @@ export function CommitTable(props: CommitTableProps) {
   const thumbLeft = graphThumbLeft(graphWidth, thumbWidth, graphScrollLeft, graphMaxScroll)
   // The animation callbacks run outside the render, so they read the latest clamped value here.
   graphScrollRef.current = graphScrollLeft
+  /**
+   * Latest render values the follow callback reads outside the scroll effect: the scene, the
+   * rendered graph width, its scroll range and the row-sha → line-index map. They are refreshed on
+   * every render, so an unrelated re-render (a new palette/scene object) never has to rebuild the
+   * scroll listener and interrupt a running animation.
+   */
+  const followRenderRef = useRef({ scene: props.scene, graphWidth, graphMaxScroll, lineIndexBySha })
+  followRenderRef.current = { scene: props.scene, graphWidth, graphMaxScroll, lineIndexBySha }
+
+  // A new row set invalidates the remembered first-visible index; the next scroll rescans from the
+  // first row again. The scroll listener itself stays untouched (row changes are not scrolls).
+  useEffect(() => {
+    firstRowIndexRef.current = 0
+  }, [props.lines])
 
   /** Cancel the pending auto-follow animation frame and forget its target row (manual input or unmount). */
   function cancelFollow(): void {
@@ -242,7 +256,9 @@ export function CommitTable(props: CommitTableProps) {
   function followTopRow(): void {
     const viewport = props.viewportRef.current
     const table = rootRef.current
-    if (viewport === null || table === null || graphMaxScroll <= 0) {
+    const { scene, graphWidth: currentGraphWidth, graphMaxScroll: currentMaxScroll, lineIndexBySha: currentLineIndexBySha } =
+      followRenderRef.current
+    if (viewport === null || table === null || currentMaxScroll <= 0) {
       return
     }
     const rowNodes = Array.from(table.querySelectorAll<HTMLElement>('[data-row-sha]'))
@@ -267,12 +283,12 @@ export function CommitTable(props: CommitTableProps) {
     if (sha === undefined) {
       return
     }
-    const lineIndex = lineIndexBySha.get(sha)
-    const circle = lineIndex === undefined ? undefined : sceneRowOf(props.scene, lineIndex).circles[0]
+    const lineIndex = currentLineIndexBySha.get(sha)
+    const circle = lineIndex === undefined ? undefined : sceneRowOf(scene, lineIndex).circles[0]
     if (circle === undefined) {
       return
     }
-    if (graphNodeVisible(circle.cx, graphScrollRef.current, graphWidth, circle.r)) {
+    if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, circle.r)) {
       // The new top node already fits: an animation started for another row would keep moving
       // toward that row's center and clip this node, so it is dropped; the same row's animation
       // may run on and settle at the column center.
@@ -286,12 +302,14 @@ export function CommitTable(props: CommitTableProps) {
     if (followShaRef.current === sha && followRafRef.current !== null) {
       return
     }
-    startFollow(graphFollowTarget(circle.cx, graphWidth, graphMaxScroll), sha)
+    startFollow(graphFollowTarget(circle.cx, currentGraphWidth, currentMaxScroll), sha)
   }
 
   // Vertical scrolling drives the follow: coalesce scroll events into one rAF measurement per frame
-  // and drop the listener, the coalescing frame and any running animation when the row set or the
-  // scroll range changes, a loading/empty state replaces the table, or the table unmounts.
+  // and drop the listener, the coalescing frame and any running animation when the scroll range
+  // changes, a loading/empty state replaces the table, or the table unmounts. The follow reads the
+  // current scene/width through followRenderRef, so a plain re-render with new object identities
+  // never tears the listener down (nor cancels the animation in flight).
   useEffect(() => {
     const viewport = props.viewportRef.current
     if (viewport === null || graphMaxScroll <= 0 || props.loading || props.empty) {
@@ -315,9 +333,9 @@ export function CommitTable(props: CommitTableProps) {
       }
       cancelFollow()
     }
-    // followTopRow reads the render values through this effect's closure; the scroll position
-    // itself travels through graphScrollRef, so it is not a dependency.
-  }, [props.viewportRef, props.lines, props.scene, graphWidth, graphMaxScroll, props.loading, props.empty])
+    // followTopRow reads the render values through followRenderRef and the scroll position through
+    // graphScrollRef, so only the listener's own preconditions belong in the dependencies.
+  }, [props.viewportRef, graphMaxScroll, props.loading, props.empty])
   // Wheel over a graph cell pans the graph horizontally instead of scrolling the list; the native
   // listener must be non-passive to preventDefault and is rebuilt when the scroll range changes.
   useEffect(() => {
