@@ -13,6 +13,7 @@ export interface RowMenuContext {
   hasRemote: boolean
   hasWorkspacePath: boolean
   busy: boolean
+  writeSupported: boolean
   localBranches: ReadonlySet<string>
 }
 

@@ -15,6 +15,8 @@ export interface RepoBarProps {
   loading: boolean
   /** One repository/branch write action in flight: the fetch button disables and spins. */
   actionBusy: boolean
+  /** Whether the host offers the write surface; without it the fetch button stays disabled. */
+  fetchEnabled: boolean
   search: string
   searchInvalid: boolean
   caseSensitive: boolean
@@ -41,6 +43,7 @@ export interface RepoBarProps {
     resetWidths: string
     columnsMenu: string
     fetchButton: string
+    writeUnsupported: string
     /** Tooltip when a nested repository is selected: write actions need the workspace root. */
     fetchRootOnly: string
   }
@@ -124,9 +127,15 @@ export function RepoBar(props: RepoBarProps) {
       <button
         type="button"
         className={props.actionBusy ? 'icon-button fetch-button spinning' : 'icon-button fetch-button'}
-        title={props.repoKey !== null && props.repoKey !== '' ? props.labels.fetchRootOnly : props.labels.fetchButton}
+        title={
+          !props.fetchEnabled
+            ? props.labels.writeUnsupported
+            : props.repoKey !== null && props.repoKey !== ''
+              ? props.labels.fetchRootOnly
+              : props.labels.fetchButton
+        }
         aria-label={props.labels.fetchButton}
-        disabled={props.loading || props.actionBusy || props.repoKey !== ''}
+        disabled={props.loading || props.actionBusy || props.repoKey !== '' || !props.fetchEnabled}
         onClick={props.onFetch}
       >
         <FetchIcon />

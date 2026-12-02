@@ -74,6 +74,8 @@ export interface PanelState {
   error: PanelError | null
   /** One repository/branch write action in flight (the menu and toolbar disable their write entries). */
   actionBusy: boolean
+  /** Whether the host offers the Git write surface; false until ping answers. */
+  writeSupported: boolean
   /** Transient result line of the last write/copy action; null while none is shown. */
   actionNotice: { tone: 'accent' | 'danger'; text: string } | null
   search: string

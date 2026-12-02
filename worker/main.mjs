@@ -19,8 +19,11 @@ export const GIT_CAPABILITY_METHOD = 'git.history'
 /** The host method that opens a file diff in an editor tab (DP-20261130-04 REQ-004). */
 export const OPEN_DIFF_CAPABILITY_METHOD = 'editor.openDiff'
 
-/** Host API minor carrying the plugin git write methods (plan §6.3.3 item 2). */
-export const REQUIRED_HOST_API_MINOR = 15
+/** Host API minor the read surface needs: `git.history` plus `editor.openDiff`. */
+export const REQUIRED_HOST_API_MINOR = 13
+
+/** The one host git write method the panel probes; the write entries exist only where it does. */
+export const WRITE_CAPABILITY_METHOD = 'git.fetch'
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -89,8 +92,17 @@ export default async function activate(orca) {
     ok:
       orca.host.has(GIT_CAPABILITY_METHOD) &&
       orca.host.has(OPEN_DIFF_CAPABILITY_METHOD) &&
-      orca.api.minor >= REQUIRED_HOST_API_MINOR
+      orca.api.minor >= REQUIRED_HOST_API_MINOR,
+    // The write surface arrived after the reads: a host can offer the panel without it.
+    write: orca.host.has(WRITE_CAPABILITY_METHOD)
   }))
+
+  /** Refuses a write on a host without the write surface; the panel hides those entries first. */
+  function requireWrite() {
+    if (!orca.host.has(WRITE_CAPABILITY_METHOD)) {
+      throw new Error('this Orca host does not offer Git write actions')
+    }
+  }
 
   // Repository discovery: the host scans the workspace and reports root-relative rows (REQ-005).
   orca.panels.handle('repos.scan', async (input) => {
@@ -217,12 +229,14 @@ export default async function activate(orca) {
   orca.panels.handle('repo.fetch', async (input) => {
     const workspaceId = workspaceOf(input)
     rootRepoOf(input)
+    requireWrite()
     return orca.host.call('git.fetch', { workspaceId })
   })
 
   orca.panels.handle('repo.pull', async (input) => {
     const workspaceId = workspaceOf(input)
     rootRepoOf(input)
+    requireWrite()
     return orca.host.call('git.pull', { workspaceId })
   })
 
@@ -234,6 +248,7 @@ export default async function activate(orca) {
     if (typeof input.startPoint !== 'string' || input.startPoint === '') {
       throw new Error('request is missing startPoint')
     }
+    requireWrite()
     return orca.host.call('git.createBranch', { workspaceId, name, startPoint: input.startPoint })
   })
 
@@ -241,6 +256,7 @@ export default async function activate(orca) {
   orca.panels.handle('branch.switch', async (input) => {
     const workspaceId = workspaceOf(input)
     rootRepoOf(input)
+    requireWrite()
     return orca.host.call('git.switchBranch', { workspaceId, name: branchNameOf(input) })
   })
 }

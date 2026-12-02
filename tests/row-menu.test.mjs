@@ -30,6 +30,7 @@ function ctxOf(overrides = {}) {
     hasRemote: true,
     hasWorkspacePath: true,
     busy: false,
+    writeSupported: true,
     localBranches: new Set(['main']),
     ...overrides
   }
@@ -95,4 +96,13 @@ test('TC-001-3 异常：重复调用不产生重复条目，组内顺序固定',
   const second = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf())
   assert.deepEqual(idsOf(second), idsOf(first))
   assert.equal(second.flat().length, new Set(second.flat().map((item) => item.id)).size, '条目 id 不重复')
+})
+
+test('TC-001-4 边界：宿主没有写能力时只留复制项', () => {
+  const groups = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf({ writeSupported: false }))
+  const ids = idsOf(groups).flat()
+  for (const id of ['fetch', 'pull', 'createBranch', 'switchBranch']) {
+    assert.equal(ids.includes(id), false, `${id} 无写能力时不得出现`)
+  }
+  assert.ok(ids.includes('copySha'), '复制项与写能力无关')
 })

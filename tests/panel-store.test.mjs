@@ -608,3 +608,18 @@ test('TC-003-3 异常：workspaceReset 清空忙碌与提示', () => {
   assert.equal(reset.actionBusy, false)
   assert.equal(reset.actionNotice, null)
 })
+
+test('TC-001-4 边界：写能力默认关闭，capabilities 按其结果打开或关闭', () => {
+  assert.equal(initialPanelState().writeSupported, false, '探测前默认不可写（fail-closed）')
+  assert.equal(reduce(initialPanelState(), { type: 'capabilities', write: true }).writeSupported, true)
+  assert.equal(
+    reduce(run([{ type: 'capabilities', write: true }]), { type: 'capabilities', write: false })
+      .writeSupported,
+    false
+  )
+  // A workspace switch keeps it: the host's surface does not change with the workspace.
+  assert.equal(
+    reduce(run([{ type: 'capabilities', write: true }]), { type: 'workspaceReset' }).writeSupported,
+    true
+  )
+})

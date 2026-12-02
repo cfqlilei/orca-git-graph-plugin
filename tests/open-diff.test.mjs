@@ -117,15 +117,15 @@ test('TC-004 异常：宿主错误原样抛给面板（不本地重试、不降�
 
 test('TC-006-1 正常：minor=15 且宿主具备 editor.openDiff 时 ping ok', async () => {
   const { orca } = await activated({ apiMinor: 15, hasGitHistory: true, hasEditorOpenDiff: true })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
+  assert.equal((await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)).ok, true)
 })
 
 test('TC-006-2 边界：minor=12 时 ping false（面板进入升级空态）', async () => {
   const { orca } = await activated({ apiMinor: 12, hasGitHistory: true, hasEditorOpenDiff: true })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  assert.equal((await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)).ok, false)
 })
 
 test('TC-006-3 异常：宿主缺 editor.openDiff 时 ping false', async () => {
   const { orca } = await activated({ apiMinor: 15, hasGitHistory: true, hasEditorOpenDiff: false })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  assert.equal((await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)).ok, false)
 })

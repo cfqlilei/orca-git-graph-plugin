@@ -106,7 +106,8 @@ const EN = {
     actionSwitchDone: 'Switched to {name}.',
     actionFailedPrefix: 'Action failed: ',
     fetchButton: 'Fetch',
-    fetchRootOnly: 'Only the workspace root repository can be fetched here.'
+    fetchRootOnly: 'Only the workspace root repository can be fetched here.',
+    writeUnsupported: 'This Orca build has no Git write actions; update Orca to fetch here.'
   },
   columns: {
     datetime: 'Date',
@@ -224,7 +225,8 @@ const ZH = {
     actionSwitchDone: '已切换到 {name}。',
     actionFailedPrefix: '操作失败：',
     fetchButton: '获取',
-    fetchRootOnly: '仅工作区根仓库支持获取。'
+    fetchRootOnly: '仅工作区根仓库支持获取。',
+    writeUnsupported: '当前 Orca 构建不支持 Git 写操作，升级 Orca 后可使用获取。'
   },
   columns: {
     datetime: '日期时间',

@@ -107,6 +107,8 @@ export function initialPanelState(persisted = {}) {
     error: null,
     // One repository/branch write action in flight (the menu and toolbar disable their write entries)
     actionBusy: false,
+    // Whether the host offers the write surface; false until ping says otherwise (fail-closed)
+    writeSupported: false,
     // Transient result line of the last write/copy action ({tone, text}); null while none is shown
     actionNotice: null,
     search: '',
@@ -143,6 +145,8 @@ export function initialPanelState(persisted = {}) {
 export function reduce(state, action) {
   switch (action.type) {
     // ---- data plane ----
+    case 'capabilities':
+      return { ...state, writeSupported: action.write === true }
     case 'workspace':
       // Loading a git workspace also leaves the folder empty state (a missed switch event plus a
       // toolbar refresh must not keep the folder copy on screen).

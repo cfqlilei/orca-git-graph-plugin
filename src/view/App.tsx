@@ -181,6 +181,7 @@ export function App(props: AppProps) {
             hasRemote: state.remoteUrl !== null,
             hasWorkspacePath: state.workspacePath !== null,
             busy: state.actionBusy,
+            writeSupported: state.writeSupported,
             localBranches: branchLookup.names
           }) ?? []
         ).map((group) =>
@@ -371,12 +372,14 @@ export function App(props: AppProps) {
           resetWidths: t.ui.resetWidths,
           columnsMenu: t.ui.columnsMenuTitle,
           fetchButton: t.ui.fetchButton,
-          fetchRootOnly: t.ui.fetchRootOnly
+          fetchRootOnly: t.ui.fetchRootOnly,
+          writeUnsupported: t.ui.writeUnsupported
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
         onRepoChange={(key) => void controller.switchRepo(key)}
         onBranchChange={(branch) => void controller.switchBranch(branch)}
         onRefresh={() => void controller.loadAll()}
+        fetchEnabled={state.writeSupported}
         onFetch={() => void controller.fetchRepo()}
         onSearchChange={(value) => controller.searchInput(value)}
         onCaseToggle={() => controller.caseToggle()}

@@ -59,6 +59,9 @@ const ctx = { panel: { id: 'p' }, signal: undefined }
 /** Host answers covering one repository on main with two commits. */
 function baseAnswers(overrides = {}) {
   return {
+    // A full host: the four write methods exist, so the panel keeps its write entries.
+    'git.fetch': { ok: true },
+    'git.pull': { ok: true },
     'git.workspaceRepos': {
       repos: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
       revision: 'r1'
@@ -118,14 +121,15 @@ test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.l
 
 test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false，不抛错）', async () => {
   const capable = await activated({ answers: baseAnswers() })
-  assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
+  assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true, write: true })
   const old = await activated({ answers: baseAnswers(), hasGit: false })
-  assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  // hasGit:false hides every host method, so the write surface is missing too.
+  assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: false })
 })
 
 test('TC-004-1 正常：minor=15 时 ping ok，graph.load 默认不请求统计', async () => {
   const orca = await activated({ answers: baseAnswers(), apiMinor: 15 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true, write: true })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')
   assert.equal('includeStatistics' in history.params, false, '变更列不可见时不请求每提交统计')
@@ -163,13 +167,13 @@ test('TC-005-3 异常：非法值按未传处理（只有布尔 true 打开统�
 
 test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请求', async () => {
   const orca = await activated({ answers: baseAnswers(), apiMinor: 11 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: true })
   assert.deepEqual(orca.hostCalls, [])
 })
 
 test('TC-004-3 异常：minor=12 但宿主缺 git.history 时 ping ok=false，不抛错', async () => {
   const orca = await activated({ answers: baseAnswers(), hasGit: false, apiMinor: 12 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: false })
 })
 
 test('TC-004-1 正常：repos.scan 走 git.workspaceRepos，repoKey 取 relPath', async () => {
@@ -509,4 +513,21 @@ test('TC-006-3 异常：宿主拒绝时错误向上抛出，不被吞掉', async
     (error) => error === refusal
   )
   assert.equal(orca.hostCalls.length, 1)
+})
+
+test('TC-006-3 边界：宿主有读能力但没有写方法时，写处理器拒绝且不调用宿主', async () => {
+  // Same host, one difference: the write methods are absent, as on a build before host API 1.15.
+  const answers = baseAnswers()
+  delete answers['git.fetch']
+  delete answers['git.pull']
+  const orca = await activated({ answers })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: false
+  })
+  await assert.rejects(
+    () => orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: '' }, ctx),
+    /does not offer Git write actions/
+  )
+  assert.deepEqual(orca.hostCalls, [], '拒绝发生在调用宿主之前')
 })

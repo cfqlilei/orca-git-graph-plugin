@@ -111,6 +111,7 @@ export interface Strings {
     actionFailedPrefix: string
     fetchButton: string
     fetchRootOnly: string
+    writeUnsupported: string
   }
   columns: {
     datetime: string

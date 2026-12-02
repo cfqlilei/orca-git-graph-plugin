@@ -120,7 +120,8 @@ const UI_KEYS = [
   'widthPresetLabel',
   'widthWide',
   'wipBadge',
-  'wipRowMessage'
+  'wipRowMessage',
+  'writeUnsupported'
 ].join(',')
 
 test('TC-101-1 zh* locales resolve the ZH pack; en/undefined resolve the EN default', () => {
@@ -327,7 +328,12 @@ test('TC-010-1 正常：名称弹窗、动作提示与 fetch 按钮文案在 en/
     ['actionSwitchDone', 'Switched to {name}.', '已切换到 {name}。'],
     ['actionFailedPrefix', 'Action failed: ', '操作失败：'],
     ['fetchButton', 'Fetch', '获取'],
-    ['fetchRootOnly', 'Only the workspace root repository can be fetched here.', '仅工作区根仓库支持获取。']
+    ['fetchRootOnly', 'Only the workspace root repository can be fetched here.', '仅工作区根仓库支持获取。'],
+    [
+      'writeUnsupported',
+      'This Orca build has no Git write actions; update Orca to fetch here.',
+      '当前 Orca 构建不支持 Git 写操作，升级 Orca 后可使用获取。'
+    ]
   ]
   for (const [key, enValue, zhValue] of pairs) {
     assert.equal(en[key], enValue, `en.${key}`)

@@ -449,6 +449,8 @@ export function createController(ports) {
         dispatch({ type: 'error', kind: probe, detail: '' })
         return
       }
+      // The write entries are optional: a host without them keeps the whole read surface.
+      dispatch({ type: 'capabilities', write: ping?.write === true })
       const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
       if (stale(gen)) {
         return

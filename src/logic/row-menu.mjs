@@ -15,6 +15,7 @@ const TAG = 'tag: '
  * @param {boolean} ctx.hasRemote whether the selected repository has a remote address
  * @param {boolean} ctx.hasWorkspacePath whether the focused workspace path is loaded
  * @param {boolean} ctx.busy whether one write action is in flight
+ * @param {boolean} ctx.writeSupported whether the host offers the write surface
  * @param {ReadonlySet<string>} ctx.localBranches local branch names of the repository (ref classification)
  * @returns {Array<Array<{id: string, disabled?: boolean}>> | null} groups in fixed order (empty
  *   groups omitted); null for the WIP row, which carries no commit of its own
@@ -24,14 +25,15 @@ export function rowMenuOf(row, ctx) {
     return null
   }
   const groups = []
-  if (ctx.rootRepo) {
+  const writes = ctx.rootRepo && ctx.writeSupported
+  if (writes) {
     groups.push([
       { id: 'fetch', disabled: ctx.busy },
       { id: 'pull', disabled: ctx.busy }
     ])
   }
   const refs = []
-  if (ctx.rootRepo) {
+  if (writes) {
     refs.push({ id: 'createBranch', disabled: ctx.busy }, { id: 'switchBranch', disabled: ctx.busy })
   }
   const primary = primaryRefOf(row.refs, ctx.localBranches)
