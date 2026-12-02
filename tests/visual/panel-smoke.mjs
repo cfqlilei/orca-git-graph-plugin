@@ -186,6 +186,56 @@ async function serveArtifact(dir, scheme) {
   await writeFile(join(dir, `index-${scheme}.html`), html)
 }
 
+/**
+ * Serve a scrollbar-check copy of the artifact: the smoke fixture has no frame shell, so the host
+ * tokens the scrollbar colours mix from are injected on <html> next to the scheme class.
+ * @param dir temp web root
+ * @param scheme 'light' | 'dark'
+ */
+async function serveScrollbarArtifact(dir, scheme) {
+  const tokens =
+    scheme === 'dark'
+      ? '--orca-background:#1a1a1a;--orca-muted-foreground:#a1a1a1;--orca-foreground:#e5e5e5'
+      : '--orca-background:#fff;--orca-muted-foreground:#737373;--orca-foreground:#171717'
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace(
+    '<html>',
+    `<html class="${scheme}" style="${tokens}">`
+  )
+  await writeFile(join(dir, `scrollbar-${scheme}.html`), html)
+}
+
+/**
+ * Brightest (dark scheme) or darkest (light scheme) colour channel inside a screenshot region: the
+ * thumb reads above the dark background and below the light one, so the check samples whichever
+ * extreme the scheme makes the thumb move toward. Decoding runs in a blank page: the panel page is
+ * the shipped artifact and must not gain test-only code.
+ * @param decodePage blank page used as an image decoder
+ * @param shot PNG buffer from page.screenshot()
+ * @param region crop in CSS pixels (the smoke runs at device scale factor 1)
+ * @param direction 'max' | 'min' channel to measure
+ * @returns {Promise<number>}
+ */
+async function extremeChannel(decodePage, shot, region, direction) {
+  return decodePage.evaluate(
+    async ({ b64, x, y, width, height, pick }) => {
+      const bytes = Uint8Array.from(atob(b64), (char) => char.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext('2d')
+      context.drawImage(bitmap, 0, 0)
+      const { data } = context.getImageData(Math.round(x), Math.round(y), Math.round(width), Math.round(height))
+      let extreme = pick === 'max' ? 0 : 255
+      for (let i = 0; i < data.length; i += 4) {
+        for (const channel of [data[i], data[i + 1], data[i + 2]]) {
+          extreme = pick === 'max' ? Math.max(extreme, channel) : Math.min(extreme, channel)
+        }
+      }
+      return extreme
+    },
+    { b64: shot.toString('base64'), ...region, pick: direction }
+  )
+}
+
 const outArg = process.argv.indexOf('--out')
 const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261201')
 await mkdir(outDir, { recursive: true })
@@ -1805,6 +1855,99 @@ try {
     await page.close()
   }
   await browser.close()
+  // Scrollbar checks (DP-20261202-02, TC-002): a dedicated instance without Playwright's default
+  // `--hide-scrollbars`, because the classic slot must take layout space to be measurable. The
+  // short viewport forces the upper body to overflow. Pointer hover is forced through CDP: headless
+  // Chromium does not repaint a scrollbar from a synthetic mouse move.
+  const scrollbarBrowser = await chromium.launch({
+    executablePath: CHROMIUM_PATH,
+    headless: true,
+    ignoreDefaultArgs: ['--hide-scrollbars']
+  })
+  try {
+    const decodePage = await scrollbarBrowser.newPage()
+    for (const scheme of ['dark', 'light']) {
+      await serveScrollbarArtifact(work, scheme)
+      const page = await scrollbarBrowser.newPage({ viewport: { width: 900, height: 300 }, colorScheme: scheme })
+      await page.exposeFunction('__request', request)
+      await page.addInitScript(frameStubScript())
+      const consoleErrors = []
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text())
+      })
+      page.on('pageerror', (error) => consoleErrors.push(String(error)))
+      await page.goto('file://' + join(work, `scrollbar-${scheme}.html`))
+      await page.waitForSelector('.table-row', { timeout: 15000 })
+      // Park the pointer on the page padding before anything else: the resting screenshot must be
+      // taken before any pointer interaction over the scroll body, otherwise a hover paint left by
+      // an earlier gesture sticks (headless Chromium only repaints the scrollbar on forced state).
+      await page.mouse.move(1, 1)
+      await page.waitForTimeout(100)
+      const slot = await page.evaluate(() => {
+        const body = document.querySelector('.upper-body')
+        const rect = body.getBoundingClientRect()
+        const width = body.offsetWidth - body.clientWidth
+        return {
+          width,
+          overflows: body.scrollHeight > body.clientHeight,
+          // Sample the slot's inner pixels, away from the scroll body's edges.
+          x: rect.right - width + 1,
+          y: rect.top + 2,
+          regionWidth: Math.max(1, width - 2),
+          regionHeight: Math.max(1, rect.height - 4)
+        }
+      })
+      const region = { x: slot.x, y: slot.y, width: slot.regionWidth, height: slot.regionHeight }
+      // The thumb moves toward the light end on the dark scheme and toward the dark end on the
+      // light one, so each scheme samples the extreme its thumb paints toward.
+      const direction = scheme === 'dark' ? 'max' : 'min'
+      const awayShot = await page.screenshot({ path: join(outDir, `scrollbar-${scheme}-away.png`) })
+      const awayPeak = await extremeChannel(decodePage, awayShot, region, direction)
+      const backgroundPeak = await extremeChannel(decodePage, awayShot, { x: 1, y: 1, width: 4, height: 4 }, direction)
+      checks.push({
+        name: `${scheme} scrollbar slot is 10px wide and overflows`,
+        ok: slot.width === 10 && slot.overflows,
+        detail: slot
+      })
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('DOM.enable')
+      await cdp.send('CSS.enable')
+      const { root } = await cdp.send('DOM.getDocument', { depth: -1 })
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.upper-body' })
+      await cdp.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
+      await page.waitForTimeout(150)
+      const hoverShot = await page.screenshot({ path: join(outDir, `scrollbar-${scheme}-hover.png`) })
+      const hoverPeak = await extremeChannel(decodePage, hoverShot, region, direction)
+      checks.push({
+        name: `${scheme} scrollbar thumb shows on hover only`,
+        ok: Math.abs(awayPeak - backgroundPeak) <= 8 && Math.abs(hoverPeak - awayPeak) >= 20,
+        detail: { slotWidth: slot.width, awayPeak, hoverPeak, backgroundPeak, consoleErrors }
+      })
+      // The graph scrollbar only renders on horizontal overflow: narrow the graph column with the
+      // same handle drag the main flow uses, then require its track to stay hidden — hovering the
+      // scroll body must not light up the self-drawn graph scrollbar.
+      const graphHandle = await page.locator('.col-resize').nth(1).boundingBox()
+      await page.mouse.move(graphHandle.x + graphHandle.width / 2, graphHandle.y + graphHandle.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(graphHandle.x + graphHandle.width / 2 - 200, graphHandle.y + graphHandle.height / 2, { steps: 4 })
+      await page.mouse.up()
+      await page.mouse.move(1, 1)
+      await page.waitForTimeout(100)
+      const graphTrackOpacity = await page.evaluate(() => {
+        const track = document.querySelector('.graph-scrollbar-track')
+        return track === null ? null : getComputedStyle(track).opacity
+      })
+      checks.push({
+        name: `${scheme} hover does not reveal the graph scrollbar`,
+        ok: graphTrackOpacity === '0',
+        detail: { graphTrackOpacity }
+      })
+      await page.close()
+    }
+    await decodePage.close()
+  } finally {
+    await scrollbarBrowser.close()
+  }
   console.log(JSON.stringify({ fixture, checks, results }, null, 2))
   const failed = checks.filter((check) => !check.ok)
   if (failed.length > 0) {

@@ -338,6 +338,10 @@ export function createGitBackedHost(root) {
     'git.status': (params) => statusOf(join(root, params.repo ?? '')),
     'git.commitFiles': (params) => commitFilesOf(join(root, params.repo ?? ''), params.sha),
     'git.diff': (params) => diffOf(join(root, params.repo ?? ''), params),
+    // The visual smoke asserts the write row-menu entries: the fixture advertises the one host
+    // write method the worker probes. The local name rules keep invalid dialog submissions off
+    // the host, so this canned answer only backs the capability probe.
+    'git.fetch': () => ({ ok: true }),
     // The worker's `file.openDiff` forwards here; the panel suite never opens a real editor tab.
     'editor.openDiff': () => ({ opened: true })
   }
