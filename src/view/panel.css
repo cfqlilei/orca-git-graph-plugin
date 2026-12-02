@@ -654,6 +654,46 @@ body.graph-scrolling {
   user-select: none;
 }
 
+/* ---- panel scrollbars (20261202 hover scrollbar plan, REQ-001..REQ-003) ----
+   The four scrolling surfaces share one rule group: a 10px slot, a 6px token-derived thumb that
+   stays transparent until the pointer is over the surface, and a transparent track, so the panel
+   never shows the light classic scrollbar Chromium paints from the system scheme. */
+:is(.upper-body, .lower-body, .row-menu, .search-select-list) {
+  /* Chromium draws ::-webkit-scrollbar only while both standard properties stay auto. */
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar-track,
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border: 2px solid transparent;
+  border-radius: 3px;
+  background-clip: padding-box;
+  min-height: 28px;
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list):hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--orca-muted-foreground, #999) 34%, transparent);
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--orca-muted-foreground, #999) 48%, transparent);
+}
+
+:is(.upper-body, .lower-body, .row-menu, .search-select-list)::-webkit-scrollbar-thumb:active {
+  background-color: color-mix(in srgb, var(--orca-foreground, #ddd) 36%, transparent);
+}
+
 .refs-cell {
   display: flex;
   align-items: center;
