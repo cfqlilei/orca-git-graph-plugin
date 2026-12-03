@@ -12,21 +12,15 @@ export const LANE_PALETTE = {
   dark: ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff']
 }
 
-/** WIP node color per scheme: the fixed sixth color, distinct from every lane color. */
-export const WIP_NODE_COLOR = {
-  light: '#e40014',
-  dark: '#ff6568'
-}
-
 /**
  * Resolve the palette for a color scheme. Unknown schemes fall back to dark (the host's default
  * presentation) instead of yielding an empty palette.
  * @param {string | undefined} scheme 'light' | 'dark'
- * @returns {{lane: string[], wip: string}}
+ * @returns {{lane: string[]}}
  */
 export function paletteFor(scheme) {
   const key = scheme === 'light' ? 'light' : 'dark'
-  return { lane: LANE_PALETTE[key], wip: WIP_NODE_COLOR[key] }
+  return { lane: LANE_PALETTE[key] }
 }
 
 /**

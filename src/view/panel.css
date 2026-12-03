@@ -541,6 +541,14 @@ body.col-resizing * {
   color: var(--orca-muted-foreground, #999);
 }
 
+/* WIP row: dashed outline around the whole row (DP-20261203-01 REQ-001). outline does not take
+   part in the box model, so the grid columns and row height stay untouched; the colour is the
+   host accent token, which sets the row apart from a regular commit row. */
+.table-row.wip {
+  outline: 1px dashed var(--orca-primary, #888);
+  outline-offset: -1px;
+}
+
 .table-row.selected {
   background: color-mix(in srgb, var(--orca-primary, #888) 18%, transparent);
 }
@@ -572,6 +580,15 @@ body.col-resizing * {
   display: block;
   flex: 0 0 auto;
   overflow: visible;
+}
+
+/* WIP node ring: the dashed stroke and its colour live in CSS because the scene only produces hex
+   colours and the panel must use the host accent token. A CSS rule beats the SVG presentation
+   attributes, so it overrides GraphCell's stroke/stroke-width (the scene emits stroke null there). */
+.wip-node {
+  stroke: var(--orca-primary, #888);
+  stroke-width: 1.5px;
+  stroke-dasharray: 2 2;
 }
 
 /* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge.

@@ -5,12 +5,9 @@ export declare const LANE_PALETTE_SIZE: number
 
 export declare const LANE_PALETTE: { light: string[]; dark: string[] }
 
-export declare const WIP_NODE_COLOR: { light: string; dark: string }
-
-/** Resolved palette of one color scheme (lane colors + WIP node color). */
+/** Resolved palette of one color scheme (lane colors only). */
 export interface ScenePalette {
   lane: string[]
-  wip: string
 }
 
 export declare function paletteFor(scheme: string | undefined): ScenePalette

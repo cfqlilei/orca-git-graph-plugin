@@ -548,7 +548,7 @@ export function CommitTable(props: CommitTableProps) {
                 '--refs-link-w': link.current ? '2px' : '1px',
                 '--refs-link-shift': link.current ? '0px' : '0.5px'
               } as CSSProperties)
-        const className = `table-row${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
+        const className = `table-row${row.kind === 'wip' ? ' wip' : ''}${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}

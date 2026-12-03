@@ -80,6 +80,7 @@ export function GraphCell(props: GraphCellProps) {
       {props.row.circles.map((circle, index) => (
         <circle
           key={`c-${index}`}
+          className={circle.className ?? undefined}
           cx={circle.cx}
           cy={circle.cy}
           r={circle.r}
