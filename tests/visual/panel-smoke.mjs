@@ -462,12 +462,13 @@ try {
           linkCount: row.querySelectorAll('.refs-cell > .refs-link').length,
           iconCount: row.querySelectorAll('.refs-cell .badge-primary .refs-status-icon').length,
           linkIsLast: cell !== null && cell.lastElementChild !== null && cell.lastElementChild.classList.contains('refs-link'),
-          link: linkStyle === null ? null : { color: linkStyle.backgroundColor, height: linkStyle.height, top: linkRect === null ? null : linkRect.top, right: linkRect === null ? null : linkRect.right },
+          link: linkStyle === null ? null : { color: linkStyle.backgroundColor, image: linkStyle.backgroundImage, height: linkStyle.height, top: linkRect === null ? null : linkRect.top, right: linkRect === null ? null : linkRect.right },
           primaryTone: primary === null ? [] : [...primary.classList].filter((name) => name.startsWith('badge-') && name !== 'badge-primary'),
-          primary: primaryStyle === null ? null : { color: primaryStyle.borderTopColor, width: primaryStyle.borderTopWidth },
+          primary: primaryStyle === null ? null : { color: primaryStyle.borderTopColor, width: primaryStyle.borderTopWidth, style: primaryStyle.borderTopStyle },
           bridge: bridgeStyle === null ? null : {
             stroke: bridgeStyle.stroke,
             width: bridgeStyle.strokeWidth,
+            dash: bridgeStyle.strokeDasharray,
             top: bridgeRect === null ? null : bridgeRect.top,
             left: bridgeRect === null ? null : bridgeRect.left,
             right: bridgeRect === null ? null : bridgeRect.right
@@ -477,7 +478,8 @@ try {
             left: circleRect === null ? null : circleRect.left
           },
           cellRight: cellRect === null ? null : cellRect.right,
-          boxShadow: getComputedStyle(row).boxShadow
+          boxShadow: getComputedStyle(row).boxShadow,
+          outline: getComputedStyle(row).outlineStyle
         }
       })
       return { rows, headRowCount: document.querySelectorAll('.table-row.head-row').length }
@@ -509,8 +511,8 @@ try {
     checks.push({
       name: `${scheme} refs connector takes its row's lane color`,
       ok:
-        badgeRows.length > 0 &&
-        badgeRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color) &&
+        laneColorRows.length > 0 &&
+        laneColorRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color) &&
         laneColorRows.length > 0 &&
         laneColorRows.every((row) => row.circle !== null && row.link.color === row.circle.color) &&
         otherRows.length > 0 &&
@@ -526,26 +528,40 @@ try {
         wip: badgeRows.filter((row) => row.hasWipBadge).map((row) => ({ sha: row.sha, link: row.link, primary: row.primary }))
       }
     })
+    // WIP row marker (DP-20261203-01 v2 REQ-001 / REQ-002): the WIP row's primary badge and its
+    // connector are dashed in the host accent colour instead of the lane colour, the connector is
+    // pinned to 1px, and the row carries no full-row outline. The WIP node ring stays the fixed
+    // red solid ring (REQ-003), so only the badge and the connector change.
     checks.push({
-      name: `${scheme} checked-out rows draw the 2px lane-color connector`,
+      name: `${scheme} WIP row draws a dashed accent badge and connector`,
+      ok:
+        wipRow !== undefined &&
+        wipRow.primary !== null &&
+        wipRow.primary.style === 'dashed' &&
+        wipRow.primary.width === '1px' &&
+        wipRow.link !== null &&
+        wipRow.link.height === '1px' &&
+        wipRow.link.image.includes('repeating-linear-gradient') &&
+        wipRow.bridge !== null &&
+        wipRow.bridge.dash === '2px, 2px' &&
+        wipRow.bridge.stroke === wipRow.primary.color &&
+        wipRow.outline === 'none',
+      detail: { wip: wipRow }
+    })
+    checks.push({
+      name: `${scheme} checked-out HEAD row draws the 2px lane-color connector`,
       ok:
         headRow !== undefined &&
-        wipRow !== undefined &&
-        currentRows.length === 2 &&
-        [headRow, wipRow].every(
-          (row) =>
-            row.primary !== null &&
-            row.primary.width === '2px' &&
-            row.link !== null &&
-            row.link.height === '2px' &&
-            row.bridge !== null &&
-            row.bridge.width === '2px' &&
-            row.link.color === row.primary.color &&
-            row.link.color === row.bridge.stroke
-        ) &&
+        headRow.primary !== null &&
+        headRow.primary.width === '2px' &&
+        headRow.link !== null &&
+        headRow.link.height === '2px' &&
+        headRow.bridge !== null &&
+        headRow.bridge.width === '2px' &&
+        headRow.link.color === headRow.primary.color &&
+        headRow.link.color === headRow.bridge.stroke &&
         headRow.circle !== null &&
-        headRow.link.color === headRow.circle.color &&
-        wipRow.link.color === headRow.link.color,
+        headRow.link.color === headRow.circle.color,
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
     })
     // Whole-pixel baseline (DP-20261201-05 half-pixel fix): a 1px connector must land on one device
@@ -577,22 +593,26 @@ try {
       }
     })
     // Coexistence (DP-20261201-05 connector + DP-20261201-06 badge status icons): the checked-out
-    // rows carry the branch badge's status icons and the connector at once, and the badge border
-    // stays the 2px lane color — merging the two features must not drop either side.
+    // rows keep the branch badge's status icons and the connector at once. The HEAD row keeps the
+    // 2px lane colour, the WIP row carries its dashed accent badge (DP-20261203-01 v2), so each row
+    // is checked against its own width rule.
     checks.push({
       name: `${scheme} checked-out rows keep status icons beside the connector`,
       ok:
         headRow !== undefined &&
         wipRow !== undefined &&
-        [headRow, wipRow].every(
-          (row) =>
-            row.iconCount === 3 &&
-            row.linkCount === 1 &&
-            row.primary !== null &&
-            row.primary.width === '2px' &&
-            row.link !== null &&
-            row.link.color === row.primary.color
-        ),
+        headRow.iconCount === 3 &&
+        headRow.linkCount === 1 &&
+        headRow.primary !== null &&
+        headRow.primary.width === '2px' &&
+        headRow.link !== null &&
+        headRow.link.color === headRow.primary.color &&
+        wipRow.iconCount === 3 &&
+        wipRow.linkCount === 1 &&
+        wipRow.primary !== null &&
+        wipRow.primary.style === 'dashed' &&
+        wipRow.link !== null &&
+        wipRow.link.image.includes('repeating-linear-gradient'),
       detail: {
         head: { sha: headRow?.sha ?? null, iconCount: headRow?.iconCount ?? null, linkCount: headRow?.linkCount ?? null, primary: headRow?.primary ?? null },
         wip: { sha: wipRow?.sha ?? null, iconCount: wipRow?.iconCount ?? null, linkCount: wipRow?.linkCount ?? null, primary: wipRow?.primary ?? null }
