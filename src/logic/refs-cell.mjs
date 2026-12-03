@@ -10,6 +10,7 @@
 // width from the column and CSS ellipsizes the overflow.
 // DP-20261201-05: the local-branch name set classifies slash-named branches as branches (REQ-008),
 // and badgeFlagsOf derives the status icon facts a branch badge carries (REQ-001..003, REQ-006).
+// DP-20261203-01 v2: the connector's inline variables are one pure function (REQ-002).
 
 /** 'HEAD -> ' arrow prefix length. */
 const ARROW = 'HEAD -> '
@@ -118,6 +119,26 @@ export function badgeFlagsOf(entry, meta) {
     return { head: false, pushed: false, worktree: false }
   }
   return { head: meta.isHead === true, pushed: meta.pushed === true, worktree: meta.worktree === true }
+}
+
+/**
+ * Inline connector style variables of one row (the row's --refs-link family). The WIP row swaps the
+ * lane colour for the host accent token and stays thin so the dashed stroke reads; a current commit
+ * row keeps the lane colour at 2px; every other row is 1px and shifts half a pixel onto one device
+ * row. The caller only asks for a style when the row carries a primary badge.
+ * @param {{kind: 'commit' | 'wip', isHead?: boolean}} row table row view model
+ * @param {string} laneColor lane colour of the row's node
+ * @returns {{'--refs-link': string, '--refs-link-w': string, '--refs-link-shift': string}}
+ */
+export function refsLinkStyleOf(row, laneColor) {
+  const isWip = row.kind === 'wip'
+  const current = row.isHead === true || isWip
+  const thin = isWip || !current
+  return {
+    '--refs-link': isWip ? 'var(--orca-primary, #888)' : laneColor,
+    '--refs-link-w': thin ? '1px' : '2px',
+    '--refs-link-shift': thin ? '0.5px' : '0px'
+  }
 }
 
 /** Shared clip core: over-long text cuts to the first max-1 characters plus an ellipsis. */

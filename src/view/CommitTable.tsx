@@ -22,7 +22,7 @@ import type {
 import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
-import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
+import type { BadgeFlags, RefEntry, RefsLinkStyle } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import {
@@ -105,6 +105,8 @@ export interface CommitTableProps {
   refsViewOf: (row: TableRowVM) => { primary: RefEntry | null; extra: number; flags: BadgeFlags }
   /** Connector state per row (current-row thickness); null without a primary badge. */
   refsLinkOfRow: (row: TableRowVM) => { current: boolean } | null
+  /** Inline connector variables of one row (the row's --refs-link family). */
+  refsLinkStyleOf: (row: TableRowVM, laneColor: string) => RefsLinkStyle
   /** Lane color of one rendered line (the source of every row's connector and badge border color). */
   laneColorOfRow: (index: number) => string
   /** Ref names of an expanded row with their dot tones. */
@@ -535,19 +537,13 @@ export function CommitTable(props: CommitTableProps) {
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
         // Row connector state: every row with a primary badge paints its connector and badge border
-        // in its own node's lane color; the checked-out row draws them 2px, the rest 1px. The 1px
-        // rows also shift both segments half a pixel down, so the line lands on one whole device row
-        // instead of straddling two at 50% opacity.
+        // in its own node's lane color (the refs-cell pure function decides the per-row variables:
+        // the checked-out row draws 2px, the WIP row uses the host accent dashed, the rest 1px).
         const link = props.refsLinkOfRow(row)
         const rowStyle: CSSProperties =
           link === null
             ? template
-            : ({
-                ...template,
-                '--refs-link': props.laneColorOfRow(index),
-                '--refs-link-w': link.current ? '2px' : '1px',
-                '--refs-link-shift': link.current ? '0px' : '0.5px'
-              } as CSSProperties)
+            : { ...template, ...props.refsLinkStyleOf(row, props.laneColorOfRow(index)) }
         const className = `table-row${row.kind === 'wip' ? ' wip' : ''}${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">

@@ -31,6 +31,13 @@ export declare function primaryRefOf(refs: string[], localBranches: ReadonlySet<
 export declare function extraRefCount(refs: string[], localBranches: ReadonlySet<string>): number
 export declare function fullRefsOf(refs: string[], localBranches: ReadonlySet<string>): string[]
 export declare function badgeFlagsOf(entry: RefEntry | null, meta: BranchMeta | null): BadgeFlags
+/** Inline connector variables of one row (the row's --refs-link family). */
+export interface RefsLinkStyle {
+  '--refs-link': string
+  '--refs-link-w': string
+  '--refs-link-shift': string
+}
+export declare function refsLinkStyleOf(row: { kind: 'commit' | 'wip'; isHead?: boolean }, laneColor: string): RefsLinkStyle
 /** Width-budget truncation in width units (CJK = 2), shared with the autofit scale. */
 export declare function clipTextByUnits(text: string, maxUnits: number): string
 export declare const LABEL_MAX_CHARS: number

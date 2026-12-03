@@ -3,10 +3,7 @@
 // index-compatible so a colorIndex means the same lane in light and dark.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LANE_PALETTE, LANE_PALETTE_SIZE, laneColorOf, paletteFor } from '../src/graph/palette.mjs'
-
-/** Module namespace, read dynamically so a deleted export is observable (TC-003-3). */
-const paletteModule = await import('../src/graph/palette.mjs')
+import { LANE_PALETTE, LANE_PALETTE_SIZE, laneColorOf, paletteFor, WIP_NODE_COLOR } from '../src/graph/palette.mjs'
 
 /** Strict #rrggbb literal. */
 const HEX = /^#[0-9a-f]{6}$/
@@ -38,19 +35,22 @@ test('TC-011-3 异常：colorIndex 取 5/6 取模回到 0/1', () => {
   assert.equal(laneColorOf(palette, 0), LANE_PALETTE.dark[0])
 })
 
-test('TC-003-1 正常：paletteFor 只返回当前主题的泳道色，无 wip 字段', () => {
-  const light = paletteFor('light')
-  assert.deepEqual(light.lane, LANE_PALETTE.light)
-  assert.equal('wip' in light, false, 'WIP 红已不再进色板')
-  const dark = paletteFor('dark')
-  assert.deepEqual(dark.lane, LANE_PALETTE.dark)
-  assert.equal('wip' in dark, false, 'WIP 红已不再进色板')
-  // Unknown scheme falls back to dark (the host default presentation), never to an empty palette
-  const unknown = paletteFor('unknown')
-  assert.deepEqual(unknown.lane, LANE_PALETTE.dark)
-  assert.equal('wip' in unknown, false, '回退主题同样不得带 wip 键')
+test('TC-003-1 正常：WIP 红常量明暗两套 hex，且均在五泳道色之外', () => {
+  assert.deepEqual(WIP_NODE_COLOR, { light: '#e40014', dark: '#ff6568' })
+  for (const scheme of ['light', 'dark']) {
+    assert.match(WIP_NODE_COLOR[scheme], HEX, `${scheme} WIP 色应为 #rrggbb：${WIP_NODE_COLOR[scheme]}`)
+    assert.equal(LANE_PALETTE[scheme].includes(WIP_NODE_COLOR[scheme]), false, `${scheme} WIP 色不得与泳道色重复`)
+  }
 })
 
-test('TC-003-3 异常：WIP_NODE_COLOR 常量已从模块删除', () => {
-  assert.equal('WIP_NODE_COLOR' in paletteModule, false, 'WIP_NODE_COLOR 导出应已删除')
+test('TC-003-2 边界：paletteFor 返回 lane 与 wip，未知主题回退深色', () => {
+  for (const [scheme, key] of [
+    ['light', 'light'],
+    ['dark', 'dark'],
+    ['unknown', 'dark']
+  ]) {
+    const palette = paletteFor(scheme)
+    assert.deepEqual(palette.lane, LANE_PALETTE[key])
+    assert.equal(palette.wip, WIP_NODE_COLOR[key], `${scheme} 应取 ${key} 的 WIP 色`)
+  }
 })

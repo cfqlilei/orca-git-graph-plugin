@@ -27,8 +27,6 @@ export interface SceneCircle {
   r: number
   fill: string | null
   stroke: string | null
-  /** CSS class hook of the circle (`wip-node` on the WIP ring), null for every other node. */
-  className: string | null
   opacity: number
 }
 
@@ -56,9 +54,10 @@ export interface SceneLine {
   links?: Array<{ fromLane: number; toLane: number; colorIndex: number }>
 }
 
-/** Scene palette (lane colors only). */
+/** Scene palette (lane colors plus the WIP ring color). */
 export interface ScenePalette {
   lane: string[]
+  wip: string
 }
 
 /** One row's SVG viewBox: the row's own rowPx band of the scene's y space. */

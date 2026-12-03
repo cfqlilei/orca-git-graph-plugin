@@ -541,14 +541,6 @@ body.col-resizing * {
   color: var(--orca-muted-foreground, #999);
 }
 
-/* WIP row: dashed outline around the whole row (DP-20261203-01 REQ-001). outline does not take
-   part in the box model, so the grid columns and row height stay untouched; the colour is the
-   host accent token, which sets the row apart from a regular commit row. */
-.table-row.wip {
-  outline: 1px dashed var(--orca-primary, #888);
-  outline-offset: -1px;
-}
-
 .table-row.selected {
   background: color-mix(in srgb, var(--orca-primary, #888) 18%, transparent);
 }
@@ -580,15 +572,6 @@ body.col-resizing * {
   display: block;
   flex: 0 0 auto;
   overflow: visible;
-}
-
-/* WIP node ring: the dashed stroke and its colour live in CSS because the scene only produces hex
-   colours and the panel must use the host accent token. A CSS rule beats the SVG presentation
-   attributes, so it overrides GraphCell's stroke/stroke-width (the scene emits stroke null there). */
-.wip-node {
-  stroke: var(--orca-primary, #888);
-  stroke-width: 1.5px;
-  stroke-dasharray: 2 2;
 }
 
 /* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge.
@@ -767,6 +750,25 @@ body.graph-scrolling {
   gap: 3px;
   border-color: var(--refs-link, currentColor);
   border-width: var(--refs-link-w, 1px);
+}
+
+/* WIP row: the primary badge border, the cell segment and the bridge turn dashed in the host
+   accent colour, so the working-changes row reads apart from a commit row without a whole-row
+   outline (DP-20261203-01 v2 REQ-001 / REQ-002). The row overrides --refs-link inline, so all
+   three share one colour; the standalone WIP text badge is not a primary badge and stays solid. */
+.table-row.wip .badge-primary {
+  border-style: dashed;
+}
+
+/* The cell segment paints with background, not border: a repeating gradient is the dashed
+   equivalent that keeps the 1px line on whole device rows (DP-20261203-01 v2 REQ-002). */
+.table-row.wip .refs-link {
+  background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 2px, transparent 2px 4px);
+}
+
+/* The bridge continues the same dashed connector across the grid gap (SVG dasharray paints it). */
+.table-row.wip .refs-bridge {
+  stroke-dasharray: 2 2;
 }
 
 /* Label of the primary badge: the one shrinking/clipping part of the badge */

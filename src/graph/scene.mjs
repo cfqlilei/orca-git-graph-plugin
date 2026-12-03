@@ -6,7 +6,7 @@
 //   lane -> row bottom, with the target lane's color and opacity (one edge, one color)
 // - a node slot draws its arm segments up to the circle border (one per side present in its arm
 //   mask) and its circle; plain commits are solid, merge/fork rings stroke their lane color, and
-//   the WIP ring carries the 'wip-node' class whose paint comes from panel CSS (--orca-primary)
+//   the WIP ring strokes the built-in WIP red; the vertical arms always keep the lane color
 // - a line slot carries vertical arms only: either side draws the full row segment, so adjacent
 //   rows tile without a seam (no cross-lane arm or next-row stub remains)
 // - every path and circle of a non-target lane takes the dim opacity when dimExceptLane is set
@@ -36,11 +36,11 @@ const RING_CHARS = new Set(['◎', '○'])
  * Build the SVG scene for a glyph line sequence.
  * @param {Array<{kind: string, sha?: string, slots: Array<{char: string, colorIndex: number, mask?: number} | null>, links?: Array<{fromLane: number, toLane: number, colorIndex: number}>}>} lines glyph lines
  * @param {{slotPx: number}} geo lane tier geometry (slot width only; the line width stays 1)
- * @param {{lane: string[]}} palette resolved theme palette
+ * @param {{lane: string[], wip: string}} palette resolved theme palette
  * @param {{dimExceptLane?: number}} [opts] refs highlight: every other lane takes dimOpacity
  * @returns {{width: number, height: number, laneCount: number, rows: Array<{y: number,
  *   paths: Array<{d: string, color: string, strokeWidth: number, opacity: number}>,
- *   circles: Array<{cx: number, cy: number, r: number, fill: string | null, stroke: string | null, className: string | null, opacity: number}>}>}}
+ *   circles: Array<{cx: number, cy: number, r: number, fill: string | null, stroke: string | null, opacity: number}>}>}}
  */
 /**
  * One row's SVG viewBox: the row's own 24px band of the scene's y space.
@@ -122,8 +122,7 @@ export function sceneOf(lines, geo, palette, opts = {}) {
           cy: bendY,
           r: SCENE_GEOMETRY.nodeRadius,
           fill: ring ? null : color,
-          stroke: ring && !isWipNode ? color : null,
-          className: isWipNode ? 'wip-node' : null,
+          stroke: ring ? (isWipNode ? palette.wip : color) : null,
           opacity
         })
         continue

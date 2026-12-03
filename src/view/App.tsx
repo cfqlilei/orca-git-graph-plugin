@@ -11,7 +11,7 @@ import { rowsOf } from '../state/rows.mjs'
 import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes, laneOfSha } from '../logic/lane-layout.mjs'
 import { laneColorOf, paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
-import { fullRefsOf, primaryRefOf } from '../logic/refs-cell.mjs'
+import { fullRefsOf, primaryRefOf, refsLinkStyleOf } from '../logic/refs-cell.mjs'
 import { WIDTH_PRESETS } from '../logic/table-metrics.mjs'
 import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
 import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs'
@@ -540,6 +540,7 @@ export function App(props: AppProps) {
                   }}
                   refsViewOf={refsViewOf}
                   refsLinkOfRow={refsLinkOfRow}
+                  refsLinkStyleOf={refsLinkStyleOf}
                   laneColorOfRow={laneColorOfRow}
                   expandedRefsOf={expandedRefsOf}
                   onRowSelect={(sha) => void controller.rowPress(sha)}

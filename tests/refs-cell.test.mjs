@@ -9,7 +9,8 @@ import {
   extraRefCount,
   fullRefsOf,
   LABEL_MAX_CHARS,
-  primaryRefOf
+  primaryRefOf,
+  refsLinkStyleOf
 } from '../src/logic/refs-cell.mjs'
 
 /** Local branch names the classification consults (DP-20261201-05 REQ-008). */
@@ -150,4 +151,37 @@ test('TC-002-6 异常：tag、远端与游离 HEAD entry 恒无图标；entry �
   assert.deepEqual(badgeFlagsOf({ kind: 'branch', label: 'main', tone: 'accent' }, null), none)
   assert.deepEqual(badgeFlagsOf({ kind: 'branch', label: 'main', tone: 'accent' }, meta), { head: true, pushed: true, worktree: true })
   assert.deepEqual(badgeFlagsOf({ kind: 'head', label: 'main', tone: 'accent' }, { isHead: false, pushed: false, worktree: false }), none)
+})
+
+// ---- DP-20261203-01 v2 (REQ-002): the connector's inline variables move into one pure function.
+// The WIP row overrides the lane colour with the host accent token and stays thin so the dashed
+// stroke reads; a current commit row keeps the lane colour at 2px; every other row is 1px. ----
+
+test('TC-003-1 正常：WIP 行连接线取 accent token、1px 并半像素下移', () => {
+  assert.deepEqual(refsLinkStyleOf({ kind: 'wip', isHead: false }, '#ffb000'), {
+    '--refs-link': 'var(--orca-primary, #888)',
+    '--refs-link-w': '1px',
+    '--refs-link-shift': '0.5px'
+  })
+})
+
+test('TC-003-2 边界：HEAD 提交行 2px 不下移，普通行 1px 半像素下移，颜色均取泳道色', () => {
+  assert.deepEqual(refsLinkStyleOf({ kind: 'commit', isHead: true }, '#ffb000'), {
+    '--refs-link': '#ffb000',
+    '--refs-link-w': '2px',
+    '--refs-link-shift': '0px'
+  })
+  assert.deepEqual(refsLinkStyleOf({ kind: 'commit', isHead: false }, '#dc267f'), {
+    '--refs-link': '#dc267f',
+    '--refs-link-w': '1px',
+    '--refs-link-shift': '0.5px'
+  })
+})
+
+test('TC-003-3 异常：isHead 缺失时按非当前行处理且不抛错', () => {
+  assert.deepEqual(refsLinkStyleOf({ kind: 'commit' }, '#994f00'), {
+    '--refs-link': '#994f00',
+    '--refs-link-w': '1px',
+    '--refs-link-shift': '0.5px'
+  })
 })
