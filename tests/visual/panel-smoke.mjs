@@ -543,7 +543,7 @@ try {
         wipRow.link.height === '1px' &&
         wipRow.link.image.includes('repeating-linear-gradient') &&
         wipRow.bridge !== null &&
-        wipRow.bridge.dash === '2px, 2px' &&
+        wipRow.bridge.dash === '3px, 2px' &&
         wipRow.bridge.stroke === wipRow.primary.color &&
         wipRow.outline === 'none',
       detail: { wip: wipRow }

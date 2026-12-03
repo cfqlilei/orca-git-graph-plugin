@@ -761,14 +761,16 @@ body.graph-scrolling {
 }
 
 /* The cell segment paints with background, not border: a repeating gradient is the dashed
-   equivalent that keeps the 1px line on whole device rows (DP-20261203-01 v2 REQ-002). */
+   equivalent that keeps the 1px line on whole device rows (DP-20261203-01 v2 REQ-002). The 3/2
+   rhythm matches what Chromium derives for the badge's own 1px dashed border, so the segment and
+   the badge edge read as one dashed line. */
 .table-row.wip .refs-link {
-  background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 2px, transparent 2px 4px);
+  background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 3px, transparent 3px 5px);
 }
 
 /* The bridge continues the same dashed connector across the grid gap (SVG dasharray paints it). */
 .table-row.wip .refs-bridge {
-  stroke-dasharray: 2 2;
+  stroke-dasharray: 3 2;
 }
 
 /* Label of the primary badge: the one shrinking/clipping part of the badge */
