@@ -12,10 +12,9 @@ import { buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Dark-scheme palette stub: distinguishable color per lane index. */
+/** Dark-scheme palette stub: distinguishable color per lane index (lane colors only, plan TC-002-3). */
 const PALETTE = {
-  lane: ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff'],
-  wip: '#ff6568'
+  lane: ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff']
 }
 
 /** A commit line whose non-null lanes are plain-commit nodes (up+down arms). */
@@ -83,7 +82,7 @@ test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆
   const row = scene.rows[0]
   assert.equal(row.y, 0, '首行 y = 0')
   // Node: lane center x, row top + 12, r 3.5, filled with the lane color
-  assert.deepEqual(row.circles, [{ cx: 5.5, cy: 12, r: 3.5, fill: PALETTE.lane[0], stroke: null, opacity: 1 }])
+  assert.deepEqual(row.circles, [{ cx: 5.5, cy: 12, r: 3.5, fill: PALETTE.lane[0], stroke: null, className: null, opacity: 1 }])
   assert.equal(row.paths.length, 2, '节点双臂两段：上臂止于圆边框，下臂从圆边框到行底')
   const [up, down] = row.paths
   assert.equal(up.d, 'M 5.5 0 L 5.5 8.5', '上臂止于圆点边框（圆心上方 r=3.5）')
@@ -167,7 +166,7 @@ test('TC-001-3 异常：dimExceptLane 指向不存在的泳道 → 全部泳道�
   assert.equal(dimmed.rows[0].circles.find((circle) => circle.cx === 5.5).opacity, SCENE_GEOMETRY.dimOpacity)
 })
 
-test('TC-001 附带：WIP 节点为空心环取固定 WIP 色，merge 节点为空心环，普通节点实心', () => {
+test('TC-002-1 正常：WIP 节点带 wip-node 类且描边交给 CSS，竖臂取泳道色', () => {
   const lines = [
     { kind: 'wip', sha: 'WIP', slots: [{ char: '○', colorIndex: 0, mask: 2 }] },
     { kind: 'commit', sha: 'm', slots: [{ char: '◎', colorIndex: 1, mask: 3 }] },
@@ -176,12 +175,16 @@ test('TC-001 附带：WIP 节点为空心环取固定 WIP 色，merge 节点为�
   const scene = sceneOf(lines, { slotPx: 11 }, PALETTE)
   const wipCircle = scene.rows[0].circles[0]
   assert.equal(wipCircle.fill, null, 'WIP 节点为空心环')
-  assert.equal(wipCircle.stroke, PALETTE.wip, 'WIP 节点取固定 WIP 色')
+  assert.equal(wipCircle.stroke, null, 'WIP 环描边由 CSS 类覆盖，场景不再取色')
+  assert.equal(wipCircle.className, 'wip-node', 'WIP 环应带 wip-node 类')
   assert.deepEqual(scene.rows[0].paths[0].d, 'M 5.5 15.5 L 5.5 24', 'WIP 无上臂：竖线只从圆边框向下')
+  assert.equal(scene.rows[0].paths[0].color, PALETTE.lane[0], 'WIP 竖臂取所在泳道色')
   const mergeCircle = scene.rows[1].circles[0]
   assert.equal(mergeCircle.fill, null, 'merge 节点为空心环')
   assert.equal(mergeCircle.stroke, PALETTE.lane[1], 'merge 环与所在泳道同色')
+  assert.equal(mergeCircle.className, null, 'merge 环不带 WIP 类')
   assert.equal(scene.rows[2].circles[0].fill, PALETTE.lane[2], '普通节点实心取泳道色')
+  assert.equal(scene.rows[2].circles[0].className, null, '普通节点不带 WIP 类')
 })
 
 // ---- DP-20261201-06 (REQ-001): the node's own vertical stops on the circle border. A hollow ring
