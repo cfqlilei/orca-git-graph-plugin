@@ -58,8 +58,10 @@ test('TC-103-2 technical fields are unaffected by the translation', () => {
 
 // ---- TC-007 (REQ-006): the capability surface and version track the editor-open-diff feature ----
 
-test('TC-007-1 正常：workspace:write 能力、0.4.0 版本与含 API 1.15 的 engines 门槛', () => {
-  assert.equal(manifest.version, '0.4.0')
+test('TC-007-1 正常：workspace:write 能力、语义化版本与含 API 1.15 的 engines 门槛', () => {
+  // Why: release bumps the manifest every tag; pinning one literal version here turned every
+  // release into a red suite. The shape is what matters, not the number.
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'version must be semver X.Y.Z')
   assert.equal(manifest.engines.orca, '>=1.4.286')
   assert.equal(
     manifest.capabilities.some((capability) => capability.kind === 'workspace:write'),
@@ -85,8 +87,8 @@ test('TC-103-3 the gate detects Chinese in any checked static field', () => {
 
 // ---- DP-20261201-11 (REQ-017): the executable-action release track ----
 
-test('TC-012-1 正常：0.4.0 版本、engines 覆盖 API 1.15 地板、capabilities 含 workspace:write', () => {
-  assert.equal(manifest.version, '0.4.0')
+test('TC-012-1 正常：语义化版本、engines 覆盖 API 1.15 地板、capabilities 含 workspace:write', () => {
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/, 'version must be semver X.Y.Z')
   assert.equal(manifest.engines.orca, '>=1.4.286')
   assert.equal(
     manifest.capabilities.some((capability) => capability.kind === 'workspace:write'),
