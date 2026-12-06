@@ -718,7 +718,7 @@ try {
     // Branch badge status icons (DP-20261201-05, TC-007-1/2): cloud → check → folder inside the
     // main badge and the WIP row's badge, each a currentColor stroke SVG with no text node; the
     // slash-named long branch is a local branch (accent) without any status icon.
-    const worktreeTitle = `Worktree: ${await realpath(fixture)}`
+    const worktreeTitle = 'Worktree'
     const refsIcons = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.table-row')]
       const badgesOf = (row) => [...row.querySelectorAll('.refs-cell .badge-primary')]
@@ -1507,11 +1507,12 @@ try {
     await page.waitForTimeout(450)
     const rerenderGeometry = await followRows()
     const rerenderPick = pickFollowRow(rerenderGeometry)
-    // A row 30..100px below the anchor row that stays inside the shrunk body and whose top clears
-    // the sticky table head (24px), so the press neither scrolls the list nor lands on the header.
+    // A row 30..100px below the anchor row once the list sits at the pick's anchor scroll position;
+    // its top clears the sticky table head (24px) and the row stays inside the shrunk body, so the
+    // press neither scrolls the list nor lands on the header.
     const pressRow = rerenderGeometry.rows.find((row) => {
-      const delta = row.topOffset - (rerenderPick?.scrollTop ?? 0)
-      return delta >= 30 && delta <= 100 && row.topOffset + 24 <= rerenderGeometry.clientHeight - 6
+      const atAnchorTop = row.topOffset - (rerenderPick?.scrollTop ?? 0)
+      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 24 <= rerenderGeometry.clientHeight - 6
     })
     if (rerenderPick === undefined || pressRow === undefined) {
       throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
