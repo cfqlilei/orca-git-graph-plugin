@@ -9,9 +9,11 @@
 // visible-column list. The graph column may narrow below its lane content width: one scroll state
 // translates every row's SVG, and a zero-height sticky overlay row on the same grid template paints
 // the hover scrollbar (20261201 graph column narrow/scroll plan). Vertical scrolling of the upper
-// region auto-follows the first visible row's node: when that node is clipped out of the graph
-// column, an ease-out animation moves the same scroll state until the node sits in the column
-// center, and manual thumb/wheel/keyboard input cancels it (DP-20261201-10).
+// region auto-follows the node of the row crossing the viewport's quarter line (a quarter down the
+// container, so the followed row is the one being read, not the one leaving the viewport): when that
+// node is clipped out of the graph column, an ease-out animation moves the same scroll state until
+// the node sits in the column center, and manual thumb/wheel/keyboard input cancels it
+// (DP-20261201-10, DP-20261206-02).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
@@ -27,6 +29,7 @@ import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-auto
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import {
   GRAPH_FOLLOW_MS,
+  graphAnchorLine,
   graphEaseOut,
   graphFollowTarget,
   graphNodeVisible,
@@ -167,9 +170,9 @@ export function CommitTable(props: CommitTableProps) {
   const followShaRef = useRef<string | null>(null)
   /** Pending scroll-coalescing frame of the vertical scroll listener; null while idle. */
   const scrollRafRef = useRef<number | null>(null)
-  /** Row index of the last first-visible row; the next scroll adjusts from it instead of scanning all. */
+  /** Row index of the last anchor row (the row crossing the viewport's quarter line); the next scroll adjusts from it instead of scanning all. */
   const firstRowIndexRef = useRef(0)
-  /** Line index of every rendered row sha (the first visible row maps to its scene row). */
+  /** Line index of every rendered row sha (the anchor row maps to its scene row). */
   const lineIndexBySha = useMemo(() => {
     const map = new Map<string, number>()
     props.lines.forEach((line, index) => {
@@ -222,7 +225,7 @@ export function CommitTable(props: CommitTableProps) {
   const followRenderRef = useRef({ scene: props.scene, graphWidth, graphMaxScroll, lineIndexBySha })
   followRenderRef.current = { scene: props.scene, graphWidth, graphMaxScroll, lineIndexBySha }
 
-  // A new row set invalidates the remembered first-visible index; the next scroll rescans from the
+  // A new row set invalidates the remembered anchor-row index; the next scroll rescans from the
   // first row again. The scroll listener itself stays untouched (row changes are not scrolls).
   useEffect(() => {
     firstRowIndexRef.current = 0
@@ -252,12 +255,13 @@ export function CommitTable(props: CommitTableProps) {
   }
 
   /**
-   * Follow the first visible upper row: find the first row whose bottom crosses the scroll
-   * container's top edge (the anchor-row rule of the load compensation), map its sha to the scene
-   * node and pan the graph when that node is clipped out of the column. A state without overflow,
-   * rows or a node circle simply has nothing to follow.
+   * Follow the anchor row: the first row whose bottom crosses the viewport's quarter line
+   * (graphAnchorLine). The load compensation keeps its own top-edge rule (App.recordAnchor) — the
+   * follow row and the compensated row are no longer the same row, so neither may be re-used for the
+   * other. Map its sha to the scene node and pan the graph when that node is clipped out of the
+   * column. A state without overflow, rows or a node circle simply has nothing to follow.
    */
-  function followTopRow(): void {
+  function followAnchorRow(): void {
     const viewport = props.viewportRef.current
     const table = rootRef.current
     const { scene, graphWidth: currentGraphWidth, graphMaxScroll: currentMaxScroll, lineIndexBySha: currentLineIndexBySha } =
@@ -269,18 +273,18 @@ export function CommitTable(props: CommitTableProps) {
     if (rowNodes.length === 0) {
       return
     }
-    const containerTop = viewport.getBoundingClientRect().top
+    const anchorLine = graphAnchorLine(viewport.getBoundingClientRect().top, viewport.clientHeight)
     let index = Math.min(Math.max(firstRowIndexRef.current, 0), rowNodes.length - 1)
     // Adjust from the previously hit row: a scroll usually moves by a few rows, so neither loop
     // rescans the whole table.
-    while (index > 0 && rowNodes[index - 1].getBoundingClientRect().bottom > containerTop) {
+    while (index > 0 && rowNodes[index - 1].getBoundingClientRect().bottom > anchorLine) {
       index -= 1
     }
-    while (index < rowNodes.length - 1 && rowNodes[index].getBoundingClientRect().bottom <= containerTop) {
+    while (index < rowNodes.length - 1 && rowNodes[index].getBoundingClientRect().bottom <= anchorLine) {
       index += 1
     }
     firstRowIndexRef.current = index
-    if (rowNodes[index].getBoundingClientRect().bottom <= containerTop) {
+    if (rowNodes[index].getBoundingClientRect().bottom <= anchorLine) {
       return
     }
     const sha = rowNodes[index].dataset.rowSha
@@ -293,7 +297,7 @@ export function CommitTable(props: CommitTableProps) {
       return
     }
     if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, circle.r)) {
-      // The new top node already fits: an animation started for another row would keep moving
+      // The new anchor node already fits: an animation started for another row would keep moving
       // toward that row's center and clip this node, so it is dropped; the same row's animation
       // may run on and settle at the column center.
       if (followShaRef.current !== sha) {
@@ -325,7 +329,7 @@ export function CommitTable(props: CommitTableProps) {
       }
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null
-        followTopRow()
+        followAnchorRow()
       })
     }
     viewport.addEventListener('scroll', onScroll, { passive: true })
@@ -337,7 +341,7 @@ export function CommitTable(props: CommitTableProps) {
       }
       cancelFollow()
     }
-    // followTopRow reads the render values through followRenderRef and the scroll position through
+    // followAnchorRow reads the render values through followRenderRef and the scroll position through
     // graphScrollRef, so only the listener's own preconditions belong in the dependencies.
   }, [props.viewportRef, graphMaxScroll, props.loading, props.empty])
   // Wheel over a graph cell pans the graph horizontally instead of scrolling the list; the native

@@ -3,6 +3,10 @@ export declare const GRAPH_THUMB_MIN_PX: number
 
 export declare const GRAPH_FOLLOW_MS: number
 
+export declare const GRAPH_ANCHOR_RATIO: number
+
+export declare function graphAnchorLine(containerTop: number, clientHeight: number): number
+
 export declare function graphScrollMax(contentWidth: number, columnWidth: number): number
 
 export declare function graphOffsetOf(contentWidth: number, columnWidth: number, scrollLeft: number): number

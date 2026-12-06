@@ -8,6 +8,24 @@ export const GRAPH_THUMB_MIN_PX = 16
 /** Auto-follow animation duration (ms) for the graph column's vertical-scroll following. */
 export const GRAPH_FOLLOW_MS = 200
 
+/** Anchor-line share of the upper viewport height: the follow anchors on the row crossing this share
+ * below the container's top edge (0.25 = a quarter down). */
+export const GRAPH_ANCHOR_RATIO = 0.25
+
+/**
+ * Vertical anchor line of the upper scroll viewport. The follow anchors on the first row whose bottom
+ * crosses it: a quarter down the container reads as the row being read, while the top edge anchored
+ * on a row that was already leaving the viewport. A non-finite height counts as 0 (line at the top
+ * edge) and a negative one clamps to it.
+ * @param {number} containerTop viewport top edge (px, client coordinates)
+ * @param {number} clientHeight viewport visible height (px)
+ * @returns {number} anchor line (px, client coordinates)
+ */
+export function graphAnchorLine(containerTop, clientHeight) {
+  const height = Number.isFinite(clientHeight) ? Math.max(clientHeight, 0) : 0
+  return containerTop + height * GRAPH_ANCHOR_RATIO
+}
+
 /**
  * Clamp a scroll position into [0, max]; a non-finite value counts as 0.
  * @param {number} scrollLeft requested scroll position (px)
