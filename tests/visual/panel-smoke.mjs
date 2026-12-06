@@ -6,7 +6,7 @@
 // in DP-20261130-04). Any failed check makes the script exit non-zero after printing the results.
 // Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
 import { execFile } from 'node:child_process'
-import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
