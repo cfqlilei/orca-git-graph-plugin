@@ -1324,8 +1324,9 @@ try {
       await page.waitForTimeout(150)
     }
     // TC-007-1: the anchor row's clipped node is centered by the animation; the vertical scroll
-    // position and the thumb/aria pairing stay untouched. The landing puts the row's bottom 9px below
-    // the anchor line, leaving room for the 6px scroll of the next check.
+    // position and the thumb/aria pairing stay untouched. The landing scrolls 8px less than the
+    // anchor position, so the row's bottom sits 9px below the anchor line and the next check's 6px
+    // scroll keeps the same row as the anchor.
     await dragGraphHandle(-200)
     await page.evaluate(() => {
       document.querySelector('.upper-region').style.flex = '0 0 140px'
@@ -1340,7 +1341,7 @@ try {
     const followTarget = Math.min(Math.max(followPick.nodeX - followGeometry.cellWidth / 2, 0), followGeometry.valueMax)
     await page.evaluate((top) => {
       document.querySelector('.upper-body').scrollTop = top
-    }, followPick.scrollTop + 8)
+    }, followPick.scrollTop - 8)
     await page.waitForTimeout(450)
     const followed = await followState()
     checks.push({
@@ -1353,7 +1354,7 @@ try {
         followed.circle.right <= followed.cell.right + 0.5 &&
         Math.abs(followed.offset + followTarget) <= 0.6 &&
         Math.abs(followed.valueNow + followed.offset) <= 0.01 &&
-        Math.abs(followed.scrollTop - (followPick.scrollTop + 8)) <= 0.5,
+        Math.abs(followed.scrollTop - (followPick.scrollTop - 8)) <= 0.5,
       detail: { maxVertical: followGeometry.maxVertical, pick: followPick, target: followTarget, followed }
     })
     // TC-007-2: an unchanged anchor row must keep the offset; the 6px scroll leaves the row's bottom
