@@ -1239,11 +1239,12 @@ try {
         switchedBack.overlay === 0,
       detail: { before: switchBefore, switched, switchedBack }
     })
-    // Graph auto-follow (DP-20261201-10, TC-007): narrowing the graph column and compressing the
-    // upper region gives the list a real vertical range; a vertical scroll must then ease the graph
-    // until the first visible row's node fully fits the column, a fitting node must keep the offset,
-    // a manual wheel must take over mid-animation and the next vertical scroll must re-engage the
-    // follow. The graph width, region height and scrollTop are restored before the later checks.
+    // Graph auto-follow (DP-20261201-10, DP-20261206-02, TC-007): narrowing the graph column and
+    // compressing the upper region gives the list a real vertical range; a vertical scroll must then
+    // ease the graph until the anchor row's node (the first row whose bottom crosses the viewport's
+    // quarter line) fully fits the column, an unchanged anchor row must keep the offset, a manual
+    // wheel must take over mid-animation and the next vertical scroll must re-engage the follow. The
+    // graph width, region height and scrollTop are restored before the later checks.
     const followState = () =>
       page.evaluate(() => {
         const body = document.querySelector('.upper-body')
@@ -1252,25 +1253,28 @@ try {
         const cellRect = document.querySelector('.table-row .graph-cell').getBoundingClientRect()
         const svg = document.querySelector('.table-row .graph-cell svg')
         const offset = Math.round(new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41 * 100) / 100
-        // First visible row, the same rule as the load anchor: the first row whose bottom crosses
-        // the scroll container's top edge.
-        const topRow = [...document.querySelectorAll('.table-row[data-row-sha]')].find(
-          (row) => row.getBoundingClientRect().bottom > bodyTop
+        // Anchor row, the follow's rule: the first row whose bottom crosses the viewport's quarter
+        // line. The load compensation keeps its own top-edge rule and may pick another row.
+        const anchorY = bodyTop + body.clientHeight * 0.25
+        const anchorRow = [...document.querySelectorAll('.table-row[data-row-sha]')].find(
+          (row) => row.getBoundingClientRect().bottom > anchorY
         ) ?? null
-        const circle = topRow === null ? null : topRow.querySelector('.graph-cell svg circle')
+        const circle = anchorRow === null ? null : anchorRow.querySelector('.graph-cell svg circle')
         const circleRect = circle === null ? null : circle.getBoundingClientRect()
         return {
           scrollTop: body.scrollTop,
+          clientHeight: body.clientHeight,
           valueNow: thumb === null ? null : Number(thumb.getAttribute('aria-valuenow')),
           valueMax: thumb === null ? null : Number(thumb.getAttribute('aria-valuemax')),
           offset,
           cell: { left: cellRect.left, right: cellRect.right, width: cellRect.width },
-          topSha: topRow === null ? null : topRow.dataset.rowSha,
+          anchorSha: anchorRow === null ? null : anchorRow.dataset.rowSha,
           circle: circleRect === null ? null : { left: circleRect.left, right: circleRect.right }
         }
       })
-    // Every row's scrollTop-to-top position plus its node geometry in content coordinates. The node
-    // position removes the current SVG offset, so the same probe works on the unfollowed artifact.
+    // Every row's anchor scroll position (the scrollTop that puts its bottom 1px below the anchor
+    // line) plus its node geometry in content coordinates. The node position removes the current SVG
+    // offset, so the same probe works on the unfollowed artifact.
     const followRows = () =>
       page.evaluate(() => {
         const body = document.querySelector('.upper-body')
@@ -1282,28 +1286,33 @@ try {
         const thumb = document.querySelector('.graph-scrollbar-thumb')
         return {
           cellWidth: cellRect.width,
+          clientHeight: body.clientHeight,
           valueMax: thumb === null ? 0 : Number(thumb.getAttribute('aria-valuemax')),
           maxVertical: body.scrollHeight - body.clientHeight,
           rows: [...document.querySelectorAll('.table-row[data-row-sha]')].map((row) => {
             const rect = row.getBoundingClientRect()
             const circleRect = row.querySelector('.graph-cell svg circle')?.getBoundingClientRect() ?? null
+            const topOffset = rect.top - bodyTop
+            const bottomOffset = rect.bottom - bodyTop
             return {
               sha: row.dataset.rowSha,
-              scrollTop: scrollTop + (rect.top - bodyTop) + 1,
+              scrollTop: scrollTop + bottomOffset - body.clientHeight * 0.25 - 1,
+              topOffset,
+              bottomOffset,
               nodeX: circleRect === null ? null : circleRect.left + circleRect.width / 2 - cellRect.left - offset,
               radius: circleRect === null ? null : circleRect.width / 2
             }
           })
         }
       })
-    // First row that can become the first visible row with its node clipped on the right and a
+    // First row that can become the anchor row with its node clipped on the right and a
     // column-centered target inside the scroll range (so the manual-wheel endpoint differs from it).
     const pickFollowRow = (geometry) =>
       geometry.rows.find(
         (row) =>
           row.nodeX !== null &&
           row.radius !== null &&
-          row.scrollTop > 0 &&
+          row.scrollTop >= 0 &&
           row.scrollTop <= geometry.maxVertical &&
           row.nodeX - row.radius >= 0 &&
           row.nodeX + row.radius > geometry.cellWidth &&
@@ -1314,8 +1323,9 @@ try {
       await page.click('[aria-label="Reset column widths"]')
       await page.waitForTimeout(150)
     }
-    // TC-007-1: the first visible row's clipped node is centered by the animation; the vertical
-    // scroll position and the thumb/aria pairing stay untouched.
+    // TC-007-1: the anchor row's clipped node is centered by the animation; the vertical scroll
+    // position and the thumb/aria pairing stay untouched. The landing puts the row's bottom 9px below
+    // the anchor line, leaving room for the 6px scroll of the next check.
     await dragGraphHandle(-200)
     await page.evaluate(() => {
       document.querySelector('.upper-region').style.flex = '0 0 140px'
@@ -1330,42 +1340,36 @@ try {
     const followTarget = Math.min(Math.max(followPick.nodeX - followGeometry.cellWidth / 2, 0), followGeometry.valueMax)
     await page.evaluate((top) => {
       document.querySelector('.upper-body').scrollTop = top
-    }, followPick.scrollTop)
+    }, followPick.scrollTop + 8)
     await page.waitForTimeout(450)
     const followed = await followState()
     checks.push({
-      name: `${scheme} graph follows the first visible row node on vertical scroll`,
+      name: `${scheme} graph follows the anchor row node on vertical scroll`,
       ok:
         followGeometry.maxVertical > 0 &&
-        followed.topSha === followPick.sha &&
+        followed.anchorSha === followPick.sha &&
         followed.circle !== null &&
         followed.circle.left >= followed.cell.left - 0.5 &&
         followed.circle.right <= followed.cell.right + 0.5 &&
         Math.abs(followed.offset + followTarget) <= 0.6 &&
         Math.abs(followed.valueNow + followed.offset) <= 0.01 &&
-        Math.abs(followed.scrollTop - followPick.scrollTop) <= 0.5,
+        Math.abs(followed.scrollTop - (followPick.scrollTop + 8)) <= 0.5,
       detail: { maxVertical: followGeometry.maxVertical, pick: followPick, target: followTarget, followed }
     })
-    // TC-007-2: at the top the first node fits the column, so a further small scroll must keep the
-    // offset; without horizontal overflow the offset stays the centered value while scrolled.
+    // TC-007-2: an unchanged anchor row must keep the offset; the 6px scroll leaves the row's bottom
+    // 3px below the anchor line, so the same row still crosses it and the graph must not move.
     await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(450)
-    const topSettled = await followState()
-    const topFits =
-      topSettled.circle !== null &&
-      topSettled.circle.left >= topSettled.cell.left - 0.5 &&
-      topSettled.circle.right <= topSettled.cell.right + 0.5
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 6
+      document.querySelector('.upper-body').scrollTop += 6
     })
     await page.waitForTimeout(300)
     const held = await followState()
     checks.push({
-      name: `${scheme} graph follow keeps the offset while the top node fits`,
-      ok: topFits && held.offset === topSettled.offset && held.valueNow === topSettled.valueNow,
-      detail: { topSettled, held }
+      name: `${scheme} graph follow keeps the offset while the anchor row stays the same`,
+      ok:
+        held.anchorSha === followed.anchorSha &&
+        held.offset === followed.offset &&
+        held.valueNow === followed.valueNow,
+      detail: { settled: followed, held }
     })
     await resetWidths()
     const noOverflowRange = await page.evaluate(() => {
@@ -1381,7 +1385,7 @@ try {
       detail: { ...noOverflowRange, ...noOverflow }
     })
     // TC-007-3: a manual wheel mid-animation lands on the wheel endpoint; the next vertical scroll
-    // re-engages the follow on the new first row.
+    // re-engages the follow on the new anchor row.
     await page.evaluate(() => {
       document.querySelector('.upper-body').scrollTop = 0
     })
@@ -1420,10 +1424,10 @@ try {
       ok: refollowed.valueNow !== null && refollowed.valueNow <= 0.6 && refollowed.valueNow !== takeover.valueNow,
       detail: refollowed
     })
-    // TC-007-4: a follow started for a deeper row must stop once a different row becomes the first
-    // visible one — a running animation keeps moving toward the old row's center and clips the new
-    // top node, the "line without a dot" this feature removes. Switch back to the earlier row while
-    // the animation is in flight and require the new top node to stay inside the column.
+    // TC-007-4: a follow started for a deeper row must stop once a different row becomes the anchor
+    // row — a running animation keeps moving toward the old row's center and clips the new anchor
+    // node, the "line without a dot" this feature removes. Switch back to the earlier row while the
+    // animation is in flight and require the new anchor node to stay inside the column.
     await page.evaluate(() => {
       document.querySelector('.upper-body').scrollTop = 0
     })
@@ -1435,12 +1439,12 @@ try {
     const stalePairs = []
     for (let i = 0; i < staleGeometry.rows.length; i++) {
       const r0 = staleGeometry.rows[i]
-      if (r0.nodeX === null || r0.radius === null || r0.scrollTop <= 0 || r0.scrollTop > staleGeometry.maxVertical) {
+      if (r0.nodeX === null || r0.radius === null || r0.scrollTop < 0 || r0.scrollTop > staleGeometry.maxVertical) {
         continue
       }
       for (let j = i + 1; j < staleGeometry.rows.length; j++) {
         const r1 = staleGeometry.rows[j]
-        if (r1.nodeX === null || r1.radius === null || r1.scrollTop <= 0 || r1.scrollTop > staleGeometry.maxVertical) {
+        if (r1.nodeX === null || r1.radius === null || r1.scrollTop < 0 || r1.scrollTop > staleGeometry.maxVertical) {
           continue
         }
         // The deeper row's node is clipped at the current offset, so its scroll starts a follow.
@@ -1448,12 +1452,12 @@ try {
           r1.nodeX - staleStart.offset + r1.radius > staleGeometry.cellWidth ||
           r1.nodeX - staleStart.offset - r1.radius < 0
         const target1 = Math.min(Math.max(r1.nodeX - staleGeometry.cellWidth / 2, 0), staleGeometry.valueMax)
-        // The old animation's landing clips the new top node: the defect this check guards.
+        // The old animation's landing clips the new anchor node: the defect this check guards.
         const clipMargin = Math.max(
           target1 - (r0.nodeX - r0.radius),
           r0.nodeX - staleGeometry.cellWidth + r0.radius - target1
         )
-        // At the switch the top node still fits when the eased offset sits inside its visible window.
+        // At the switch the anchor node still fits when the eased offset sits inside its visible window.
         const atSwitch = staleStart.offset + (target1 - staleStart.offset) * easedAtSwitch
         const fitLower = Math.max(0, r0.nodeX - staleGeometry.cellWidth + r0.radius)
         const fitUpper = r0.nodeX - r0.radius
@@ -1463,7 +1467,7 @@ try {
         }
       }
     }
-    // Prefer the pairs whose switch lands while the new top node still fits (the stale animation
+    // Prefer the pairs whose switch lands while the new anchor node still fits (the stale animation
     // would otherwise be re-judged as "invisible" and restarted toward the same wrong target).
     const stalePick = stalePairs.sort(
       (a, b) => (b.fitMargin > 0.5 ? 1 : 0) - (a.fitMargin > 0.5 ? 1 : 0) || b.clipMargin - a.clipMargin
@@ -1483,9 +1487,9 @@ try {
     await page.waitForTimeout(150)
     const staleHeld = await followState()
     checks.push({
-      name: `${scheme} graph follow cancels the stale animation when the top row changes`,
+      name: `${scheme} graph follow cancels the stale animation when the anchor row changes`,
       ok:
-        staleSettled.topSha === stalePick.r0 &&
+        staleSettled.anchorSha === stalePick.r0 &&
         staleSettled.circle !== null &&
         staleSettled.circle.left >= staleSettled.cell.left - 0.5 &&
         staleSettled.circle.right <= staleSettled.cell.right + 0.5 &&
@@ -1496,17 +1500,18 @@ try {
     // re-renders the panel (the palette and the derived scene are new objects every render), which
     // used to rebuild the scroll effect and cancel the animation mid-way. Settle the offset first,
     // start the follow from a clipped row and press a fully visible row's message cell while it is
-    // in flight (the anchor row itself sits half behind the sticky head and a press would scroll).
+    // in flight (a press on the anchor row itself could scroll the list).
     await page.evaluate(() => {
       document.querySelector('.upper-body').scrollTop = 0
     })
     await page.waitForTimeout(450)
     const rerenderGeometry = await followRows()
     const rerenderPick = pickFollowRow(rerenderGeometry)
-    // A row low enough to clear the sticky head and high enough to stay inside the shrunk body.
+    // A row 30..100px below the anchor row that stays inside the shrunk body and whose top clears
+    // the sticky table head (24px), so the press neither scrolls the list nor lands on the header.
     const pressRow = rerenderGeometry.rows.find((row) => {
-      const delta = row.scrollTop - (rerenderPick?.scrollTop ?? 0)
-      return delta >= 30 && delta <= 100
+      const delta = row.topOffset - (rerenderPick?.scrollTop ?? 0)
+      return delta >= 30 && delta <= 100 && row.topOffset + 24 <= rerenderGeometry.clientHeight - 6
     })
     if (rerenderPick === undefined || pressRow === undefined) {
       throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
@@ -1526,7 +1531,7 @@ try {
     checks.push({
       name: `${scheme} an unrelated re-render keeps the graph follow running`,
       ok:
-        rerendered.topSha === rerenderPick.sha &&
+        rerendered.anchorSha === rerenderPick.sha &&
         rerendered.circle !== null &&
         rerendered.circle.left >= rerendered.cell.left - 0.5 &&
         rerendered.circle.right <= rerendered.cell.right + 0.5 &&

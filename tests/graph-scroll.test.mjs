@@ -1,12 +1,15 @@
 // TC-002 / TC-003 graph column horizontal scroll geometry (graph-column narrow scroll plan
 // §6.2.3): offset, thumb size/position and the drag/wheel mappings are pure functions so the
 // view stays a thin renderer over one scroll state. TC-004 / TC-005 / TC-006 add the auto-follow
-// geometry (DP-20261201-10): node visibility, centered target and the ease-out curve.
+// geometry (DP-20261201-10): node visibility, centered target and the ease-out curve. TC-301 adds
+// the anchor line of the follow row (DP-20261206-02): a quarter down the viewport, not its top edge.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  GRAPH_ANCHOR_RATIO,
   GRAPH_FOLLOW_MS,
   GRAPH_THUMB_MIN_PX,
+  graphAnchorLine,
   graphEaseOut,
   graphFollowTarget,
   graphNodeVisible,
@@ -111,4 +114,20 @@ test('TC-006-3 异常：非有限进度给出确定的夹紧值', () => {
   assert.equal(graphEaseOut(NaN), 0, 'NaN 按 0 处理')
   assert.equal(graphEaseOut(Infinity), 1, '正无穷夹紧为 1')
   assert.equal(graphEaseOut(-Infinity), 0, '负无穷夹紧为 0')
+})
+
+test('TC-301-1 正常：锚点线在容器顶部下方四分之一可见高度处', () => {
+  assert.equal(GRAPH_ANCHOR_RATIO, 0.25, '跟随锚点比例常量')
+  assert.equal(graphAnchorLine(100, 400), 200, '100 + 400 × 0.25')
+})
+
+test('TC-301-2 边界：高度为 0 时锚点线落在顶边，负高度按顶边夹紧', () => {
+  assert.equal(graphAnchorLine(0, 0), 0)
+  assert.equal(graphAnchorLine(50, -20), 50, '负高度按 0 处理')
+})
+
+test('TC-301-3 异常：高度非有限值时锚点线落在顶边', () => {
+  assert.equal(graphAnchorLine(120, NaN), 120)
+  assert.equal(graphAnchorLine(120, Infinity), 120)
+  assert.equal(graphAnchorLine(120, -Infinity), 120)
 })
