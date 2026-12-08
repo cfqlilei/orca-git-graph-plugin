@@ -17,6 +17,7 @@ import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
 import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs'
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
+import type { FileEntryVM } from '../logic/file-tree.mjs'
 import {
   branchFocusOf,
   branchLookupOf,
@@ -31,6 +32,7 @@ import {
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import { rowMenuOf } from '../logic/row-menu.mjs'
+import { fileMenuOf } from '../logic/file-menu.mjs'
 import { rowCopyTextOf } from '../logic/row-copy.mjs'
 import { copyText } from './clipboard.mjs'
 import { RepoBar } from './RepoBar'
@@ -39,6 +41,7 @@ import { ColumnsMenu } from './ColumnsMenu'
 import { RowContextMenu } from './RowContextMenu'
 import type { RowMenuItem } from './RowContextMenu'
 import { NameDialog } from './NameDialog'
+import { ConfirmDialog } from './ConfirmDialog'
 import { LowerRegion } from './LowerRegion'
 import { WorkspaceLocation } from './WorkspaceLocation'
 
@@ -75,6 +78,10 @@ export function App(props: AppProps) {
   const [rowMenu, setRowMenu] = useState<{ sha: string; x: number; y: number } | null>(null)
   /** Open branch-name dialog; create carries the row's full sha, switch starts empty. */
   const [dialog, setDialog] = useState<{ mode: 'create' | 'switch'; sha: string; error: string } | null>(null)
+  /** Open WIP file-row menu (row path + area + viewport anchor); null while closed. */
+  const [fileMenu, setFileMenu] = useState<{ path: string; area?: 'staged' | 'unstaged' | 'untracked'; x: number; y: number } | null>(null)
+  /** Pending discard confirmation of one file row; null while none is shown. */
+  const [discardTarget, setDiscardTarget] = useState<{ path: string; untracked: boolean } | null>(null)
   const theme = paletteFor(state.theme)
   const compiled = useMemo(
     () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
@@ -147,9 +154,11 @@ export function App(props: AppProps) {
   const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   const err = state.error
+  // A WIP file with both sides yields one row per side; the change count stays per file.
+  const fileCount = state.selectedSha === 'WIP' && state.wip !== null ? state.wip.files.length : state.files.files.length
   const stats =
     state.files.status === 'ready' && state.files.summary !== null
-      ? statLine(locale, state.files.files.length, state.files.summary.add, state.files.summary.mod, state.files.summary.del)
+      ? statLine(locale, fileCount, state.files.summary.add, state.files.summary.mod, state.files.summary.del)
       : ''
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
@@ -198,6 +207,38 @@ export function App(props: AppProps) {
       : dialog.mode === 'create'
         ? t.ui.dialogCreateTitle.replace('{sha}', dialog.sha.slice(0, 7))
         : t.ui.dialogSwitchTitle
+  /** The WIP file row the open file menu belongs to (null when the row left the list). The area
+   *  identifies the side: one file can carry a staged and a changes row at the same path. */
+  const menuFile =
+    fileMenu === null
+      ? null
+      : (state.files.files.find((file) => file.path === fileMenu.path && file.area === fileMenu.area) ?? null)
+  /** Localized label of one file-menu id (an untracked row's discard reads as a deletion). */
+  function fileMenuLabelOf(id: string, file: FileEntryVM): string {
+    if (id === 'openChanges') {
+      return t.ui.fileMenuOpenChanges
+    }
+    if (id === 'stage') {
+      return t.ui.fileMenuStage
+    }
+    if (id === 'unstage') {
+      return t.ui.fileMenuUnstage
+    }
+    if (id === 'discard') {
+      return file.area === 'untracked' ? t.ui.fileMenuDelete : t.ui.fileMenuDiscard
+    }
+    if (id === 'copyPath') {
+      return t.ui.fileMenuCopyPath
+    }
+    return id
+  }
+  /** Visible groups of the open file menu; empty while no row resolves. */
+  const fileMenuGroups: RowMenuItem[][] =
+    menuFile === null
+      ? []
+      : fileMenuOf(menuFile, { stageSupported: state.stageSupported, conflicted: menuFile.conflicted === true }).map(
+          (group) => group.map((item) => ({ id: item.id, label: fileMenuLabelOf(item.id, menuFile) }))
+        )
 
   /**
    * Copy one resolved menu text through the click gesture; the controller shows the one-line
@@ -254,6 +295,37 @@ export function App(props: AppProps) {
     if (outcome.error !== '') {
       setDialog((current) => (current === null ? null : { ...current, error: outcome.error }))
     }
+  }
+
+  /** File-menu select: opening goes through the row's staged flag, writes through the controller,
+   *  discard opens the confirmation, and the copy resolves the repository-relative path. */
+  function onFileMenuSelect(id: string): void {
+    const file = menuFile
+    const sha = state.selectedSha
+    if (file === null || sha === null) {
+      return
+    }
+    if (id === 'openChanges') {
+      void controller.openFileDiff(sha, file.path, file.staged === true)
+    } else if (id === 'stage') {
+      void controller.stagePaths([file.path])
+    } else if (id === 'unstage') {
+      void controller.unstagePaths([file.path])
+    } else if (id === 'discard') {
+      setDiscardTarget({ path: file.path, untracked: file.area === 'untracked' })
+    } else if (id === 'copyPath') {
+      controller.notifyCopy(copyText({ document, text: file.path }))
+    }
+  }
+
+  /** Discard confirmation: the dialog holds its busy state until the action settles, then closes
+   *  (a failure lands in the one-line result notice and the list stays as it was). */
+  async function confirmDiscard(): Promise<void> {
+    if (discardTarget === null) {
+      return
+    }
+    await controller.discardFile(discardTarget.path)
+    setDiscardTarget(null)
   }
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
@@ -411,6 +483,16 @@ export function App(props: AppProps) {
           onClose={() => setRowMenu(null)}
         />
       ) : null}
+      {fileMenu !== null && menuFile !== null && fileMenuGroups.length > 0 ? (
+        <RowContextMenu
+          x={fileMenu.x}
+          y={fileMenu.y}
+          groups={fileMenuGroups}
+          ariaLabel={t.ui.fileMenuLabel}
+          onSelect={onFileMenuSelect}
+          onClose={() => setFileMenu(null)}
+        />
+      ) : null}
       {dialog !== null ? (
         <NameDialog
           mode={dialog.mode}
@@ -428,6 +510,18 @@ export function App(props: AppProps) {
           }}
           onSubmit={(name) => void submitDialog(name)}
           onCancel={() => setDialog(null)}
+        />
+      ) : null}
+      {discardTarget !== null ? (
+        <ConfirmDialog
+          title={t.ui.discardTitle}
+          // The copy states the effect: a tracked file is restored, an untracked file is deleted.
+          body={discardTarget.untracked ? t.ui.discardBodyUntracked : t.ui.discardBodyTracked}
+          confirmLabel={t.ui.dialogConfirm}
+          cancelLabel={t.ui.dialogCancel}
+          busy={state.actionBusy}
+          onConfirm={() => void confirmDiscard()}
+          onCancel={() => setDiscardTarget(null)}
         />
       ) : null}
       {state.revealedSha !== null ? (
@@ -571,6 +665,8 @@ export function App(props: AppProps) {
             fileView={state.fileView}
             openError={state.openError}
             statLine={stats}
+            stageSupported={state.stageSupported}
+            actionBusy={state.actionBusy}
             labels={{
               title: t.ui.lowerRegionTitle,
               collapse: t.ui.lowerCollapseLabel,
@@ -585,7 +681,14 @@ export function App(props: AppProps) {
               fileViewTree: t.ui.fileViewTree,
               fileViewList: t.ui.fileViewList,
               binary: t.ui.fileBinary,
-              openDiffFailed: t.ui.openDiffFailed
+              openDiffFailed: t.ui.openDiffFailed,
+              groupStaged: t.ui.changesStagedTitle,
+              groupChanges: t.ui.changesUnstagedTitle,
+              stageFile: t.ui.stageFile,
+              unstageFile: t.ui.unstageFile,
+              discardFile: t.ui.discardFile,
+              stageAll: t.ui.stageAll,
+              unstageAll: t.ui.unstageAll
             }}
             onToggleCollapsed={() => void controller.toggleLowerCollapsed()}
             onViewChange={(view) => void controller.setFileView(view)}
@@ -597,6 +700,12 @@ export function App(props: AppProps) {
               }
             }}
             onRetryFiles={() => void controller.retryFiles()}
+            onStage={(paths) => void controller.stagePaths(paths)}
+            onUnstage={(paths) => void controller.unstagePaths(paths)}
+            onDiscard={(file) => setDiscardTarget({ path: file.path, untracked: file.area === 'untracked' })}
+            onFileContextMenu={(event, file) =>
+              setFileMenu({ path: file.path, area: file.area, x: event.clientX, y: event.clientY })
+            }
           />
         ) : null}
       </main>

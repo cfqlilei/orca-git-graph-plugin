@@ -109,6 +109,8 @@ export function initialPanelState(persisted = {}) {
     actionBusy: false,
     // Whether the host offers the write surface; false until ping says otherwise (fail-closed)
     writeSupported: false,
+    // Whether the host offers the staging surface (host API 1.16); false until ping says so
+    stageSupported: false,
     // Transient result line of the last write/copy action ({tone, text}); null while none is shown
     actionNotice: null,
     search: '',
@@ -146,7 +148,8 @@ export function reduce(state, action) {
   switch (action.type) {
     // ---- data plane ----
     case 'capabilities':
-      return { ...state, writeSupported: action.write === true }
+      // The write and staging surfaces are probed separately: a host can have one without the other.
+      return { ...state, writeSupported: action.write === true, stageSupported: action.stage === true }
     case 'workspace':
       // Loading a git workspace also leaves the folder empty state (a missed switch event plus a
       // toolbar refresh must not keep the folder copy on screen).

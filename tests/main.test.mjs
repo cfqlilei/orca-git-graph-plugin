@@ -62,6 +62,10 @@ function baseAnswers(overrides = {}) {
     // A full host: the four write methods exist, so the panel keeps its write entries.
     'git.fetch': { ok: true },
     'git.pull': { ok: true },
+    // The staging surface (host API 1.16): the panel probes it separately from the write surface.
+    'git.stage': { ok: true },
+    'git.unstage': { ok: true },
+    'git.discard': { ok: true },
     'git.workspaceRepos': {
       repos: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
       revision: 'r1'
@@ -113,7 +117,10 @@ test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.l
     'file.openDiff',
     'wip.status',
     'workspace.location',
-    'repo.remote'
+    'repo.remote',
+    'files.stage',
+    'files.unstage',
+    'files.discard'
   ]) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
@@ -121,15 +128,27 @@ test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.l
 
 test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false，不抛错）', async () => {
   const capable = await activated({ answers: baseAnswers() })
-  assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true, write: true })
+  assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: true,
+    stage: true
+  })
   const old = await activated({ answers: baseAnswers(), hasGit: false })
   // hasGit:false hides every host method, so the write surface is missing too.
-  assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: false })
+  assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: false,
+    write: false,
+    stage: false
+  })
 })
 
 test('TC-004-1 正常：minor=15 时 ping ok，graph.load 默认不请求统计', async () => {
   const orca = await activated({ answers: baseAnswers(), apiMinor: 15 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: true, write: true })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: true,
+    stage: true
+  })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')
   assert.equal('includeStatistics' in history.params, false, '变更列不可见时不请求每提交统计')
@@ -167,13 +186,61 @@ test('TC-005-3 异常：非法值按未传处理（只有布尔 true 打开统�
 
 test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请求', async () => {
   const orca = await activated({ answers: baseAnswers(), apiMinor: 11 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: true })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: false,
+    write: true,
+    stage: true
+  })
   assert.deepEqual(orca.hostCalls, [])
 })
 
 test('TC-004-3 异常：minor=12 但宿主缺 git.history 时 ping ok=false，不抛错', async () => {
   const orca = await activated({ answers: baseAnswers(), hasGit: false, apiMinor: 12 })
-  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), { ok: false, write: false })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: false,
+    write: false,
+    stage: false
+  })
+})
+
+// ---- DP-20261208-01 (REQ-011): the staging capability is probed apart from the write surface ----
+
+test('TC-012-1 正常：宿主有 git.stage 时 ping 报 stage=true', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: true,
+    stage: true
+  })
+})
+
+test('TC-012-2 边界：有 git.fetch 无 git.stage 时 ok/write 保留、stage=false', async () => {
+  const answers = baseAnswers()
+  delete answers['git.stage']
+  delete answers['git.unstage']
+  delete answers['git.discard']
+  const orca = await activated({ answers })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: true,
+    stage: false
+  })
+  // The older host refuses before the host is called at all
+  await assert.rejects(
+    () => orca.handlers.get('files.stage')({ workspaceId: 'ws-1', repoKey: '', paths: ['a.txt'] }, ctx),
+    /staging/
+  )
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-012-3 异常：宿主全缺时 ping ok=false 且 stage=false，不发任何读请求', async () => {
+  const orca = await activated({ answers: baseAnswers(), hasGit: false })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: false,
+    write: false,
+    stage: false
+  })
+  assert.deepEqual(orca.hostCalls, [])
 })
 
 test('TC-004-1 正常：repos.scan 走 git.workspaceRepos，repoKey 取 relPath', async () => {
@@ -256,7 +323,7 @@ test('TC-005-2 边界：wip.status 走 git.status，返回结构不含 branchInf
   const status = await orca.handlers.get('wip.status')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
   assert.deepEqual(orca.hostCalls, [{ method: 'git.status', params: { workspaceId: 'ws-1', repo: '' } }])
   assert.deepEqual(status, {
-    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
+    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false }],
     summary: { add: 0, mod: 1, del: 0 },
     lineStats: { insertions: 1, deletions: 0 }
   })
@@ -367,7 +434,7 @@ test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', 
   assert.deepEqual(files.files, [{ path: 'a.txt', status: 'M', add: 1, del: 0 }])
   const wip = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: 'WIP' }, ctx)
   assert.equal(orca.hostCalls.at(-1).method, 'git.status')
-  assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: null, del: null }])
+  assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: null, del: null, conflicted: false }])
 })
 
 test('TC-004-3 异常：host 返回 unavailable 原样抛给面板（不本地重试）', async () => {
@@ -523,7 +590,8 @@ test('TC-006-3 边界：宿主有读能力但没有写方法时，写处理器�
   const orca = await activated({ answers })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
-    write: false
+    write: false,
+    stage: true
   })
   await assert.rejects(
     () => orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: '' }, ctx),

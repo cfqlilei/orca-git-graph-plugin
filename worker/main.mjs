@@ -1,13 +1,17 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
 // over the host's git methods plus the editor diff action (host API minor 15, plan DP-20261201-11
-// §6.3.3) and the footer metadata reads (plan DP-20261201-01 §6.3.3). Command surface: ping /
-// repos.scan / branches.list / graph.load / commit.files / file.openDiff / wip.status /
-// workspace.location / repo.remote / repo.fetch / repo.pull / branch.create / branch.switch.
+// §6.3.3), the footer metadata reads (plan DP-20261201-01 §6.3.3) and the path-level staging write
+// surface (host API minor 16, plan DP-20261208-01 §6.5). Command surface: ping / repos.scan /
+// branches.list / graph.load / commit.files / file.openDiff / wip.status / workspace.location /
+// repo.remote / repo.fetch / repo.pull / branch.create / branch.switch / files.stage /
+// files.unstage / files.discard.
 // The worker runs no git and watches no files: repositories, history, refs, status and remotes come
-// from `host.call('git.*', { workspaceId, repo })`, the write actions from `host.call('git.*',
-// { workspaceId })` on the workspace root repository, the focused workspace path from the worker's
-// own `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's
-// editor action, so local, SSH and paired workspaces share one path.
+// from `host.call('git.*', { workspaceId, repo })`, the repository/branch write actions from
+// `host.call('git.*', { workspaceId })` on the workspace root repository, the file staging actions
+// from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` on the
+// addressed repository, the focused workspace path from the worker's own `workspace.readContext` +
+// `workspace.list` reads, and file diffs open through the host's editor action, so local, SSH and
+// paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -24,6 +28,12 @@ export const REQUIRED_HOST_API_MINOR = 13
 
 /** The one host git write method the panel probes; the write entries exist only where it does. */
 export const WRITE_CAPABILITY_METHOD = 'git.fetch'
+
+/** The host staging method the file actions need (host API 1.16, DP-20261208-01). */
+export const STAGE_CAPABILITY_METHOD = 'git.stage'
+
+/** Paths one file action may carry (the host API caps the array at the same length). */
+const MAX_FILE_PATHS = 2000
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -85,6 +95,20 @@ export default async function activate(orca) {
     return name
   }
 
+  /** Repository-relative paths of one file action: a non-empty string array of bounded length. */
+  function pathsOf(input) {
+    const paths = input.paths
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_FILE_PATHS) {
+      throw new Error('request is missing paths')
+    }
+    for (const path of paths) {
+      if (typeof path !== 'string' || path === '') {
+        throw new Error('request carries a non-string path')
+      }
+    }
+    return paths
+  }
+
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
   // methods or the editor diff method, so the panel shows the "upgrade Orca" state and sends
   // nothing else (TC-004 / TC-006).
@@ -94,13 +118,23 @@ export default async function activate(orca) {
       orca.host.has(OPEN_DIFF_CAPABILITY_METHOD) &&
       orca.api.minor >= REQUIRED_HOST_API_MINOR,
     // The write surface arrived after the reads: a host can offer the panel without it.
-    write: orca.host.has(WRITE_CAPABILITY_METHOD)
+    write: orca.host.has(WRITE_CAPABILITY_METHOD),
+    // The staging surface arrived later still (host API 1.16); the file actions exist only where
+    // it does, so the panel drops them without failing the read surface (REQ-011).
+    stage: orca.host.has(STAGE_CAPABILITY_METHOD)
   }))
 
   /** Refuses a write on a host without the write surface; the panel hides those entries first. */
   function requireWrite() {
     if (!orca.host.has(WRITE_CAPABILITY_METHOD)) {
       throw new Error('this Orca host does not offer Git write actions')
+    }
+  }
+
+  /** Refuses a file action on a host without the staging surface; the panel hides those entries first. */
+  function requireStage() {
+    if (!orca.host.has(STAGE_CAPABILITY_METHOD)) {
+      throw new Error('this Orca host does not offer Git staging actions')
     }
   }
 
@@ -158,7 +192,8 @@ export default async function activate(orca) {
           path: file.path,
           status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
           add: null,
-          del: null
+          del: null,
+          conflicted: file.conflicted === true
         })),
         summary: status.summary
       }
@@ -258,5 +293,32 @@ export default async function activate(orca) {
     rootRepoOf(input)
     requireWrite()
     return orca.host.call('git.switchBranch', { workspaceId, name: branchNameOf(input) })
+  })
+
+  // File staging write actions (plan DP-20261208-01 §6.5): the repository key rides straight
+  // through, so a nested repository stages where the panel showed it (no root-only restriction).
+  // One host call each; the result is the host's own answer.
+  orca.panels.handle('files.stage', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const paths = pathsOf(input)
+    requireStage()
+    return orca.host.call('git.stage', { workspaceId, repo, paths })
+  })
+
+  orca.panels.handle('files.unstage', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const paths = pathsOf(input)
+    requireStage()
+    return orca.host.call('git.unstage', { workspaceId, repo, paths })
+  })
+
+  orca.panels.handle('files.discard', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const paths = pathsOf(input)
+    requireStage()
+    return orca.host.call('git.discard', { workspaceId, repo, paths })
   })
 }

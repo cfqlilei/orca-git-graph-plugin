@@ -3,7 +3,7 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import activate from '../worker/main.mjs'
@@ -60,9 +60,37 @@ async function buildForkMerge() {
   return { root, repo, shas: { c1, c2, c3, merge } }
 }
 
+/** Hide one host method from a fixture (an older Orca build without the staging surface). */
+function withoutMethod(fixture, method) {
+  return {
+    calls: fixture.calls,
+    host: {
+      call: fixture.host.call,
+      has: (name) => name !== method && fixture.host.has(name)
+    }
+  }
+}
+
+/** A fixture whose one host method rejects with `error` (everything else delegates). */
+function failingMethod(fixture, method, error) {
+  return {
+    calls: fixture.calls,
+    host: {
+      async call(name, params) {
+        if (name === method) {
+          fixture.calls.push({ method: name, params })
+          throw error
+        }
+        return fixture.host.call(name, params)
+      },
+      has: fixture.host.has
+    }
+  }
+}
+
 /** Activate the worker over one repository fixture and return its registered handlers. */
-async function handlersFor(repo) {
-  const { host, calls } = createGitBackedHost(repo)
+async function handlersFor(repo, fixture = createGitBackedHost(repo)) {
+  const { host, calls } = fixture
   const handlers = new Map()
   await activate({
     api: { major: 1, minor: 12 },
@@ -290,4 +318,146 @@ test('正常：WIP 文件列表（sha="WIP" 走工作区）', async () => {
   // The working-tree status carries no line stats: the row keeps null instead of a faked count
   assert.equal(files[0].add, null)
   assert.deepEqual(summary, { add: 0, mod: 1, del: 0 })
+})
+
+// ---- DP-20261208-01 (REQ-002 / REQ-005 / REQ-009): file staging commands over the host git surface ----
+
+test('TC-004-1 正常：files.stage 暂存指定路径后状态移入 staged 区', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'stage'))
+  await writeFile(join(repo, 'a.txt'), 'hello\nchanged\n')
+  await writeFile(join(repo, 'new.txt'), 'new\n')
+  const { call, hostCalls } = await handlersFor(repo)
+  const staged = await call('files.stage', { repoKey: '', paths: ['a.txt', 'new.txt'] })
+  assert.deepEqual(staged, { ok: true })
+  assert.deepEqual(hostCalls.at(-1), {
+    method: 'git.stage',
+    params: { workspaceId: 'ws-test', repo: '', paths: ['a.txt', 'new.txt'] }
+  })
+  const status = await call('wip.status', { repoKey: '' })
+  const aRow = status.files.find((file) => file.path === 'a.txt')
+  assert.equal(aRow.staged, 'M')
+  assert.equal(aRow.unstaged, null)
+  const newRow = status.files.find((file) => file.path === 'new.txt')
+  assert.equal(newRow.staged, 'A')
+  assert.equal(newRow.untracked, false, '暂存后的新文件不再是未跟踪条目')
+})
+
+test('TC-004-2 边界：files.unstage 取消暂存后回到 unstaged 区；repoKey 透传到嵌套仓库', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'unstage'))
+  await writeFile(join(repo, 'a.txt'), 'hello\nstaged\n')
+  await git(repo, 'add', 'a.txt')
+  const { call, hostCalls } = await handlersFor(repo)
+  const unstaged = await call('files.unstage', { repoKey: '', paths: ['a.txt'] })
+  assert.deepEqual(unstaged, { ok: true })
+  assert.deepEqual(hostCalls.at(-1), {
+    method: 'git.unstage',
+    params: { workspaceId: 'ws-test', repo: '', paths: ['a.txt'] }
+  })
+  const status = await call('wip.status', { repoKey: '' })
+  assert.equal(status.files[0].staged, null)
+  assert.equal(status.files[0].unstaged, 'M')
+
+  // Nested repository: the repo key passes through (no root-only restriction), so the write lands
+  // in the nested repository's index.
+  const sub = await initRepo(join(root, 'sub'))
+  await writeFile(join(sub, 'a.txt'), 'hello\nsub\n')
+  const nested = await handlersFor(root)
+  await nested.call('files.stage', { repoKey: 'sub', paths: ['a.txt'] })
+  assert.deepEqual(nested.hostCalls.at(-1), {
+    method: 'git.stage',
+    params: { workspaceId: 'ws-test', repo: 'sub', paths: ['a.txt'] }
+  })
+  assert.equal((await git(sub, 'diff', '--cached', '--name-only')).trim(), 'a.txt', '写入落在子仓索引')
+})
+
+test('TC-004-3 异常：空 paths、非字符串路径、超限与宿主缺 git.stage 均拒绝且不调用宿主', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'stage-err'))
+  const { call, hostCalls } = await handlersFor(repo)
+  await assert.rejects(() => call('files.stage', { repoKey: '', paths: [] }), /paths/)
+  await assert.rejects(() => call('files.stage', { repoKey: '', paths: 'a.txt' }), /paths/)
+  await assert.rejects(() => call('files.stage', { repoKey: '', paths: ['a.txt', 1] }), /path/)
+  await assert.rejects(
+    () => call('files.stage', { repoKey: '', paths: Array.from({ length: 2001 }, (_, i) => `f${i}.txt`) }),
+    /paths/
+  )
+  assert.deepEqual(hostCalls, [], '参数被拒时不调用宿主')
+
+  // An older host without the staging surface: the refusal happens before any host call.
+  const old = withoutMethod(createGitBackedHost(repo), 'git.stage')
+  const oldHandlers = await handlersFor(repo, old)
+  await assert.rejects(() => oldHandlers.call('files.stage', { repoKey: '', paths: ['a.txt'] }), /staging/)
+  assert.deepEqual(oldHandlers.hostCalls, [])
+})
+
+test('TC-005-1 正常：files.discard 已跟踪文件恢复为索引内容', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'discard'))
+  await writeFile(join(repo, 'a.txt'), 'hello\nstaged\n')
+  await git(repo, 'add', 'a.txt')
+  await writeFile(join(repo, 'a.txt'), 'hello\nstaged\nunstaged\n')
+  const { call, hostCalls } = await handlersFor(repo)
+  const discarded = await call('files.discard', { repoKey: '', paths: ['a.txt'] })
+  assert.deepEqual(discarded, { ok: true })
+  assert.deepEqual(hostCalls.at(-1), {
+    method: 'git.discard',
+    params: { workspaceId: 'ws-test', repo: '', paths: ['a.txt'] }
+  })
+  assert.equal(await readFile(join(repo, 'a.txt'), 'utf8'), 'hello\nstaged\n', '工作区内容回到索引内容')
+  const status = await call('wip.status', { repoKey: '' })
+  assert.equal(status.files[0].staged, 'M')
+  assert.equal(status.files[0].unstaged, null)
+})
+
+test('TC-005-2 边界：files.discard 未跟踪文件被删除', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'discard-new'))
+  await writeFile(join(repo, 'new.txt'), 'x\n')
+  const { call } = await handlersFor(repo)
+  await call('files.discard', { repoKey: '', paths: ['new.txt'] })
+  await assert.rejects(() => readFile(join(repo, 'new.txt'), 'utf8'), { code: 'ENOENT' })
+  const status = await call('wip.status', { repoKey: '' })
+  assert.deepEqual(status.files, [])
+})
+
+test('TC-005-3 异常：宿主拒绝时错误透传（不吞错、不重试）', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'discard-err'))
+  const refusal = Object.assign(new Error('discard refused by the host'), { code: 'action_failed' })
+  const fixture = failingMethod(createGitBackedHost(repo), 'git.discard', refusal)
+  const { call, hostCalls } = await handlersFor(repo, fixture)
+  await assert.rejects(
+    () => call('files.discard', { repoKey: '', paths: ['a.txt'] }),
+    (error) => error === refusal
+  )
+  assert.equal(hostCalls.filter((item) => item.method === 'git.discard').length, 1, '宿主只被调用一次')
+})
+
+test('TC-006-1 正常：合并冲突条目经 wip.status 投影为 conflicted=true', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'conflict'))
+  await git(repo, 'checkout', '-b', 'other')
+  await writeFile(join(repo, 'a.txt'), 'other\n')
+  await git(repo, 'commit', '-am', 'other 改动')
+  await git(repo, 'checkout', 'main')
+  await writeFile(join(repo, 'a.txt'), 'main\n')
+  await git(repo, 'commit', '-am', 'main 改动')
+  // The merge stops on a conflict (fixture preparation): the status below is the unmerged state.
+  await exec('git', ['merge', 'other'], { cwd: repo, env: { ...process.env, ...GIT_ENV } }).catch(() => undefined)
+  const { call } = await handlersFor(repo)
+  const status = await call('wip.status', { repoKey: '' })
+  const conflictedRow = status.files.find((file) => file.path === 'a.txt')
+  assert.equal(conflictedRow.conflicted, true)
+  assert.equal(conflictedRow.untracked, false)
+})
+
+test('TC-006-2 边界：普通条目 conflicted=false', async () => {
+  const root = await tmpRoot()
+  const repo = await initRepo(join(root, 'plain'))
+  await writeFile(join(repo, 'a.txt'), 'hello\nchanged\n')
+  const { call } = await handlersFor(repo)
+  const status = await call('wip.status', { repoKey: '' })
+  assert.equal(status.files[0].conflicted, false)
 })

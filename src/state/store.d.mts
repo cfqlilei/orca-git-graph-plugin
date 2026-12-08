@@ -8,7 +8,18 @@ export declare const PERSIST_KEYS: string[]
 /** File-list data-plane state. */
 export interface FilesState {
   status: 'idle' | 'loading' | 'error' | 'ready'
-  files: Array<{ path: string; status: string; add: number | null; del: number | null; noStat?: boolean; staged?: boolean }>
+  files: Array<{
+    path: string
+    status: string
+    add: number | null
+    del: number | null
+    noStat?: boolean
+    /** WIP rows only: the change side the row belongs to (absent on commit rows). */
+    area?: 'staged' | 'unstaged' | 'untracked'
+    /** WIP rows only: the host reported a merge conflict for this path. */
+    conflicted?: boolean
+    staged?: boolean
+  }>
   summary: { add: number; mod: number; del: number } | null
   error: string | null
 }
@@ -67,7 +78,7 @@ export interface PanelState {
   /** Kind of the block load in flight ('older' | 'newer' | 'statistics'); null while idle. */
   loadingKind: 'older' | 'newer' | 'statistics' | null
   wip: {
-    files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean }>
+    files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean; conflicted?: boolean }>
     summary: { add: number; mod: number; del: number }
   } | null
   loading: boolean
@@ -76,6 +87,8 @@ export interface PanelState {
   actionBusy: boolean
   /** Whether the host offers the Git write surface; false until ping answers. */
   writeSupported: boolean
+  /** Whether the host offers the Git staging surface (file actions); false until ping answers. */
+  stageSupported: boolean
   /** Transient result line of the last write/copy action; null while none is shown. */
   actionNotice: { tone: 'accent' | 'danger'; text: string } | null
   search: string

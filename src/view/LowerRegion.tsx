@@ -1,9 +1,16 @@
 // CMP-006 LowerRegion (html carrier): collapse header + stat line + file view switch + file tree.
 // The components panel split the height with a draggable splitter it could not have; here both
 // regions are plain flexible panes with the remembered collapse flags deciding the split. Clicking
-// a file opens its diff in an editor tab; a failed click shows one error line.
+// a file opens its diff in an editor tab; a failed click shows one error line. While the WIP row is
+// selected the list renders as two change groups (staged / changes) with group-head bulk buttons
+// (plan DP-20261208-01 §6.2.2); a commit row keeps the single list.
+import { useMemo } from 'react'
+import type { MouseEvent } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
+import { buildFileTree } from '../logic/file-tree.mjs'
+import { groupPaths } from '../logic/change-groups.mjs'
 import { FileTree } from './FileTree'
+import type { FileTreeActions } from './FileTree'
 import type { FilesState } from '../state/store.mjs'
 
 /** LowerRegion props. */
@@ -19,6 +26,10 @@ export interface LowerRegionProps {
   openError: string | null
   /** Stat line of the selected commit ('' while not ready). */
   statLine: string
+  /** Whether the host offers the staging surface (WIP rows only). */
+  stageSupported: boolean
+  /** One write action in flight (the action buttons disable). */
+  actionBusy: boolean
   labels: {
     title: string
     collapse: string
@@ -34,20 +45,73 @@ export interface LowerRegionProps {
     fileViewList: string
     binary: string
     openDiffFailed: string
+    groupStaged: string
+    groupChanges: string
+    stageFile: string
+    unstageFile: string
+    discardFile: string
+    stageAll: string
+    unstageAll: string
   }
   onToggleCollapsed: () => void
   onViewChange: (view: 'tree' | 'list') => void
   onToggleDir: (path: string) => void
   onOpenFile: (file: FileEntryVM) => void
   onRetryFiles: () => void
+  onStage: (paths: string[]) => void
+  onUnstage: (paths: string[]) => void
+  onDiscard: (file: FileEntryVM) => void
+  onFileContextMenu: (event: MouseEvent<HTMLElement>, file: FileEntryVM) => void
 }
 
 /**
  * Lower change region: header (collapse, title, stat line), selected-commit row, file view tabs
- * and the changed-file tree.
+ * and the changed-file tree (two change groups while the WIP row is selected).
  */
 export function LowerRegion(props: LowerRegionProps) {
   const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? props.labels.wipRow : props.selectedSha.slice(0, 7)
+  const wipMode = props.selectedSha === 'WIP'
+  // The WIP list splits on the row area: the staged side first, every other side under changes.
+  const stagedFiles = useMemo(() => props.files.files.filter((file) => file.area === 'staged'), [props.files.files])
+  const changeFiles = useMemo(() => props.files.files.filter((file) => file.area !== 'staged'), [props.files.files])
+  const stagedNodes = useMemo(() => buildFileTree(stagedFiles), [stagedFiles])
+  const changeNodes = useMemo(() => buildFileTree(changeFiles), [changeFiles])
+  // One action bundle feeds both WIP trees; a commit row's list has no staging actions.
+  const actions: FileTreeActions | null = wipMode
+    ? {
+        enabled: props.stageSupported,
+        busy: props.actionBusy,
+        labels: { stage: props.labels.stageFile, unstage: props.labels.unstageFile, discard: props.labels.discardFile },
+        onStage: props.onStage,
+        onUnstage: props.onUnstage,
+        onDiscard: props.onDiscard,
+        onContextMenu: props.onFileContextMenu
+      }
+    : null
+  /** Group head: title, row count and the bulk action of that group (hidden while empty). */
+  const groupHead = (title: string, count: number, bulk: { label: string; symbol: string; run: () => void } | null) => (
+    <header className="group-head">
+      <strong>{title}</strong>
+      <span className="group-count">{count}</span>
+      {bulk === null ? null : (
+        <span className="group-actions">
+          <button
+            type="button"
+            className="group-action"
+            aria-label={bulk.label}
+            title={bulk.label}
+            disabled={props.actionBusy}
+            onClick={bulk.run}
+          >
+            {bulk.symbol}
+          </button>
+        </span>
+      )}
+    </header>
+  )
+  /** Whether a group renders its bulk button: staging enabled and the group non-empty. */
+  const bulkOf = (files: FileEntryVM[], label: string, symbol: string, run: (paths: string[]) => void) =>
+    props.stageSupported && files.length > 0 ? { label, symbol, run: () => run(groupPaths(files)) } : null
   return (
     <section className={props.collapsed ? 'lower-region collapsed' : 'lower-region'}>
       <header className="region-head">
@@ -99,15 +163,50 @@ export function LowerRegion(props: LowerRegionProps) {
                   {props.labels.fileViewList}
                 </button>
               </div>
-              <FileTree
-                nodes={props.treeNodes}
-                viewMode={props.fileView}
-                collapsed={props.collapsedDirs}
-                selectedFile={props.selectedFile}
-                binaryLabel={props.labels.binary}
-                onToggleDir={props.onToggleDir}
-                onOpenFile={props.onOpenFile}
-              />
+              {wipMode ? (
+                <div className="change-groups">
+                  <section className="change-group">
+                    {groupHead(props.labels.groupStaged, stagedFiles.length, bulkOf(stagedFiles, props.labels.unstageAll, '−', props.onUnstage))}
+                    <FileTree
+                      nodes={stagedNodes}
+                      viewMode={props.fileView}
+                      collapsed={props.collapsedDirs}
+                      selectedFile={props.selectedFile}
+                      binaryLabel={props.labels.binary}
+                      group="staged"
+                      actions={actions}
+                      onToggleDir={props.onToggleDir}
+                      onOpenFile={props.onOpenFile}
+                    />
+                  </section>
+                  <section className="change-group">
+                    {groupHead(props.labels.groupChanges, changeFiles.length, bulkOf(changeFiles, props.labels.stageAll, '+', props.onStage))}
+                    <FileTree
+                      nodes={changeNodes}
+                      viewMode={props.fileView}
+                      collapsed={props.collapsedDirs}
+                      selectedFile={props.selectedFile}
+                      binaryLabel={props.labels.binary}
+                      group="changes"
+                      actions={actions}
+                      onToggleDir={props.onToggleDir}
+                      onOpenFile={props.onOpenFile}
+                    />
+                  </section>
+                </div>
+              ) : (
+                <FileTree
+                  nodes={props.treeNodes}
+                  viewMode={props.fileView}
+                  collapsed={props.collapsedDirs}
+                  selectedFile={props.selectedFile}
+                  binaryLabel={props.labels.binary}
+                  group={null}
+                  actions={null}
+                  onToggleDir={props.onToggleDir}
+                  onOpenFile={props.onOpenFile}
+                />
+              )}
             </div>
           )}
           {props.openError !== null ? (

@@ -199,9 +199,9 @@ test('TC-004-1 正常：status 投影合并同一路径的 staged/unstaged 行�
   }
   const status = projectStatus(answer)
   assert.deepEqual(status.files, [
-    { path: 'a.txt', staged: 'M', unstaged: 'M', untracked: false },
-    { path: 'new.txt', staged: null, unstaged: null, untracked: true },
-    { path: 'gone.txt', staged: null, unstaged: 'D', untracked: false }
+    { path: 'a.txt', staged: 'M', unstaged: 'M', untracked: false, conflicted: false },
+    { path: 'new.txt', staged: null, unstaged: null, untracked: true, conflicted: false },
+    { path: 'gone.txt', staged: null, unstaged: 'D', untracked: false, conflicted: false }
   ])
   assert.deepEqual(status.summary, { add: 1, mod: 1, del: 1 })
   assert.equal('branchInfo' in status, false, 'wip.status 不再投影 branchInfo')
@@ -244,6 +244,35 @@ test('TC-005-3 异常：空 entry 列表返回 lineStats=null 与空文件数组
   const status = projectStatus({ entries: [], head: null, branch: null, upstream: null })
   assert.deepEqual(status.files, [])
   assert.equal(status.lineStats, null)
+})
+
+// ---- DP-20261208-01 (REQ-009): the status projection carries the host's conflict flag ----
+
+test('TC-006-1 正常：冲突条目投影 conflicted=true，普通条目为 false', () => {
+  const status = projectStatus({
+    entries: [
+      { path: 'a.txt', status: 'modified', area: 'staged', oldPath: null, added: null, removed: null, conflicted: true },
+      { path: 'a.txt', status: 'modified', area: 'unstaged', oldPath: null, added: null, removed: null, conflicted: true },
+      { path: 'b.txt', status: 'modified', area: 'unstaged', oldPath: null, added: null, removed: null }
+    ],
+    head: SHA2,
+    branch: 'main',
+    upstream: null
+  })
+  assert.equal(status.files.find((row) => row.path === 'a.txt').conflicted, true)
+  assert.equal(status.files.find((row) => row.path === 'b.txt').conflicted, false)
+})
+
+test('TC-006-3 异常：冲突条目缺 area 时不抛错，冲突标记照常投影', () => {
+  const status = projectStatus({
+    entries: [{ path: 'a.txt', status: 'modified', conflicted: true }],
+    head: SHA2,
+    branch: 'main',
+    upstream: null
+  })
+  assert.deepEqual(status.files, [
+    { path: 'a.txt', staged: null, unstaged: null, untracked: false, conflicted: true }
+  ])
 })
 
 test('TC-004-1 正常：commitFiles 投影状态词为字母并保留行统计', () => {

@@ -23,6 +23,7 @@ const UI_KEYS = [
   'actionFailedPrefix',
   'actionFetchDone',
   'actionFetching',
+  'actionPathLimit',
   'actionPullDone',
   'actionPulling',
   'actionSwitchDone',
@@ -32,7 +33,9 @@ const UI_KEYS = [
   'branchSelectLabel',
   'caseToggle',
   'caseToggleLabel',
+  'changesStagedTitle',
   'changesTitleGap',
+  'changesUnstagedTitle',
   'colFitLabel',
   'collapseRemoteLabel',
   'columnsMenuTitle',
@@ -47,6 +50,10 @@ const UI_KEYS = [
   'dialogNameLeadingDash',
   'dialogNameRequired',
   'dialogSwitchTitle',
+  'discardBodyTracked',
+  'discardBodyUntracked',
+  'discardFile',
+  'discardTitle',
   'dismiss',
   'emptyCommitsDesc',
   'emptyCommitsTitle',
@@ -54,6 +61,13 @@ const UI_KEYS = [
   'fetchButton',
   'fetchRootOnly',
   'fileBinary',
+  'fileMenuCopyPath',
+  'fileMenuDelete',
+  'fileMenuDiscard',
+  'fileMenuLabel',
+  'fileMenuOpenChanges',
+  'fileMenuStage',
+  'fileMenuUnstage',
   'fileViewLabel',
   'fileViewList',
   'fileViewTree',
@@ -112,6 +126,10 @@ const UI_KEYS = [
   'selectedCommitLabel',
   'shaRevealLabel',
   'showChangesColumn',
+  'stageAll',
+  'stageFile',
+  'unstageAll',
+  'unstageFile',
   'upperCollapseLabel',
   'upperExpandLabel',
   'upperRegionTitle',
@@ -356,4 +374,51 @@ test('TC-010-3 异常：占位符 {sha}、{name} 在两包中一致', () => {
   assert.equal(placeholdersOf(en.dialogCreateTitle), '{sha}')
   assert.equal(placeholdersOf(en.actionCreateDone), '{name}')
   assert.equal(placeholdersOf(en.actionSwitchDone), '{name}')
+})
+
+// ---- DP-20261208-01 (REQ-014): the WIP staging copy in both packs ----
+
+test('TC-014-1 正常：分组、文件动作、撤回确认与文件菜单文案在 en/zh 两包就位', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  const pairs = [
+    ['changesStagedTitle', 'Staged changes', '暂存的更改'],
+    ['changesUnstagedTitle', 'Changes', '更改'],
+    ['stageFile', 'Stage file', '暂存文件'],
+    ['unstageFile', 'Unstage file', '取消暂存'],
+    ['discardFile', 'Discard changes', '撤回更改'],
+    ['stageAll', 'Stage all changes', '暂存全部更改'],
+    ['unstageAll', 'Unstage all changes', '取消全部暂存'],
+    ['discardTitle', 'Discard changes?', '确认撤回更改？'],
+    ['fileMenuOpenChanges', 'Open changes', '打开更改'],
+    ['fileMenuStage', 'Stage file', '暂存文件'],
+    ['fileMenuUnstage', 'Unstage file', '取消暂存'],
+    ['fileMenuDiscard', 'Discard changes', '撤回更改'],
+    ['fileMenuCopyPath', 'Copy relative path', '复制相对路径'],
+    ['fileMenuDelete', 'Delete file', '删除文件'],
+    ['fileMenuLabel', 'File actions', '文件操作']
+  ]
+  for (const [key, enValue, zhValue] of pairs) {
+    assert.equal(en[key], enValue, `en.${key}`)
+    assert.equal(zh[key], zhValue, `zh.${key}`)
+  }
+})
+
+test('TC-014-1 正常：撤回确认正文区分已跟踪恢复与未跟踪删除', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.match(en.discardBodyTracked, /restored/)
+  assert.match(zh.discardBodyTracked, /恢复/)
+  assert.match(en.discardBodyUntracked, /deleted/)
+  assert.match(zh.discardBodyUntracked, /删除/)
+  assert.notEqual(en.discardBodyTracked, en.discardBodyUntracked)
+})
+
+test('TC-014-3 异常：未知 locale 回落 EN，新增占位符两包一致', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(stringsFor('fr').ui.changesStagedTitle, 'Staged changes')
+  assert.equal(stringsFor('fr').ui.fileMenuDelete, 'Delete file')
+  assert.equal(placeholdersOf(zh.actionPathLimit), placeholdersOf(en.actionPathLimit))
+  assert.equal(placeholdersOf(en.actionPathLimit), '{max}')
 })

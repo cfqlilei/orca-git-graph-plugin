@@ -5,6 +5,7 @@
 // plane is testable without a frame (F-008). The worker request names and inputs stay the panel's
 // own protocol (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
+import { groupsOf } from '../logic/change-groups.mjs'
 import { LANE_TIERS, layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
 import { pickRemoteUrl } from '../logic/remote-url.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
@@ -41,6 +42,12 @@ export const SEARCH_DEBOUNCE_MS = 300
 /** Git-change reload debounce (ms): one reload per burst of .git writes. */
 export const GIT_CHANGED_DEBOUNCE_MS = 300
 
+/** Window (ms) after a panel staging write during which the host's git-change event is ignored. */
+export const GIT_CHANGED_SUPPRESS_MS = 1500
+
+/** Paths one staging request may carry (the worker contract caps them at the same length). */
+const MAX_FILE_PATHS = 2000
+
 /** Uniform error-message extraction. */
 function errorOf(error) {
   return error instanceof Error ? error.message : String(error)
@@ -69,6 +76,7 @@ function workspaceSignature(context) {
  * @param {() => string} ports.locale current UI locale
  * @param {{setTimeout: Function, clearTimeout: Function}} [ports.timers] timer port
  * @param {number} [ports.gitChangedDebounceMs] git-change debounce override (tests)
+ * @param {number} [ports.gitChangedSuppressMs] post-write suppression override (tests)
  * @returns {object} controller actions
  */
 export function createController(ports) {
@@ -78,6 +86,7 @@ export function createController(ports) {
     clearTimeout: globalThis.clearTimeout.bind(globalThis)
   }
   const gitChangedDebounceMs = ports.gitChangedDebounceMs ?? GIT_CHANGED_DEBOUNCE_MS
+  const gitChangedSuppressMs = ports.gitChangedSuppressMs ?? GIT_CHANGED_SUPPRESS_MS
   /** Pending search debounce timer. */
   let searchTimer = null
   /** Pending git-change debounce timer. */
@@ -98,6 +107,8 @@ export function createController(ports) {
   let tailSeed = null
   /** Repository key whose remote URL was already read in this session (null before the first read). */
   let remoteLoadedFor = null
+  /** Timestamp until which the panel ignores the host's git-change events (its own write). */
+  let suppressGitChangedUntil = 0
 
   /** Drop every block seed record (window reset paths). */
   function resetSeeds() {
@@ -178,6 +189,12 @@ export function createController(ports) {
     return stringsFor(locale())
   }
 
+  /** Uniform result-line text of one failed request: the host's reason, or the generic prefix. */
+  function failureTextOf(error) {
+    const text = errorOf(error)
+    return text === '' ? strings().ui.actionFailedPrefix : text
+  }
+
   /** graph.load input with the current workspace, branch anchor, compiled search and statistics flag. */
   function graphInput(cursor, branchOverride) {
     const state = getState()
@@ -191,6 +208,18 @@ export function createController(ports) {
       includeStatistics: state.visibleColumns.changes,
       search: searchParamOf(compiled, state.caseSensitive)
     })
+  }
+
+  /**
+   * Lower-region rows of one wip.status answer: each file expands into its staged and/or changes
+   * side (staged rows first), and every row carries the `staged` flag its area implies, so opening
+   * its diff asks the host for the matching side (REQ-010).
+   * @param {{files: Array<object>, summary: {add: number, mod: number, del: number}}} wip wip.status answer
+   * @returns {Array<object>} file row view models
+   */
+  function wipRowsOf(wip) {
+    const groups = groupsOf(wip.files)
+    return [...groups.staged, ...groups.changes].map((row) => ({ ...row, staged: row.area === 'staged' }))
   }
 
   /**
@@ -209,19 +238,7 @@ export function createController(ports) {
       if (wip === null) {
         return
       }
-      dispatch({
-        type: 'filesLoaded',
-        files: wip.files.map((file) => ({
-          path: file.path,
-          status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
-          add: null,
-          del: null,
-          noStat: true,
-          // Staged side first: the diff opens the index when the row has one (plan D-02 / 3A)
-          staged: file.staged !== null
-        })),
-        summary: wip.summary
-      })
+      dispatch({ type: 'filesLoaded', files: wipRowsOf(wip), summary: wip.summary })
       return
     }
     try {
@@ -449,8 +466,8 @@ export function createController(ports) {
         dispatch({ type: 'error', kind: probe, detail: '' })
         return
       }
-      // The write entries are optional: a host without them keeps the whole read surface.
-      dispatch({ type: 'capabilities', write: ping?.write === true })
+      // The write and staging entries are optional: a host without them keeps the whole read surface.
+      dispatch({ type: 'capabilities', write: ping?.write === true, stage: ping?.stage === true })
       const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
       if (stale(gen)) {
         return
@@ -553,8 +570,7 @@ export function createController(ports) {
       if (session !== sessionGen) {
         return { ok: false, error: '' }
       }
-      const text = errorOf(error)
-      const message = text === '' ? strings().ui.actionFailedPrefix : text
+      const message = failureTextOf(error)
       dispatch({ type: 'actionDone', notice: { tone: 'danger', text: message } })
       return { ok: false, error: message }
     }
@@ -565,6 +581,76 @@ export function createController(ports) {
     }
     dispatch({ type: 'actionDone', notice: { tone: 'accent', text: doneText } })
     await loadAll()
+    return { ok: true, error: '' }
+  }
+
+  /**
+   * Re-read the WIP status after a panel write and rebuild the lower list while WIP is selected.
+   * @param {number} session workspace session that started the write (a switch mid-read owns the panel)
+   */
+  async function reloadWip(session) {
+    const state = getState()
+    const wip = await api.request('wip.status', { workspaceId: state.workspaceId, repoKey: state.repoKey })
+    if (session !== sessionGen) {
+      return
+    }
+    dispatch({ type: 'wipLoaded', wip })
+    if (getState().selectedSha === 'WIP') {
+      dispatch({ type: 'filesLoaded', files: wipRowsOf(wip), summary: wip.summary })
+    }
+  }
+
+  /**
+   * One file staging action (stage / unstage / discard): one worker request, then a directed WIP
+   * reload — the graph rows do not change when the index does, so the page (scroll and selection)
+   * survives. The panel's own write also makes the host emit a git-change event; that event is
+   * suppressed for the suppression window so it cannot restart the page the action just kept.
+   * A failure lands in the result line and leaves the list untouched.
+   * @param {string} name worker request name
+   * @param {string[]} paths repository-relative paths (one file, a directory's files or a group)
+   * @returns {Promise<{ok: boolean, error: string}>} outcome; error is '' when nothing needs showing
+   */
+  async function runFileAction(name, paths) {
+    const state = getState()
+    if (state.repoKey === null || state.actionBusy || paths.length === 0) {
+      return { ok: false, error: '' }
+    }
+    if (paths.length > MAX_FILE_PATHS) {
+      const text = strings().ui.actionPathLimit.replace('{max}', String(MAX_FILE_PATHS))
+      dispatch({ type: 'actionNotice', notice: { tone: 'danger', text } })
+      return { ok: false, error: text }
+    }
+    // The session (not the load generation) decides whether the result still belongs on screen.
+    const session = sessionGen
+    dispatch({ type: 'actionStart' })
+    try {
+      await api.request(name, { workspaceId: state.workspaceId, repoKey: state.repoKey, paths })
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, error: '' }
+      }
+      const message = failureTextOf(error)
+      dispatch({ type: 'actionDone', notice: { tone: 'danger', text: message } })
+      return { ok: false, error: message }
+    }
+    if (session !== sessionGen) {
+      return { ok: true, error: '' }
+    }
+    suppressGitChangedUntil = Date.now() + gitChangedSuppressMs
+    try {
+      await reloadWip(session)
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, error: '' }
+      }
+      const message = failureTextOf(error)
+      dispatch({ type: 'actionDone', notice: { tone: 'danger', text: message } })
+      return { ok: false, error: message }
+    }
+    if (session !== sessionGen) {
+      return { ok: true, error: '' }
+    }
+    dispatch({ type: 'actionDone', notice: null })
     return { ok: true, error: '' }
   }
 
@@ -936,6 +1022,18 @@ export function createController(ports) {
       }
       return runAction('branch.switch', { name: branch }, strings().ui.actionSwitchDone.replace('{name}', branch), null)
     },
+    /** Stage one path set (a file, a directory's files or a whole change group). */
+    async stagePaths(paths) {
+      return runFileAction('files.stage', paths)
+    },
+    /** Unstage one path set (a file, a directory's files or a whole change group). */
+    async unstagePaths(paths) {
+      return runFileAction('files.unstage', paths)
+    },
+    /** Discard one working-tree file's changes (the confirm dialog settles before calling). */
+    async discardFile(path) {
+      return runFileAction('files.discard', [path])
+    },
     /**
      * Copy feedback: one transient result line (the existing copied/failed copy).
      * @param {boolean} ok whether the clipboard write succeeded
@@ -1043,6 +1141,11 @@ export function createController(ports) {
       if (state.repoKey === null || payload.workspaceId !== state.workspaceId) {
         return
       }
+      // The panel's own staging write refreshes the WIP area itself: its event must not restart the
+      // page (the scroll position and the selection would jump).
+      if (Date.now() < suppressGitChangedUntil) {
+        return
+      }
       if (gitTimer !== null) {
         timers.clearTimeout(gitTimer)
       }
@@ -1085,7 +1188,8 @@ export function createController(ports) {
       // in-flight write action its result no longer belongs to the panel.
       workspaceGen += 1
       sessionGen += 1
-      // The remote read is per workspace session: the next load fetches it for the new workspace.
+      // The remote read and the post-write event suppression belong to the workspace being left.
+      suppressGitChangedUntil = 0
       remoteLoadedFor = null
       // Pending debounces belong to the workspace being left: firing them against the new one
       // would clear its default selection (search) or reload it a second time (git change).

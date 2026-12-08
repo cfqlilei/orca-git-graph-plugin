@@ -162,7 +162,8 @@ function harness(options = {}) {
     },
     locale: () => options.locale ?? 'en',
     timers,
-    gitChangedDebounceMs: 300
+    gitChangedDebounceMs: 300,
+    gitChangedSuppressMs: options.gitChangedSuppressMs
   })
   return {
     api,
@@ -183,7 +184,7 @@ function require_state_reducer(state, action) {
 /** Default answers: one repo at the root, one commit, no worktree changes. */
 function baseAnswers(overrides = {}) {
   return {
-    ping: { ok: true },
+    ping: { ok: true, write: true, stage: true },
     'workspace.location': () => ({ path: '/ws/focused' }),
     'repo.remote': (input) => ({ remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }),
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }], revision: 'r' },
@@ -2042,4 +2043,222 @@ test('TC-015-3 异常：动作在途时切换工作区，旧会话结果不写�
   const state = h.getState()
   assert.equal(state.actionBusy, false, '切换后忙碌位保持清空')
   assert.equal(state.actionNotice, null, '旧会话的结果提示不得出现在新会话')
+})
+
+// ---- DP-20261208-01 (REQ-002..005 / REQ-010..012): WIP file staging actions ----
+
+/** One-file wip.status answer (the file-stage tests share it). */
+function wipWithFile(overrides = {}) {
+  return {
+    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false }],
+    summary: { add: 0, mod: 1, del: 0 },
+    ...overrides
+  }
+}
+
+test('TC-010-1 正常：stagePaths 成功 → 一次 files.stage 请求、只重读 wip.status、不发 graph.load、选中保持 WIP', async () => {
+  let staged = false
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': () =>
+        staged
+          ? {
+              files: [{ path: 'a.txt', staged: 'M', unstaged: null, untracked: false, conflicted: false }],
+              summary: { add: 0, mod: 1, del: 0 }
+            }
+          : wipWithFile(),
+      'files.stage': () => {
+        staged = true
+        return { ok: true }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP', '前置：WIP 行默认选中')
+  const graphsBefore = graphCalls(h).length
+  const wipReadsBefore = actionCalls(h, 'wip.status').length
+  const outcome = await h.controller.stagePaths(['a.txt'])
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'files.stage').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', paths: ['a.txt'] }
+  ])
+  assert.equal(actionCalls(h, 'wip.status').length, wipReadsBefore + 1, '动作后只重读一次 wip.status')
+  assert.equal(graphCalls(h).length, graphsBefore, '动作后不发 graph.load')
+  const state = h.getState()
+  assert.equal(state.selectedSha, 'WIP')
+  assert.equal(state.actionBusy, false)
+  assert.equal(state.actionNotice, null, '成功不写结果提示')
+  assert.deepEqual(
+    state.files.files.map((row) => [row.path, row.area, row.staged]),
+    [['a.txt', 'staged', true]],
+    '列表按新状态重建'
+  )
+})
+
+test('TC-010-1 正常：discardFile 走 files.discard 并重建列表', async () => {
+  let discarded = false
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': () => (discarded ? { files: [], summary: { add: 0, mod: 0, del: 0 } } : wipWithFile()),
+      'files.discard': () => {
+        discarded = true
+        return { ok: true }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.discardFile('a.txt')
+  assert.deepEqual(outcome, { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'files.discard').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', paths: ['a.txt'] }
+  ])
+  assert.deepEqual(h.getState().files.files, [])
+})
+
+test('TC-010-2 边界：动作成功后自身 gitChanged 被抑制，窗口外的同类事件照常整页重载', async () => {
+  const answers = baseAnswers({ 'wip.status': wipWithFile(), 'files.stage': { ok: true } })
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  await h.controller.stagePaths(['a.txt'])
+  h.controller.onGitChanged({ workspaceId: 'ws-1' })
+  assert.equal(h.timers.pendingCount(), 0, '1.5s 抑制窗内的自身事件被忽略')
+
+  const outside = harness({ answers, gitChangedSuppressMs: 0 })
+  await outside.controller.loadAll()
+  await outside.controller.stagePaths(['a.txt'])
+  const before = graphCalls(outside).length
+  outside.controller.onGitChanged({ workspaceId: 'ws-1' })
+  assert.equal(outside.timers.pendingCount(), 1, '窗口外事件进入去抖')
+  outside.timers.flush()
+  await flush()
+  assert.equal(graphCalls(outside).length, before + 1, '窗口外事件整页重载')
+})
+
+test('TC-010-3 异常：宿主拒绝 → danger 提示、列表保持原样、不重读 wip', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipWithFile(), 'files.stage': new Error('index.lock exists') })
+  })
+  await h.controller.loadAll()
+  const before = h.getState().files.files
+  const wipReads = actionCalls(h, 'wip.status').length
+  const outcome = await h.controller.stagePaths(['a.txt'])
+  assert.deepEqual(outcome, { ok: false, error: 'index.lock exists' })
+  assert.deepEqual(h.getState().actionNotice, { tone: 'danger', text: 'index.lock exists' })
+  assert.equal(h.getState().files.files, before, '失败时列表保持原样')
+  assert.equal(actionCalls(h, 'wip.status').length, wipReads, '失败不重读')
+  assert.equal(h.getState().actionBusy, false)
+})
+
+test('TC-010-3 边界：动作在途时第二次文件动作被单飞栅拒绝', async () => {
+  let releaseStage
+  const gate = new Promise((resolve) => {
+    releaseStage = resolve
+  })
+  const h = harness({ answers: baseAnswers({ 'wip.status': wipWithFile(), 'files.stage': async () => gate }) })
+  await h.controller.loadAll()
+  const first = h.controller.stagePaths(['a.txt'])
+  const second = await h.controller.stagePaths(['b.txt'])
+  assert.deepEqual(second, { ok: false, error: '' })
+  assert.equal(actionCalls(h, 'files.stage').length, 1, '忙碌期重复动作被拒绝')
+  releaseStage({ ok: true })
+  await first
+})
+
+test('TC-011-1/2 正常/边界：WIP 行按 area 携带 staged 标记，同文件两侧各自打开对应差异', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': {
+        files: [
+          { path: 'both.txt', staged: 'M', unstaged: 'M', untracked: false, conflicted: false },
+          { path: 'new.txt', staged: null, unstaged: null, untracked: true, conflicted: false }
+        ],
+        summary: { add: 1, mod: 1, del: 0 }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP')
+  const rows = h.getState().files.files
+  const stagedRow = rows.find((row) => row.path === 'both.txt' && row.area === 'staged')
+  const unstagedRow = rows.find((row) => row.path === 'both.txt' && row.area === 'unstaged')
+  const untrackedRow = rows.find((row) => row.path === 'new.txt')
+  assert.equal(stagedRow.staged, true)
+  assert.equal(unstagedRow.staged, false)
+  assert.equal(untrackedRow.staged, false)
+  assert.equal(untrackedRow.area, 'untracked')
+  // The App passes the row's staged flag (area-derived) through to the host request.
+  await h.controller.openFileDiff('WIP', 'both.txt', stagedRow.staged)
+  assert.deepEqual(actionCalls(h, 'file.openDiff').at(-1).input, {
+    workspaceId: 'ws-1',
+    repoKey: '',
+    sha: 'WIP',
+    path: 'both.txt',
+    staged: true
+  })
+  await h.controller.openFileDiff('WIP', 'both.txt', unstagedRow.staged)
+  assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.staged, false)
+  await h.controller.openFileDiff('WIP', 'new.txt', untrackedRow.staged)
+  assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.staged, false)
+})
+
+test('TC-011-3 异常：非 WIP 选中行不携带 staged 语义（staged:false）', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'h1')
+  await h.controller.openFileDiff('h1', 'a.txt', false)
+  const call = actionCalls(h, 'file.openDiff').at(-1)
+  assert.equal(call.input.staged, false)
+})
+
+test('TC-012-2 边界（控制器）：stageSupported 由 ping.stage 驱动，缺省为 false', async () => {
+  const on = harness({ answers: baseAnswers({ ping: { ok: true, write: true, stage: true } }) })
+  await on.controller.loadAll()
+  assert.equal(on.getState().stageSupported, true)
+  assert.equal(on.getState().writeSupported, true)
+  const off = harness({ answers: baseAnswers({ ping: { ok: true, write: true } }) })
+  await off.controller.loadAll()
+  assert.equal(off.getState().stageSupported, false, '老宿主无 git.stage → 动作隐藏')
+  assert.equal(off.getState().writeSupported, true, '写能力与暂存能力分开探测')
+})
+
+test('TC-013-1 正常：changes 组头批量暂存一次请求包含组内全部路径', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': {
+        files: [
+          { path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false },
+          { path: 'b.txt', staged: null, unstaged: null, untracked: true, conflicted: false },
+          { path: 'c.txt', staged: 'M', unstaged: null, untracked: false, conflicted: false }
+        ],
+        summary: { add: 1, mod: 2, del: 0 }
+      },
+      'files.stage': { ok: true }
+    })
+  })
+  await h.controller.loadAll()
+  const changes = h
+    .getState()
+    .files.files.filter((row) => row.area !== 'staged')
+    .map((row) => row.path)
+  assert.deepEqual(changes, ['a.txt', 'b.txt'])
+  await h.controller.stagePaths(changes)
+  assert.deepEqual(actionCalls(h, 'files.stage').at(-1).input.paths, ['a.txt', 'b.txt'], '一次请求包含整组路径')
+})
+
+test('TC-013-2 边界：空组路径不发请求', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const outcome = await h.controller.stagePaths([])
+  assert.deepEqual(outcome, { ok: false, error: '' })
+  assert.equal(actionCalls(h, 'files.stage').length, 0)
+})
+
+test('TC-013-3 异常：超过 2000 条路径直接拒绝并提示，不发请求', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const outcome = await h.controller.stagePaths(Array.from({ length: 2001 }, (_, i) => `f${i}.txt`))
+  assert.equal(outcome.ok, false)
+  assert.equal(actionCalls(h, 'files.stage').length, 0, '超限不发请求')
+  assert.equal(h.getState().actionNotice.tone, 'danger')
+  assert.match(h.getState().actionNotice.text, /2000/)
 })

@@ -20,6 +20,8 @@ export interface ControllerPorts {
   locale(): string
   timers?: { setTimeout: (fn: () => void, ms: number) => any; clearTimeout: (handle: any) => void }
   gitChangedDebounceMs?: number
+  /** Post-write git-change suppression window override (ms); the default is GIT_CHANGED_SUPPRESS_MS. */
+  gitChangedSuppressMs?: number
 }
 
 /** Outcome of one write action: the dialog keeps itself open and shows the host reason on failure. */
@@ -54,6 +56,12 @@ export interface PanelController {
   createBranchAt(name: string, startPoint: string): Promise<ActionOutcome>
   /** Check out one existing local branch; the name dialog shows the outcome. */
   switchBranchTo(name: string): Promise<ActionOutcome>
+  /** Stage one path set (a file, a directory's files or a whole change group). */
+  stagePaths(paths: string[]): Promise<ActionOutcome>
+  /** Unstage one path set (a file, a directory's files or a whole change group). */
+  unstagePaths(paths: string[]): Promise<ActionOutcome>
+  /** Discard one working-tree file's changes (the confirm dialog settles before calling). */
+  discardFile(path: string): Promise<ActionOutcome>
   /** Copy feedback line (the existing copied/copy-failed copy). */
   notifyCopy(ok: boolean): void
   /** Close the action result line. */
@@ -86,5 +94,6 @@ export interface PanelController {
 
 export declare const SEARCH_DEBOUNCE_MS: number
 export declare const GIT_CHANGED_DEBOUNCE_MS: number
+export declare const GIT_CHANGED_SUPPRESS_MS: number
 
 export declare function createController(ports: ControllerPorts): PanelController

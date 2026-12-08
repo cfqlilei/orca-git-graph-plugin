@@ -205,7 +205,7 @@ export function projectRefs(refsAnswer, branch) {
  * wip.status projection: host status entries → one row per path with its staged/unstaged sides,
  * plus the line statistics summed over every entry (staged and unstaged each carry one).
  * @param {{entries: Array, head: string|null, branch: string|null, upstream: {ahead: number, behind: number}|null}} answer
- * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null}}
+ * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean, conflicted: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null}}
  */
 export function projectStatus(answer) {
   const byPath = new Map()
@@ -224,7 +224,9 @@ export function projectStatus(answer) {
     }
     let row = byPath.get(entry.path)
     if (!row) {
-      row = { path: entry.path, staged: null, unstaged: null, untracked: false }
+      // `conflicted` is an additive host field (older hosts omit it, which reads as false); a
+      // conflicted row keeps its letters, the panel hides its staging actions instead (REQ-009).
+      row = { path: entry.path, staged: null, unstaged: null, untracked: false, conflicted: entry.conflicted === true }
       byPath.set(entry.path, row)
       const letter = STATUS_LETTER[entry.status] ?? 'M'
       if (entry.area === 'untracked') {
@@ -237,6 +239,9 @@ export function projectStatus(answer) {
       } else {
         summary.mod += 1
       }
+    } else if (entry.conflicted === true) {
+      // Either side of a conflicted path may arrive second; the flag wins once it is true.
+      row.conflicted = true
     }
     const letter = STATUS_LETTER[entry.status] ?? 'M'
     if (entry.area === 'staged') {

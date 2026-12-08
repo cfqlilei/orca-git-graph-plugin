@@ -1,7 +1,7 @@
 // Test-only stand-ins for the host git methods (host API minor 11), shared by the worker tests
 // (canned answers) and the panel suites (answers computed from a real temp git repo).
 // Production code never imports this file: it exists so no test needs the worker to run git itself.
-import { readdir, stat, readFile } from 'node:fs/promises'
+import { readdir, rm, stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { git } from './helpers.mjs'
 
@@ -176,18 +176,21 @@ async function statusOf(repoPath) {
       continue
     }
     const [, kind, xy, rest] = match
-    // Field counts before the path: kind 1 → 6, kind 2 → 7 (Xscore), u → 9
-    const pathFieldOffset = kind === 'u' ? 9 : kind === '2' ? 7 : 6
+    // Field counts before the path: kind 1 → 6, kind 2 → 7 (Xscore), u → 8 (three stages + hashes)
+    const pathFieldOffset = kind === 'u' ? 8 : kind === '2' ? 7 : 6
     const path = rest.split(' ').slice(pathFieldOffset).join(' ')
     if (kind === '2') {
       i += 1
     }
     const code = { M: 'modified', A: 'added', D: 'deleted', R: 'renamed', C: 'copied', T: 'modified', U: 'modified' }
+    // Unmerged entries (a merge conflict) carry both sides; the host flags them as conflicted so
+    // the panel can hide the staging actions (DP-20261208-01 REQ-009).
+    const conflicted = kind === 'u'
     if (xy[0] !== '.') {
-      entries.push({ path, status: code[xy[0]] ?? 'modified', area: 'staged', oldPath: null, added: null, removed: null })
+      entries.push({ path, status: code[xy[0]] ?? 'modified', area: 'staged', oldPath: null, added: null, removed: null, conflicted })
     }
     if (xy[1] !== '.') {
-      entries.push({ path, status: code[xy[1]] ?? 'modified', area: 'unstaged', oldPath: null, added: null, removed: null })
+      entries.push({ path, status: code[xy[1]] ?? 'modified', area: 'unstaged', oldPath: null, added: null, removed: null, conflicted })
     }
   }
   return { entries, head, branch, upstream }
@@ -249,6 +252,34 @@ async function commitFilesOf(repoPath, sha) {
 /** True for file content Git would call binary (a NUL byte in the first 8000 bytes). */
 function isBinary(content) {
   return content.slice(0, 8000).includes('\u0000')
+}
+
+/** Stage one path set in a real repository index (host git.stage semantics). */
+async function stageFilesOf(repoPath, paths) {
+  await git(repoPath, 'add', '--', ...paths)
+  return { ok: true }
+}
+
+/** Unstage one path set back to HEAD (host git.unstage semantics). */
+async function unstageFilesOf(repoPath, paths) {
+  await git(repoPath, 'reset', '--', ...paths)
+  return { ok: true }
+}
+
+/**
+ * Discard one path set (host git.discard semantics): a tracked file goes back to its index
+ * content, an untracked file is deleted.
+ */
+async function discardFilesOf(repoPath, paths) {
+  for (const path of paths) {
+    const tracked = (await git(repoPath, 'ls-files', '--', path)).trim() !== ''
+    if (tracked) {
+      await git(repoPath, 'restore', '--worktree', '--', path)
+    } else {
+      await rm(join(repoPath, path), { force: true })
+    }
+  }
+  return { ok: true }
 }
 
 /** One file's two sides, as host git.diff answers them (text or binary). */
@@ -342,6 +373,11 @@ export function createGitBackedHost(root) {
     // write method the worker probes. The local name rules keep invalid dialog submissions off
     // the host, so this canned answer only backs the capability probe.
     'git.fetch': () => ({ ok: true }),
+    // The staging surface (host API 1.16): every path arrives repository-relative and is applied by
+    // real git, so the worker tests see status move between the two areas (DP-20261208-01 P3).
+    'git.stage': (params) => stageFilesOf(join(root, params.repo ?? ''), params.paths),
+    'git.unstage': (params) => unstageFilesOf(join(root, params.repo ?? ''), params.paths),
+    'git.discard': (params) => discardFilesOf(join(root, params.repo ?? ''), params.paths),
     // The worker's `file.openDiff` forwards here; the panel suite never opens a real editor tab.
     'editor.openDiff': () => ({ opened: true })
   }

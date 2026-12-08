@@ -112,6 +112,25 @@ export interface Strings {
     fetchButton: string
     fetchRootOnly: string
     writeUnsupported: string
+    /** WIP change groups, file actions, discard dialog and file menu (DP-20261208-01). */
+    changesStagedTitle: string
+    changesUnstagedTitle: string
+    stageFile: string
+    unstageFile: string
+    discardFile: string
+    stageAll: string
+    unstageAll: string
+    discardTitle: string
+    discardBodyTracked: string
+    discardBodyUntracked: string
+    actionPathLimit: string
+    fileMenuLabel: string
+    fileMenuOpenChanges: string
+    fileMenuStage: string
+    fileMenuUnstage: string
+    fileMenuDiscard: string
+    fileMenuDelete: string
+    fileMenuCopyPath: string
   }
   columns: {
     datetime: string

@@ -6,6 +6,10 @@ export interface FileEntryVM {
   add: number | null
   del: number | null
   noStat?: boolean
+  /** WIP rows only: the change side the row belongs to (absent on commit rows). */
+  area?: 'staged' | 'unstaged' | 'untracked'
+  /** WIP rows only: the host reported a merge conflict for this path. */
+  conflicted?: boolean
   /** WIP rows only: the file has a staged side (opening prefers the staged diff). */
   staged?: boolean
 }
