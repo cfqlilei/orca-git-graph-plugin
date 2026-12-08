@@ -2,7 +2,8 @@
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
 branch topology of every git repository in your workspace, with a change region whose files open
-as diffs in Orca's editor, plus fetch, pull and branch actions on the workspace root repository.
+as diffs in Orca's editor, staging actions on the working tree, plus fetch, pull and branch actions
+on the workspace root repository.
 
 The panel UI follows Orca's UI language: English by default, with a complete Chinese pack
 (`orca.env.locale`, BCP-47). Switching the Orca language applies the next time the panel opens.
@@ -37,7 +38,15 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   toggles; invalid regex is flagged and no request is sent.
 - **Change region** — grouped file tree with status letters (A/M/D/R/T) and a stat line. Clicking
   a file opens its diff in an Orca editor tab: a commit against its parent, or the working-tree
-  diff with the staged side preferred.
+  diff with the side its group stands for (index or working tree).
+- **WIP staging** — with the working-changes row selected the list splits into **Staged changes**
+  and **Changes**, a file can appear in both, and each group head stages or unstages its whole
+  group. A row stages (`+`), unstages (`−`) or discards (`↩`, after a confirmation that states
+  whether a tracked file is restored or an untracked file is deleted); a directory row acts on
+  every file below it, and a right-click offers Open changes, Stage/Unstage, Discard and Copy
+  relative path. Conflict rows keep the read-only pair. The actions run on the host that owns the
+  workspace, address any repository the workspace holds, and need host API 1.16: an older Orca
+  hides them and keeps the read surface.
 - **Live refresh** — Orca publishes `workspace.gitChanged` for the workspaces it hosts; the panel
   reloads the current page from it, and the toolbar refresh button stays the manual path. The
   panel also follows the focused workspace (`workspace.changed`): switching worktrees reloads the
@@ -61,7 +70,8 @@ orca plugin install <your-git-host>/orca-git-graph-plugin.git#vX.Y.Z
 The plugin runs as a `trusted-worker` plugin, so the first install asks for
 `--approve <fingerprint>` (Orca prints it). Without a version tag Orca installs the newest
 `vX.Y.Z` tag. This release needs Orca 1.4.286 or newer (`engines.orca`): the row actions call the
-host's Git write API, and an older Orca refuses the install.
+host's Git write API, and an older Orca refuses the install. The WIP staging actions additionally
+need host API 1.16; an older host hides them by the `git.stage` capability probe.
 
 ## Develop
 

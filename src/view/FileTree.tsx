@@ -30,6 +30,11 @@ export interface FileTreeActions {
   onContextMenu: (event: MouseEvent<HTMLElement>, file: FileEntryVM) => void
 }
 
+/** Selection key of one file row: WIP rows carry their side, commit rows their path alone. */
+function rowKeyOf(file: FileEntryVM): string {
+  return typeof file.area === 'string' ? `${file.area}:${file.path}` : file.path
+}
+
 /** The change group one tree renders ('staged' rows unstage, 'changes' rows stage). */
 export type FileTreeGroup = 'staged' | 'changes' | null
 
@@ -138,7 +143,7 @@ export function FileTree(props: FileTreeProps) {
           return (
             <div
               key={`list-${file.path}`}
-              className={props.selectedFile === file.path ? 'file-row selected' : 'file-row'}
+              className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
               role="row"
               onContextMenu={(event) => onFileContextMenu(event, file)}
             >
@@ -177,7 +182,7 @@ export function FileTree(props: FileTreeProps) {
         return (
           <div
             key={`file-${node.path}`}
-            className={props.selectedFile === node.path ? 'file-row selected' : 'file-row'}
+            className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
             role="row"
             style={{ paddingLeft: row.depth * 14 + 16 }}
             onContextMenu={(event) => onFileContextMenu(event, file)}

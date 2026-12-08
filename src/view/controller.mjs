@@ -262,14 +262,17 @@ export function createController(ports) {
    * @param {string} sha selected row ('WIP' or a full commit sha)
    * @param {string} path repository-relative file path
    * @param {boolean} staged WIP rows: whether the row has a staged side
+   * @param {'staged'|'unstaged'|'untracked'} [area] WIP rows: the side the row renders
    * @param {number} [gen] workspace generation the call belongs to
    */
-  async function openFileDiff(sha, path, staged, gen = workspaceGen) {
+  async function openFileDiff(sha, path, staged, area, gen = workspaceGen) {
     const state = getState()
     if (state.repoKey === null || typeof sha !== 'string' || sha === '') {
       return
     }
-    dispatch({ type: 'selectFile', path })
+    // One WIP file can carry a staged and a changes row at the same path: the selection key
+    // carries the side so only the pressed row highlights (commit rows stay keyed by path).
+    dispatch({ type: 'selectFile', path: typeof area === 'string' ? `${area}:${path}` : path })
     dispatch({ type: 'openFileDiffCleared' })
     try {
       await api.request('file.openDiff', {

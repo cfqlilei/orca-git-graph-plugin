@@ -306,7 +306,7 @@ export function App(props: AppProps) {
       return
     }
     if (id === 'openChanges') {
-      void controller.openFileDiff(sha, file.path, file.staged === true)
+      void controller.openFileDiff(sha, file.path, file.staged === true, file.area)
     } else if (id === 'stage') {
       void controller.stagePaths([file.path])
     } else if (id === 'unstage') {
@@ -696,7 +696,7 @@ export function App(props: AppProps) {
             onOpenFile={(file) => {
               const sha = state.selectedSha
               if (sha !== null) {
-                void controller.openFileDiff(sha, file.path, file.staged === true)
+                void controller.openFileDiff(sha, file.path, file.staged === true, file.area)
               }
             }}
             onRetryFiles={() => void controller.retryFiles()}

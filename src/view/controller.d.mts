@@ -70,7 +70,7 @@ export interface PanelController {
   /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */
   fitColumn(colId: string): void
   /** Open one file's diff in an editor tab (the row highlight marks the last click). */
-  openFileDiff(sha: string, path: string, staged: boolean): Promise<void>
+  openFileDiff(sha: string, path: string, staged: boolean, area?: 'staged' | 'unstaged' | 'untracked'): Promise<void>
   retryFiles(): Promise<void>
   toggleDir(path: string): void
   setWidthPreset(preset: string): Promise<void>

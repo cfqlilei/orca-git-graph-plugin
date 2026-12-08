@@ -100,6 +100,9 @@ async function makeFixture() {
     await git(dir, 'branch', '-D', `extra-tip-${index}`)
   }
   await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
+  // One untracked file: the changes group then holds a modified and an untracked row, which the
+  // staging checks need to tell the row actions apart.
+  await writeFile(join(dir, 'new.txt'), 'brand new\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
   // panel and resets the branch filter.
   const sub = join(dir, 'sub')
@@ -1558,6 +1561,97 @@ try {
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
+    // WIP change groups (DP-20261208-01): two headed groups over the file rows, row actions on
+    // the changes group, a working stage/unstage round trip through the real worker over the
+    // fixture repository, and the file context menu with its discard confirmation.
+    const groupText = () =>
+      page.evaluate(() => [...document.querySelectorAll('.change-group')].map((group) => ({
+        title: group.querySelector('.group-head strong')?.textContent ?? '',
+        count: group.querySelector('.group-count')?.textContent ?? '',
+        bulk: group.querySelector('.group-action')?.textContent ?? '',
+        actions: group.querySelectorAll('.row-action').length
+      })))
+    const groupsBefore = await groupText()
+    checks.push({
+      name: `${scheme} WIP change groups render with counts and row actions`,
+      ok:
+        groupsBefore.length === 2 &&
+        groupsBefore[0].title === 'Staged changes' &&
+        groupsBefore[0].count === '0' &&
+        groupsBefore[0].bulk === '' &&
+        groupsBefore[0].actions === 0 &&
+        groupsBefore[1].title === 'Changes' &&
+        groupsBefore[1].count === '3' &&
+        groupsBefore[1].bulk === '+' &&
+        groupsBefore[1].actions >= 3,
+      detail: groupsBefore
+    })
+    await page.locator('.change-group').nth(1).locator('.file-row', { hasText: 'a.txt' }).locator('button[aria-label="Stage file"]').click()
+    await page.waitForFunction(
+      () => {
+        const groups = [...document.querySelectorAll('.change-group')]
+        return groups[0]?.querySelector('.group-count')?.textContent === '1'
+      },
+      undefined,
+      { timeout: 10000 }
+    )
+    const groupsStaged = await groupText()
+    checks.push({
+      name: `${scheme} stage moves one row into the staged group`,
+      ok:
+        groupsStaged[0].count === '1' &&
+        groupsStaged[0].bulk === '−' &&
+        groupsStaged[0].actions === 1 &&
+        groupsStaged[1].count === '2',
+      detail: groupsStaged
+    })
+    await page.locator('.change-group').nth(0).locator('.file-row', { hasText: 'a.txt' }).locator('button[aria-label="Unstage file"]').click()
+    await page.waitForFunction(
+      () => {
+        const groups = [...document.querySelectorAll('.change-group')]
+        return groups[0]?.querySelector('.group-count')?.textContent === '0'
+      },
+      undefined,
+      { timeout: 10000 }
+    )
+    const groupsRestored = await groupText()
+    checks.push({
+      name: `${scheme} unstage restores the row to the changes group`,
+      ok: groupsRestored[0].count === '0' && groupsRestored[1].count === '3',
+      detail: groupsRestored
+    })
+    const modifiedRow = page.locator('.change-group').nth(1).locator('.file-row', { hasText: 'a.txt' }).first()
+    await modifiedRow.click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    const fileMenuItems = await page.locator('.row-menu button').allTextContents()
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelectorAll('.row-menu').length === 0, undefined, { timeout: 5000 })
+    checks.push({
+      name: `${scheme} file context menu offers the row writes and the path copy`,
+      ok:
+        fileMenuItems.includes('Open changes') &&
+        fileMenuItems.includes('Stage file') &&
+        fileMenuItems.includes('Discard changes') &&
+        fileMenuItems.includes('Copy relative path') &&
+        !fileMenuItems.includes('Unstage file'),
+      detail: fileMenuItems
+    })
+    await page.locator('.change-group').nth(1).locator('.file-row', { hasText: 'new.txt' }).first().click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    const untrackedItems = await page.locator('.row-menu button').allTextContents()
+    await page.locator('.row-menu button', { hasText: 'Delete file' }).click()
+    await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 })
+    const discardCopy = await page.locator('[role="alertdialog"] .dialog-body').textContent()
+    await page.locator('[role="alertdialog"] button', { hasText: 'Cancel' }).click()
+    await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+    checks.push({
+      name: `${scheme} untracked discard asks first and states the deletion`,
+      ok:
+        untrackedItems.includes('Delete file') &&
+        typeof discardCopy === 'string' &&
+        discardCopy.includes('deleted'),
+      detail: { untrackedItems, discardCopy }
+    })
     // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
     // the message press, '+N' toggles the expanded list, and an expanded item selects its row and
     // collapses the list.

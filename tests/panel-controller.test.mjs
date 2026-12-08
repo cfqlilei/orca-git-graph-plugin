@@ -2187,7 +2187,9 @@ test('TC-011-1/2 正常/边界：WIP 行按 area 携带 staged 标记，同文�
   assert.equal(untrackedRow.staged, false)
   assert.equal(untrackedRow.area, 'untracked')
   // The App passes the row's staged flag (area-derived) through to the host request.
-  await h.controller.openFileDiff('WIP', 'both.txt', stagedRow.staged)
+  await h.controller.openFileDiff('WIP', 'both.txt', stagedRow.staged, stagedRow.area)
+  // The pressed side keys the row highlight: the same path in the other group stays unselected.
+  assert.equal(h.getState().selectedFile, 'staged:both.txt')
   assert.deepEqual(actionCalls(h, 'file.openDiff').at(-1).input, {
     workspaceId: 'ws-1',
     repoKey: '',
@@ -2195,8 +2197,9 @@ test('TC-011-1/2 正常/边界：WIP 行按 area 携带 staged 标记，同文�
     path: 'both.txt',
     staged: true
   })
-  await h.controller.openFileDiff('WIP', 'both.txt', unstagedRow.staged)
+  await h.controller.openFileDiff('WIP', 'both.txt', unstagedRow.staged, unstagedRow.area)
   assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.staged, false)
+  assert.equal(h.getState().selectedFile, 'unstaged:both.txt')
   await h.controller.openFileDiff('WIP', 'new.txt', untrackedRow.staged)
   assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.staged, false)
 })
