@@ -2,8 +2,8 @@
 // The components panel split the height with a draggable splitter it could not have; here both
 // regions are plain flexible panes with the remembered collapse flags deciding the split. Clicking
 // a file opens its diff in an editor tab; a failed click shows one error line. While the WIP row is
-// selected the list renders as two change groups (staged / changes) with group-head bulk buttons
-// (plan DP-20261208-01 §6.2.2); a commit row keeps the single list.
+// selected the list renders the commit box above two change groups (staged / changes) with group-head
+// bulk buttons (plans DP-20261208-01 §6.2.2, DP-20261208-02 §6.2.2); a commit row keeps the single list.
 import { useMemo } from 'react'
 import type { MouseEvent } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
@@ -11,6 +11,8 @@ import { buildFileTree } from '../logic/file-tree.mjs'
 import { groupPaths } from '../logic/change-groups.mjs'
 import { FileTree } from './FileTree'
 import type { FileTreeActions } from './FileTree'
+import { CommitBox } from './CommitBox'
+import type { CommitBoxProps } from './CommitBox'
 import type { FilesState } from '../state/store.mjs'
 
 /** LowerRegion props. */
@@ -28,6 +30,8 @@ export interface LowerRegionProps {
   statLine: string
   /** Whether the host offers the staging surface (WIP rows only). */
   stageSupported: boolean
+  /** WIP commit box props; the box itself follows the host capacity (WIP selection is guaranteed here). */
+  commitBox: CommitBoxProps
   /** One write action in flight (the action buttons disable). */
   actionBusy: boolean
   labels: {
@@ -165,6 +169,7 @@ export function LowerRegion(props: LowerRegionProps) {
               </div>
               {wipMode ? (
                 <div className="change-groups">
+                  <CommitBox {...props.commitBox} />
                   <section className="change-group">
                     {groupHead(props.labels.groupStaged, stagedFiles.length, bulkOf(stagedFiles, props.labels.unstageAll, '−', props.onUnstage))}
                     <FileTree

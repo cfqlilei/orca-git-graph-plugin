@@ -126,7 +126,18 @@ const EN = {
     fileMenuUnstage: 'Unstage file',
     fileMenuDiscard: 'Discard changes',
     fileMenuDelete: 'Delete file',
-    fileMenuCopyPath: 'Copy relative path'
+    fileMenuCopyPath: 'Copy relative path',
+    // WIP commit box (DP-20261208-02)
+    commitBoxLabel: 'Commit message (⌘Enter to commit)',
+    commitBoxPlaceholder: 'Describe the change',
+    commitButton: 'Commit',
+    generateMessage: 'Generate commit message',
+    generatingMessage: 'Generating…',
+    commitDone: 'Committed.',
+    commitFailedPrefix: 'Commit failed: ',
+    generateFailedPrefix: 'Message generation failed: ',
+    commitNothingTitle: 'Nothing to commit',
+    commitNothingBody: 'Stage or edit a file first.'
   },
   columns: {
     datetime: 'Date',
@@ -264,7 +275,18 @@ const ZH = {
     fileMenuUnstage: '取消暂存',
     fileMenuDiscard: '撤回更改',
     fileMenuDelete: '删除文件',
-    fileMenuCopyPath: '复制相对路径'
+    fileMenuCopyPath: '复制相对路径',
+    // WIP commit box (DP-20261208-02)
+    commitBoxLabel: '提交信息（⌘Enter 提交）',
+    commitBoxPlaceholder: '填写提交信息',
+    commitButton: '提交',
+    generateMessage: '生成提交信息',
+    generatingMessage: '正在生成…',
+    commitDone: '已提交。',
+    commitFailedPrefix: '提交失败：',
+    generateFailedPrefix: '生成提交信息失败：',
+    commitNothingTitle: '没有可提交的更改',
+    commitNothingBody: '请先暂存或修改文件。'
   },
   columns: {
     datetime: '日期时间',

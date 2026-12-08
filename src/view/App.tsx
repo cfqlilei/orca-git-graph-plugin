@@ -18,6 +18,9 @@ import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
 import { buildFileTree } from '../logic/file-tree.mjs'
 import type { FileEntryVM } from '../logic/file-tree.mjs'
+import { groupsOf } from '../logic/change-groups.mjs'
+import { commitBoxOf } from '../logic/commit-box.mjs'
+import type { CommitBoxProps, CommitStatusLine } from './CommitBox'
 import {
   branchFocusOf,
   branchLookupOf,
@@ -82,6 +85,12 @@ export function App(props: AppProps) {
   const [fileMenu, setFileMenu] = useState<{ path: string; area?: 'staged' | 'unstaged' | 'untracked'; x: number; y: number } | null>(null)
   /** Pending discard confirmation of one file row; null while none is shown. */
   const [discardTarget, setDiscardTarget] = useState<{ path: string; untracked: boolean } | null>(null)
+  /** WIP commit draft (cleared after a successful commit). */
+  const [commitText, setCommitText] = useState('')
+  /** Host message generation in flight (kept apart from the controller's write gate). */
+  const [commitGenerating, setCommitGenerating] = useState(false)
+  /** Commit/generation status line under the commit box; null while none is shown. */
+  const [commitStatus, setCommitStatus] = useState<CommitStatusLine | null>(null)
   const theme = paletteFor(state.theme)
   const compiled = useMemo(
     () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
@@ -153,6 +162,17 @@ export function App(props: AppProps) {
   const contentWidth = graphContentWidth(scene.laneCount, geo.slotPx)
   const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
+  // WIP commit box: the row counts come from the same grouping the lower list renders, and the
+  // box rules fold the host capability, the write gate and the message text into its props.
+  const commitGroups = useMemo(() => groupsOf(state.wip?.files ?? []), [state.wip])
+  const commitBox = commitBoxOf({
+    stagedCount: commitGroups.staged.length,
+    changesCount: commitGroups.changes.length,
+    text: commitText,
+    busy: state.actionBusy,
+    commitSupported: state.commitSupported,
+    generating: commitGenerating
+  })
   const err = state.error
   // A WIP file with both sides yields one row per side; the change count stays per file.
   const fileCount = state.selectedSha === 'WIP' && state.wip !== null ? state.wip.files.length : state.files.files.length
@@ -326,6 +346,35 @@ export function App(props: AppProps) {
     }
     await controller.discardFile(discardTarget.path)
     setDiscardTarget(null)
+  }
+
+  /** Commit submit: success clears the draft and shows the done line; a failure keeps the draft
+   *  (the controller's result notice carries the host reason). */
+  async function submitCommit(): Promise<void> {
+    const outcome = await controller.commitStaged(commitText)
+    if (outcome.ok) {
+      setCommitText('')
+      setCommitStatus({ tone: 'accent', text: t.ui.commitDone })
+    } else {
+      setCommitStatus(null)
+    }
+  }
+
+  /** Message generation: success replaces the draft, a failure lands on the status line and keeps
+   *  the typed text untouched. */
+  async function generateMessageForCommit(): Promise<void> {
+    setCommitGenerating(true)
+    try {
+      const outcome = await controller.generateCommitMessage()
+      if (outcome.ok) {
+        setCommitText(outcome.message)
+        setCommitStatus(null)
+      } else if (outcome.error !== '') {
+        setCommitStatus({ tone: 'danger', text: `${t.ui.generateFailedPrefix}${outcome.error}` })
+      }
+    } finally {
+      setCommitGenerating(false)
+    }
   }
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
@@ -666,6 +715,27 @@ export function App(props: AppProps) {
             openError={state.openError}
             statLine={stats}
             stageSupported={state.stageSupported}
+            commitBox={{
+              text: commitText,
+              generating: commitGenerating,
+              busy: state.actionBusy,
+              // commitBoxOf's visible folds the host capability (the WIP selection is this branch's).
+              commitSupported: commitBox.visible,
+              canCommit: commitBox.canCommit,
+              needsStageFirst: commitBox.needsStageFirst,
+              statusLine: commitStatus,
+              labels: {
+                label: t.ui.commitBoxLabel,
+                placeholder: t.ui.commitBoxPlaceholder,
+                commit: t.ui.commitButton,
+                generate: t.ui.generateMessage,
+                generating: t.ui.generatingMessage,
+                stageAll: t.ui.stageAll
+              },
+              onTextChange: (text) => setCommitText(text),
+              onGenerate: () => void generateMessageForCommit(),
+              onCommit: () => void submitCommit()
+            }}
             actionBusy={state.actionBusy}
             labels={{
               title: t.ui.lowerRegionTitle,

@@ -260,6 +260,13 @@ async function stageFilesOf(repoPath, paths) {
   return { ok: true }
 }
 
+/** Commit the staged index with one message (host git.commit semantics) and report the new HEAD. */
+async function commitOf(repoPath, message) {
+  await git(repoPath, 'commit', '-m', message)
+  const sha = (await git(repoPath, 'rev-parse', 'HEAD')).trim()
+  return { ok: true, sha }
+}
+
 /** Unstage one path set back to HEAD (host git.unstage semantics). */
 async function unstageFilesOf(repoPath, paths) {
   await git(repoPath, 'reset', '--', ...paths)
@@ -378,6 +385,10 @@ export function createGitBackedHost(root) {
     'git.stage': (params) => stageFilesOf(join(root, params.repo ?? ''), params.paths),
     'git.unstage': (params) => unstageFilesOf(join(root, params.repo ?? ''), params.paths),
     'git.discard': (params) => discardFilesOf(join(root, params.repo ?? ''), params.paths),
+    // The commit surface (host API 1.17, DP-20261208-02): a real commit in the addressed repository
+    // and the fixed generation answer the commit box reads.
+    'git.commit': (params) => commitOf(join(root, params.repo ?? ''), params.message),
+    'git.generateCommitMessage': () => ({ success: true, message: 'fixture message' }),
     // The worker's `file.openDiff` forwards here; the panel suite never opens a real editor tab.
     'editor.openDiff': () => ({ opened: true })
   }

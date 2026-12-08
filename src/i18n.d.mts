@@ -131,6 +131,16 @@ export interface Strings {
     fileMenuDiscard: string
     fileMenuDelete: string
     fileMenuCopyPath: string
+    commitBoxLabel: string
+    commitBoxPlaceholder: string
+    commitButton: string
+    generateMessage: string
+    generatingMessage: string
+    commitDone: string
+    commitFailedPrefix: string
+    generateFailedPrefix: string
+    commitNothingTitle: string
+    commitNothingBody: string
   }
   columns: {
     datetime: string

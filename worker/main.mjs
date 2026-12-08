@@ -1,17 +1,19 @@
 // Worker entry: orca.panels.handle registers every data handler, and each one is a thin projection
 // over the host's git methods plus the editor diff action (host API minor 15, plan DP-20261201-11
-// §6.3.3), the footer metadata reads (plan DP-20261201-01 §6.3.3) and the path-level staging write
-// surface (host API minor 16, plan DP-20261208-01 §6.5). Command surface: ping / repos.scan /
-// branches.list / graph.load / commit.files / file.openDiff / wip.status / workspace.location /
-// repo.remote / repo.fetch / repo.pull / branch.create / branch.switch / files.stage /
-// files.unstage / files.discard.
+// §6.3.3), the footer metadata reads (plan DP-20261201-01 §6.3.3), the path-level staging write
+// surface (host API minor 16, plan DP-20261208-01 §6.5) and the commit surface (host API minor 17,
+// plan DP-20261208-02 §6.5). Command surface: ping / repos.scan / branches.list / graph.load /
+// commit.files / file.openDiff / wip.status / workspace.location / repo.remote / repo.fetch /
+// repo.pull / branch.create / branch.switch / files.stage / files.unstage / files.discard /
+// commit.create / commit.generateMessage.
 // The worker runs no git and watches no files: repositories, history, refs, status and remotes come
 // from `host.call('git.*', { workspaceId, repo })`, the repository/branch write actions from
 // `host.call('git.*', { workspaceId })` on the workspace root repository, the file staging actions
-// from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` on the
-// addressed repository, the focused workspace path from the worker's own `workspace.readContext` +
-// `workspace.list` reads, and file diffs open through the host's editor action, so local, SSH and
-// paired workspaces share one path.
+// from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` and the
+// commit actions from `host.call('git.commit'|'git.generateCommitMessage', { workspaceId, repo })`
+// on the addressed repository, the focused workspace path from the worker's own
+// `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's editor
+// action, so local, SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -32,8 +34,14 @@ export const WRITE_CAPABILITY_METHOD = 'git.fetch'
 /** The host staging method the file actions need (host API 1.16, DP-20261208-01). */
 export const STAGE_CAPABILITY_METHOD = 'git.stage'
 
+/** The host commit method the commit box needs (host API 1.17, DP-20261208-02). */
+export const COMMIT_CAPABILITY_METHOD = 'git.commit'
+
 /** Paths one file action may carry (the host API caps the array at the same length). */
 const MAX_FILE_PATHS = 2000
+
+/** Longest commit message the host API accepts (trimmed, in characters). */
+const MAX_COMMIT_MESSAGE_LENGTH = 4096
 
 /**
  * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
@@ -109,6 +117,18 @@ export default async function activate(orca) {
     return paths
   }
 
+  /** One commit message: a trimmed non-empty string within the host length cap. */
+  function commitMessageOf(input) {
+    const message = typeof input.message === 'string' ? input.message.trim() : ''
+    if (message === '') {
+      throw new Error('request is missing message')
+    }
+    if (message.length > MAX_COMMIT_MESSAGE_LENGTH) {
+      throw new Error(`commit message exceeds ${MAX_COMMIT_MESSAGE_LENGTH} characters`)
+    }
+    return message
+  }
+
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
   // methods or the editor diff method, so the panel shows the "upgrade Orca" state and sends
   // nothing else (TC-004 / TC-006).
@@ -121,7 +141,9 @@ export default async function activate(orca) {
     write: orca.host.has(WRITE_CAPABILITY_METHOD),
     // The staging surface arrived later still (host API 1.16); the file actions exist only where
     // it does, so the panel drops them without failing the read surface (REQ-011).
-    stage: orca.host.has(STAGE_CAPABILITY_METHOD)
+    stage: orca.host.has(STAGE_CAPABILITY_METHOD),
+    // The commit surface is host API 1.17; without it the commit box stays hidden (REQ-022).
+    commit: orca.host.has(COMMIT_CAPABILITY_METHOD)
   }))
 
   /** Refuses a write on a host without the write surface; the panel hides those entries first. */
@@ -135,6 +157,13 @@ export default async function activate(orca) {
   function requireStage() {
     if (!orca.host.has(STAGE_CAPABILITY_METHOD)) {
       throw new Error('this Orca host does not offer Git staging actions')
+    }
+  }
+
+  /** Refuses a commit on a host without the commit surface; the panel hides the commit box first. */
+  function requireCommit() {
+    if (!orca.host.has(COMMIT_CAPABILITY_METHOD)) {
+      throw new Error('this Orca host does not offer Git commit actions')
     }
   }
 
@@ -320,5 +349,24 @@ export default async function activate(orca) {
     const paths = pathsOf(input)
     requireStage()
     return orca.host.call('git.discard', { workspaceId, repo, paths })
+  })
+
+  // Commit write (plan DP-20261208-02 §6.5): the repository key rides straight through, so a nested
+  // repository commits where the panel showed it; the result is the host's own {ok, sha} answer.
+  orca.panels.handle('commit.create', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    const message = commitMessageOf(input)
+    requireCommit()
+    return orca.host.call('git.commit', { workspaceId, repo, message })
+  })
+
+  // Message generation (host API 1.17, read surface): the host answer ({success, message} /
+  // {success:false, error, canceled?}) is projected unchanged, so the panel shows the host reason.
+  orca.panels.handle('commit.generateMessage', async (input) => {
+    const workspaceId = workspaceOf(input)
+    const repo = repoOf(input)
+    requireCommit()
+    return orca.host.call('git.generateCommitMessage', { workspaceId, repo })
   })
 }

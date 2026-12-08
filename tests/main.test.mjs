@@ -66,6 +66,10 @@ function baseAnswers(overrides = {}) {
     'git.stage': { ok: true },
     'git.unstage': { ok: true },
     'git.discard': { ok: true },
+    // The commit surface (host API 1.17, DP-20261208-02): ping.commit follows git.commit, and the
+    // generation read rides the same probe.
+    'git.commit': { ok: true, sha: SHA2 },
+    'git.generateCommitMessage': { success: true, message: 'fixture message' },
     'git.workspaceRepos': {
       repos: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
       revision: 'r1'
@@ -120,7 +124,9 @@ test('TC-004-1 正常：九个处理器全部注册（ping/repos.scan/branches.l
     'repo.remote',
     'files.stage',
     'files.unstage',
-    'files.discard'
+    'files.discard',
+    'commit.create',
+    'commit.generateMessage'
   ]) {
     assert.ok(orca.handlers.has(name), `${name} 处理器应已注册`)
   }
@@ -131,14 +137,16 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
-    stage: true
+    stage: true,
+    commit: true
   })
   const old = await activated({ answers: baseAnswers(), hasGit: false })
   // hasGit:false hides every host method, so the write surface is missing too.
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
-    stage: false
+    stage: false,
+    commit: false
   })
 })
 
@@ -147,7 +155,8 @@ test('TC-004-1 正常：minor=15 时 ping ok，graph.load 默认不请求统计'
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
-    stage: true
+    stage: true,
+    commit: true
   })
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', limit: 50 }, ctx)
   const history = orca.hostCalls.find((item) => item.method === 'git.history')
@@ -189,7 +198,8 @@ test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: true,
-    stage: true
+    stage: true,
+    commit: true
   })
   assert.deepEqual(orca.hostCalls, [])
 })
@@ -199,7 +209,8 @@ test('TC-004-3 异常：minor=12 但宿主缺 git.history 时 ping ok=false，�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
-    stage: false
+    stage: false,
+    commit: false
   })
 })
 
@@ -210,7 +221,8 @@ test('TC-012-1 正常：宿主有 git.stage 时 ping 报 stage=true', async () =
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
-    stage: true
+    stage: true,
+    commit: true
   })
 })
 
@@ -223,7 +235,8 @@ test('TC-012-2 边界：有 git.fetch 无 git.stage 时 ok/write 保留、stage=
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
-    stage: false
+    stage: false,
+    commit: true
   })
   // The older host refuses before the host is called at all
   await assert.rejects(
@@ -238,7 +251,8 @@ test('TC-012-3 异常：宿主全缺时 ping ok=false 且 stage=false，不发�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
-    stage: false
+    stage: false,
+    commit: false
   })
   assert.deepEqual(orca.hostCalls, [])
 })
@@ -591,11 +605,88 @@ test('TC-006-3 边界：宿主有读能力但没有写方法时，写处理器�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: false,
-    stage: true
+    stage: true,
+    commit: true
   })
   await assert.rejects(
     () => orca.handlers.get('repo.fetch')({ workspaceId: 'ws-1', repoKey: '' }, ctx),
     /does not offer Git write actions/
   )
   assert.deepEqual(orca.hostCalls, [], '拒绝发生在调用宿主之前')
+})
+
+// ---- DP-20261208-02 (REQ-015 / REQ-018 / REQ-022): the commit surface on the worker ----
+
+test('TC-023-1 正常：宿主有 git.commit 时 ping 报 commit=true', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const ping = await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)
+  assert.equal(ping.commit, true)
+})
+
+test('TC-023-2 边界：有 git.stage 无 git.commit 时 stage=true、commit=false，提交处理器先拒绝', async () => {
+  const answers = baseAnswers()
+  delete answers['git.commit']
+  delete answers['git.generateCommitMessage']
+  const orca = await activated({ answers })
+  assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
+    ok: true,
+    write: true,
+    stage: true,
+    commit: false
+  })
+  await assert.rejects(
+    () => orca.handlers.get('commit.create')({ workspaceId: 'ws-1', repoKey: '', message: 'feat: x' }, ctx),
+    /does not offer Git commit/
+  )
+  await assert.rejects(
+    () => orca.handlers.get('commit.generateMessage')({ workspaceId: 'ws-1', repoKey: '' }, ctx),
+    /does not offer Git commit/
+  )
+  assert.deepEqual(orca.hostCalls, [], '拒绝发生在调用宿主之前')
+})
+
+test('TC-023-3 异常：宿主全缺时 ping ok=false 且 commit=false', async () => {
+  const orca = await activated({ answers: baseAnswers(), hasGit: false })
+  const ping = await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)
+  assert.equal(ping.ok, false)
+  assert.equal(ping.commit, false)
+})
+
+test('TC-023-4 正常：commit.create 走 git.commit，信息 trim 后转发并原样返回宿主结果', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const result = await orca.handlers.get('commit.create')(
+    { workspaceId: 'ws-1', repoKey: 'sub', message: '  feat: x  ' },
+    ctx
+  )
+  assert.deepEqual(result, { ok: true, sha: SHA2 })
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.commit',
+    params: { workspaceId: 'ws-1', repo: 'sub', message: 'feat: x' }
+  })
+})
+
+test('TC-023-5 异常：commit.create 校验信息与仓库键，非法请求不调用宿主', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  for (const message of ['', '   ', 'x'.repeat(4097)]) {
+    await assert.rejects(
+      () => orca.handlers.get('commit.create')({ workspaceId: 'ws-1', repoKey: '', message }, ctx),
+      /message/
+    )
+  }
+  await assert.rejects(() => orca.handlers.get('commit.create')({ repoKey: '', message: 'feat: x' }, ctx), /workspaceId/)
+  await assert.rejects(
+    () => orca.handlers.get('commit.create')({ workspaceId: 'ws-1', message: 'feat: x' }, ctx),
+    /repoKey/
+  )
+  assert.deepEqual(orca.hostCalls, [])
+})
+
+test('TC-023-6 正常：commit.generateMessage 走 git.generateCommitMessage，结果原样返回', async () => {
+  const orca = await activated({ answers: baseAnswers() })
+  const result = await orca.handlers.get('commit.generateMessage')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.deepEqual(result, { success: true, message: 'fixture message' })
+  assert.deepEqual(orca.hostCalls.at(-1), {
+    method: 'git.generateCommitMessage',
+    params: { workspaceId: 'ws-1', repo: '' }
+  })
 })

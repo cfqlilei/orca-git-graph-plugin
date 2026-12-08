@@ -39,6 +39,13 @@ const UI_KEYS = [
   'colFitLabel',
   'collapseRemoteLabel',
   'columnsMenuTitle',
+  'commitBoxLabel',
+  'commitBoxPlaceholder',
+  'commitButton',
+  'commitDone',
+  'commitFailedPrefix',
+  'commitNothingBody',
+  'commitNothingTitle',
   'copiedLabel',
   'copyFailed',
   'copyPathLabel',
@@ -73,6 +80,9 @@ const UI_KEYS = [
   'fileViewTree',
   'filesChangedUnit',
   'filesLoadFailed',
+  'generateFailedPrefix',
+  'generateMessage',
+  'generatingMessage',
   'graphScroll',
   'hostTooOldDesc',
   'hostTooOldTitle',
@@ -421,4 +431,42 @@ test('TC-014-3 异常：未知 locale 回落 EN，新增占位符两包一致', 
   assert.equal(stringsFor('fr').ui.fileMenuDelete, 'Delete file')
   assert.equal(placeholdersOf(zh.actionPathLimit), placeholdersOf(en.actionPathLimit))
   assert.equal(placeholdersOf(en.actionPathLimit), '{max}')
+})
+
+// ---- DP-20261208-02 (REQ-023): the commit-box copy in both packs ----
+
+test('TC-024-1 正常：提交框新增键在 en/zh 两包就位且值互不相同', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  const pairs = [
+    ['commitBoxLabel', 'Commit message (⌘Enter to commit)', '提交信息（⌘Enter 提交）'],
+    ['commitBoxPlaceholder', 'Describe the change', '填写提交信息'],
+    ['commitButton', 'Commit', '提交'],
+    ['generateMessage', 'Generate commit message', '生成提交信息'],
+    ['generatingMessage', 'Generating…', '正在生成…'],
+    ['commitDone', 'Committed.', '已提交。'],
+    ['commitFailedPrefix', 'Commit failed: ', '提交失败：'],
+    ['generateFailedPrefix', 'Message generation failed: ', '生成提交信息失败：'],
+    ['commitNothingTitle', 'Nothing to commit', '没有可提交的更改'],
+    ['commitNothingBody', 'Stage or edit a file first.', '请先暂存或修改文件。']
+  ]
+  for (const [key, enValue, zhValue] of pairs) {
+    assert.equal(en[key], enValue, `en.${key}`)
+    assert.equal(zh[key], zhValue, `zh.${key}`)
+  }
+})
+
+test('TC-024-2 边界：两包 ui 键集完全一致（UI_KEYS 已同步）', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.deepEqual(Object.keys(en).sort(), Object.keys(zh).sort())
+  for (const key of ['commitBoxLabel', 'commitBoxPlaceholder', 'commitButton', 'generateMessage', 'generatingMessage', 'commitDone', 'commitFailedPrefix', 'generateFailedPrefix', 'commitNothingTitle', 'commitNothingBody']) {
+    assert.equal(key in en, true, `en.${key} 应存在`)
+    assert.equal(key in zh, true, `zh.${key} 应存在`)
+  }
+})
+
+test('TC-024-3 异常：未知 locale 回落 EN 的提交文案', () => {
+  assert.equal(stringsFor('fr').ui.commitButton, 'Commit')
+  assert.equal(stringsFor(undefined).ui.generateMessage, 'Generate commit message')
 })

@@ -109,6 +109,8 @@ export function createController(ports) {
   let remoteLoadedFor = null
   /** Timestamp until which the panel ignores the host's git-change events (its own write). */
   let suppressGitChangedUntil = 0
+  /** Whether a commit-message generation is in flight (single flight; it never takes the write gate). */
+  let generatingMessage = false
 
   /** Drop every block seed record (window reset paths). */
   function resetSeeds() {
@@ -476,8 +478,14 @@ export function createController(ports) {
         dispatch({ type: 'error', kind: probe, detail: '' })
         return
       }
-      // The write and staging entries are optional: a host without them keeps the whole read surface.
-      dispatch({ type: 'capabilities', write: ping?.write === true, stage: ping?.stage === true })
+      // The write, staging and commit entries are optional: a host without them keeps the whole
+      // read surface.
+      dispatch({
+        type: 'capabilities',
+        write: ping?.write === true,
+        stage: ping?.stage === true,
+        commit: ping?.commit === true
+      })
       const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
       if (stale(gen)) {
         return
@@ -662,6 +670,118 @@ export function createController(ports) {
     }
     dispatch({ type: 'actionDone', notice: null })
     return { ok: true, error: '' }
+  }
+
+  /**
+   * Commit the WIP rows (REQ-016 / REQ-020, plan DP-20261208-02 §6.2.2): an empty index stages
+   * every changed path first, then one commit.create. Success reloads the page, selects the new
+   * HEAD when the host reports one and clears the result line; a failure only lands in the result
+   * line and leaves the list and the message as they were.
+   * @param {string} text commit message as typed (trimmed before the request)
+   * @returns {Promise<{ok: boolean, sha: string | null, error: string}>} outcome; error is '' when
+   *   there is nothing to show (rejected no-op)
+   */
+  async function commitStaged(text) {
+    const state = getState()
+    if (state.repoKey === null || state.actionBusy) {
+      return { ok: false, sha: null, error: '' }
+    }
+    const message = typeof text === 'string' ? text.trim() : ''
+    if (message === '') {
+      return { ok: false, sha: null, error: '' }
+    }
+    const groups = groupsOf(state.wip?.files ?? [])
+    const changes = groups.changes.map((row) => row.path)
+    if (groups.staged.length === 0 && changes.length === 0) {
+      return { ok: false, sha: null, error: '' }
+    }
+    if (groups.staged.length === 0 && changes.length > MAX_FILE_PATHS) {
+      const limitText = strings().ui.actionPathLimit.replace('{max}', String(MAX_FILE_PATHS))
+      dispatch({ type: 'actionNotice', notice: { tone: 'danger', text: limitText } })
+      return { ok: false, sha: null, error: limitText }
+    }
+    // The session (not the load generation) decides whether the result still belongs on screen.
+    const session = sessionGen
+    const preHead = headShaOf(state)
+    let sha = null
+    dispatch({ type: 'actionStart' })
+    try {
+      if (groups.staged.length === 0) {
+        await api.request('files.stage', { workspaceId: state.workspaceId, repoKey: state.repoKey, paths: changes })
+        if (session !== sessionGen) {
+          return { ok: false, sha: null, error: '' }
+        }
+      }
+      const result = await api.request('commit.create', {
+        workspaceId: state.workspaceId,
+        repoKey: state.repoKey,
+        message
+      })
+      sha = typeof result?.sha === 'string' ? result.sha : null
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, sha: null, error: '' }
+      }
+      const failure = failureTextOf(error)
+      dispatch({ type: 'actionDone', notice: { tone: 'danger', text: failure } })
+      return { ok: false, sha: null, error: failure }
+    }
+    if (session !== sessionGen) {
+      return { ok: true, sha, error: '' }
+    }
+    // The commit is this panel's own write: its git-change event must not restart the page the
+    // reload below is already rebuilding (the staging actions' suppression window).
+    suppressGitChangedUntil = Date.now() + gitChangedSuppressMs
+    // The busy slot spans the reload: a second commit must not read the pre-reload WIP list.
+    await loadAll()
+    if (session !== sessionGen) {
+      return { ok: true, sha, error: '' }
+    }
+    dispatch({ type: 'actionDone', notice: null })
+    // 4A: the new commit lands on top and the panel selects it. A host reporting no new HEAD keeps
+    // the session's default selection (WIP while changes remain).
+    const newHead = headShaOf(getState())
+    if (newHead !== null && newHead !== preHead) {
+      await selectRow(newHead)
+    }
+    return { ok: true, sha, error: '' }
+  }
+
+  /**
+   * Generate one commit message from the staged changes (REQ-017, the host API 1.17 read surface).
+   * Single flight: a press while the host still answers is ignored. The call holds no busy slot
+   * (the submit button stays usable) and writes no notice: the commit box shows the outcome.
+   * @returns {Promise<{ok: boolean, message: string, error: string}>} outcome; error is '' when
+   *   nothing needs showing
+   */
+  async function generateCommitMessage() {
+    const state = getState()
+    if (state.repoKey === null || generatingMessage) {
+      return { ok: false, message: '', error: '' }
+    }
+    // A workspace switch mid-generation owns the panel: its draft must not receive this answer.
+    const session = sessionGen
+    generatingMessage = true
+    try {
+      const result = await api.request('commit.generateMessage', {
+        workspaceId: state.workspaceId,
+        repoKey: state.repoKey
+      })
+      if (session !== sessionGen) {
+        return { ok: false, message: '', error: '' }
+      }
+      if (result?.success === true && typeof result.message === 'string') {
+        return { ok: true, message: result.message, error: '' }
+      }
+      return { ok: false, message: '', error: typeof result?.error === 'string' ? result.error : '' }
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, message: '', error: '' }
+      }
+      return { ok: false, message: '', error: failureTextOf(error) }
+    } finally {
+      generatingMessage = false
+    }
   }
 
   /**
@@ -1044,6 +1164,10 @@ export function createController(ports) {
     async discardFile(path) {
       return runFileAction('files.discard', [path])
     },
+    /** Commit the WIP rows; an empty index auto-stages every changed path first (busy-gated). */
+    commitStaged,
+    /** Generate one commit message (single flight; never takes the write gate). */
+    generateCommitMessage,
     /**
      * Copy feedback: one transient result line (the existing copied/failed copy).
      * @param {boolean} ok whether the clipboard write succeeded

@@ -612,16 +612,27 @@ test('TC-003-3 异常：workspaceReset 清空忙碌与提示', () => {
 test('TC-001-4 边界：写能力默认关闭，capabilities 按其结果打开或关闭', () => {
   assert.equal(initialPanelState().writeSupported, false, '探测前默认不可写（fail-closed）')
   assert.equal(initialPanelState().stageSupported, false, '探测前默认不可暂存（fail-closed）')
+  assert.equal(initialPanelState().commitSupported, false, '探测前默认不可提交（fail-closed）')
   assert.equal(reduce(initialPanelState(), { type: 'capabilities', write: true }).writeSupported, true)
   assert.equal(
     reduce(initialPanelState(), { type: 'capabilities', write: true, stage: true }).stageSupported,
     true
   )
   assert.equal(
-    reduce(run([{ type: 'capabilities', write: true, stage: true }]), { type: 'capabilities', write: false })
+    reduce(initialPanelState(), { type: 'capabilities', write: true, stage: true, commit: true }).commitSupported,
+    true
+  )
+  assert.equal(
+    reduce(run([{ type: 'capabilities', write: true, stage: true, commit: true }]), { type: 'capabilities', write: false })
       .stageSupported,
     false,
-    '一次新探测同时更新两项能力'
+    '一次新探测同时更新各项能力'
+  )
+  assert.equal(
+    reduce(run([{ type: 'capabilities', write: true, stage: true, commit: true }]), { type: 'capabilities', write: false })
+      .commitSupported,
+    false,
+    '一次新探测同时更新提交能力'
   )
   // A workspace switch keeps it: the host's surface does not change with the workspace.
   assert.equal(
@@ -630,6 +641,11 @@ test('TC-001-4 边界：写能力默认关闭，capabilities 按其结果打开�
   )
   assert.equal(
     reduce(run([{ type: 'capabilities', write: true, stage: true }]), { type: 'workspaceReset' }).stageSupported,
+    true
+  )
+  assert.equal(
+    reduce(run([{ type: 'capabilities', write: true, stage: true, commit: true }]), { type: 'workspaceReset' })
+      .commitSupported,
     true
   )
 })

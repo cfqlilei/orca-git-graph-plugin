@@ -89,6 +89,8 @@ export interface PanelState {
   writeSupported: boolean
   /** Whether the host offers the Git staging surface (file actions); false until ping answers. */
   stageSupported: boolean
+  /** Whether the host offers the Git commit surface (commit box); false until ping answers. */
+  commitSupported: boolean
   /** Transient result line of the last write/copy action; null while none is shown. */
   actionNotice: { tone: 'accent' | 'danger'; text: string } | null
   search: string

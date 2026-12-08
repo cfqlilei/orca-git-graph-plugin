@@ -2290,3 +2290,216 @@ test('TC-013-3 异常：超过 2000 条路径直接拒绝并提示，不发请�
   assert.equal(h.getState().actionNotice.tone, 'danger')
   assert.match(h.getState().actionNotice.text, /2000/)
 })
+
+// ---- DP-20261208-02 (REQ-016 / REQ-017 / REQ-020): the commit box controller flows ----
+
+/** One-file wip.status answer with the file on the staged side (commit-flow tests share it). */
+function wipStagedFile() {
+  return {
+    files: [{ path: 'a.txt', staged: 'M', unstaged: null, untracked: false, conflicted: false }],
+    summary: { add: 0, mod: 1, del: 0 }
+  }
+}
+
+test('TC-017-1 正常：暂存非空 → 仅发一次 commit.create（信息 trim 后转发）', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipStagedFile(), 'commit.create': { ok: true, sha: 'h2' } })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP', '前置：WIP 行默认选中')
+  const outcome = await h.controller.commitStaged('  feat: msg  ')
+  assert.equal(outcome.ok, true)
+  assert.equal(actionCalls(h, 'files.stage').length, 0, '已有暂存行时不重复暂存')
+  assert.deepEqual(actionCalls(h, 'commit.create').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', message: 'feat: msg' }
+  ])
+  assert.equal(h.getState().actionBusy, false)
+})
+
+test('TC-017-2 边界：暂存为空、更改非空 → 先 files.stage(全部更改) 再 commit.create', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': {
+        files: [
+          { path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false },
+          { path: 'b.txt', staged: null, unstaged: null, untracked: true, conflicted: false }
+        ],
+        summary: { add: 1, mod: 1, del: 0 }
+      },
+      'files.stage': { ok: true },
+      'commit.create': { ok: true, sha: 'h2' }
+    })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.commitStaged('feat: all')
+  assert.equal(outcome.ok, true)
+  assert.deepEqual(actionCalls(h, 'files.stage').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '', paths: ['a.txt', 'b.txt'] }
+  ])
+  const names = h.api.calls.map((call) => call.name)
+  assert.ok(names.indexOf('files.stage') < names.indexOf('commit.create'), '先暂存全部更改再提交')
+})
+
+test('TC-017-2 边界：提交在途时第二次提交被写栅拒绝', async () => {
+  let releaseCommit
+  const gate = new Promise((resolve) => {
+    releaseCommit = resolve
+  })
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipStagedFile(), 'commit.create': async () => gate })
+  })
+  await h.controller.loadAll()
+  const first = h.controller.commitStaged('feat: one')
+  const second = await h.controller.commitStaged('feat: two')
+  assert.deepEqual(second, { ok: false, sha: null, error: '' })
+  assert.equal(actionCalls(h, 'commit.create').length, 1, '忙碌期重复提交被拒绝')
+  releaseCommit({ ok: true, sha: 'h1' })
+  await first
+})
+
+test('TC-017-2 边界：已有暂存行时更改超限也不阻止直接提交（不发暂存）', async () => {
+  const files = [
+    { path: 'staged.txt', staged: 'M', unstaged: null, untracked: false, conflicted: false },
+    ...Array.from({ length: 2001 }, (_, i) => ({ path: `f${i}.txt`, staged: null, unstaged: 'M', untracked: false, conflicted: false }))
+  ]
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': { files, summary: { add: 0, mod: files.length, del: 0 } },
+      'commit.create': { ok: true, sha: 'h2' }
+    })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.commitStaged('feat: staged only')
+  assert.equal(outcome.ok, true, '有暂存行时直接提交，不受更改组路径上限影响')
+  assert.equal(actionCalls(h, 'files.stage').length, 0)
+  assert.equal(actionCalls(h, 'commit.create').length, 1)
+})
+
+test('TC-017-3 异常：空白信息不发请求（连暂存都不发）', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipWithFile(), 'files.stage': { ok: true }, 'commit.create': { ok: true, sha: 'h2' } })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.commitStaged('   ')
+  assert.deepEqual(outcome, { ok: false, sha: null, error: '' })
+  assert.equal(actionCalls(h, 'files.stage').length, 0)
+  assert.equal(actionCalls(h, 'commit.create').length, 0)
+})
+
+test('TC-017-3 异常：宿主拒绝 → danger 提示并返回原因', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipStagedFile(), 'commit.create': new Error('nothing to commit') })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.commitStaged('feat: x')
+  assert.deepEqual(outcome, { ok: false, sha: null, error: 'nothing to commit' })
+  assert.deepEqual(h.getState().actionNotice, { tone: 'danger', text: 'nothing to commit' })
+  assert.equal(h.getState().actionBusy, false)
+})
+
+test('TC-018-1 正常：生成成功返回 message 并转发仓库键，不占写栅', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'commit.generateMessage': { success: true, message: 'feat: generated' } })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.generateCommitMessage()
+  assert.deepEqual(outcome, { ok: true, message: 'feat: generated', error: '' })
+  assert.deepEqual(actionCalls(h, 'commit.generateMessage').map((call) => call.input), [
+    { workspaceId: 'ws-1', repoKey: '' }
+  ])
+  assert.equal(h.getState().actionBusy, false, '生成不占写栅')
+})
+
+test('TC-018-2 边界：生成中重复调用只发一次请求', async () => {
+  let release
+  const gate = new Promise((resolve) => {
+    release = resolve
+  })
+  const h = harness({ answers: baseAnswers({ 'commit.generateMessage': async () => gate }) })
+  await h.controller.loadAll()
+  const first = h.controller.generateCommitMessage()
+  const second = await h.controller.generateCommitMessage()
+  assert.deepEqual(second, { ok: false, message: '', error: '' })
+  assert.equal(actionCalls(h, 'commit.generateMessage').length, 1, '生成在途时不再发请求')
+  release({ success: true, message: 'from host' })
+  assert.deepEqual(await first, { ok: true, message: 'from host', error: '' })
+})
+
+test('TC-018-3 异常：生成失败返回 error，不写全局提示、不占写栅', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'commit.generateMessage': { success: false, error: 'no account' } })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.generateCommitMessage()
+  assert.deepEqual(outcome, { ok: false, message: '', error: 'no account' })
+  assert.equal(h.getState().actionNotice, null)
+  assert.equal(h.getState().actionBusy, false)
+})
+
+test('TC-022-1 正常：提交成功后整页重载并选中新 HEAD', async () => {
+  let head = 'h1'
+  let wip = wipWithFile()
+  const h = harness({
+    answers: baseAnswers({
+      'repos.scan': () => ({
+        repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head, isSubmodule: false }],
+        revision: 'r'
+      }),
+      'branches.list': () => ({ branches: [{ name: 'main', sha: head, isHead: true }], tags: [] }),
+      'graph.load': () => ({ commits: [row(head)], nextCursor: null, revision: 'r' }),
+      'wip.status': () => wip,
+      'files.stage': { ok: true },
+      'commit.create': () => {
+        head = 'h2'
+        wip = { files: [], summary: { add: 0, mod: 0, del: 0 } }
+        return { ok: true, sha: 'h2' }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP', '前置：WIP 行默认选中')
+  const outcome = await h.controller.commitStaged('feat: msg')
+  assert.deepEqual(outcome, { ok: true, sha: 'h2', error: '' })
+  const state = h.getState()
+  assert.equal(state.selectedSha, 'h2', '选中提交后的新 HEAD')
+  assert.equal(state.actionNotice, null, '成功不写全局提示')
+  assert.equal(state.actionBusy, false)
+  assert.equal(graphCalls(h).length, 2, '提交成功后整页重载一次')
+})
+
+test('TC-022-2 边界：宿主 HEAD 未变 → 保持 WIP，不强制选行', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': wipWithFile(),
+      'files.stage': { ok: true },
+      'commit.create': { ok: true, sha: 'h1' }
+    })
+  })
+  await h.controller.loadAll()
+  const outcome = await h.controller.commitStaged('feat: msg')
+  assert.equal(outcome.ok, true)
+  assert.equal(h.getState().selectedSha, 'WIP', 'HEAD 未变时保持工作区变更行')
+})
+
+test('TC-022-3 异常：失败保留选中与列表，只写结果提示', async () => {
+  const h = harness({
+    answers: baseAnswers({ 'wip.status': wipStagedFile(), 'commit.create': new Error('index.lock exists') })
+  })
+  await h.controller.loadAll()
+  const filesBefore = h.getState().files.files
+  const graphs = graphCalls(h).length
+  const outcome = await h.controller.commitStaged('feat: x')
+  assert.deepEqual(outcome, { ok: false, sha: null, error: 'index.lock exists' })
+  assert.equal(h.getState().selectedSha, 'WIP')
+  assert.equal(h.getState().files.files, filesBefore, '失败不重建列表')
+  assert.equal(graphCalls(h).length, graphs, '失败不整页重载')
+})
+
+test('TC-023 边界（控制器）：commitSupported 由 ping.commit 驱动，缺省为 false', async () => {
+  const on = harness({ answers: baseAnswers({ ping: { ok: true, write: true, stage: true, commit: true } }) })
+  await on.controller.loadAll()
+  assert.equal(on.getState().commitSupported, true)
+  const off = harness({ answers: baseAnswers({ ping: { ok: true, write: true, stage: true } }) })
+  await off.controller.loadAll()
+  assert.equal(off.getState().commitSupported, false, '老宿主无 git.commit → 提交框不渲染')
+})

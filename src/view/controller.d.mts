@@ -62,6 +62,10 @@ export interface PanelController {
   unstagePaths(paths: string[]): Promise<ActionOutcome>
   /** Discard one working-tree file's changes (the confirm dialog settles before calling). */
   discardFile(path: string): Promise<ActionOutcome>
+  /** Commit the WIP rows (auto-stages every changed path when the index is empty; busy-gated). */
+  commitStaged(text: string): Promise<{ ok: boolean; sha: string | null; error: string }>
+  /** Generate one commit message (single flight; never takes the write gate). */
+  generateCommitMessage(): Promise<{ ok: boolean; message: string; error: string }>
   /** Copy feedback line (the existing copied/copy-failed copy). */
   notifyCopy(ok: boolean): void
   /** Close the action result line. */
