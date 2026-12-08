@@ -1586,7 +1586,22 @@ try {
         groupsBefore[1].actions >= 3,
       detail: groupsBefore
     })
-    await page.locator('.change-group').nth(1).locator('.file-row', { hasText: 'a.txt' }).locator('button[aria-label="Stage file"]').click()
+    const clickRowAction = (groupIndex, rowText, label) =>
+      page.evaluate(
+        ({ groupIndex, rowText, label }) => {
+          const group = document.querySelectorAll('.change-group')[groupIndex]
+          const row = [...(group?.querySelectorAll('.file-row') ?? [])].find((item) => item.innerText.includes(rowText))
+          const button = [...(row?.querySelectorAll('.row-action') ?? [])].find((item) => item.getAttribute('aria-label') === label)
+          if (!button) {
+            return 'missing'
+          }
+          button.click()
+          return 'ok'
+        },
+        { groupIndex, rowText, label }
+      )
+    await page.waitForFunction(() => document.querySelectorAll('.change-group')[1]?.querySelector('.group-count')?.textContent === '3', undefined, { timeout: 5000 })
+    await clickRowAction(1, 'a.txt', 'Stage file')
     await page.waitForFunction(
       () => {
         const groups = [...document.querySelectorAll('.change-group')]
@@ -1605,15 +1620,19 @@ try {
         groupsStaged[1].count === '2',
       detail: groupsStaged
     })
-    await page.locator('.change-group').nth(0).locator('.file-row', { hasText: 'a.txt' }).locator('button[aria-label="Unstage file"]').click()
-    await page.waitForFunction(
-      () => {
-        const groups = [...document.querySelectorAll('.change-group')]
-        return groups[0]?.querySelector('.group-count')?.textContent === '0'
-      },
-      undefined,
-      { timeout: 10000 }
-    )
+    await clickRowAction(0, 'a.txt', 'Unstage file')
+    try {
+      await page.waitForFunction(
+        () => {
+          const groups = [...document.querySelectorAll('.change-group')]
+          return groups[0]?.querySelector('.group-count')?.textContent === '0'
+        },
+        undefined,
+        { timeout: 10000 }
+      )
+    } catch (error) {
+      throw new Error('unstage did not land')
+    }
     const groupsRestored = await groupText()
     checks.push({
       name: `${scheme} unstage restores the row to the changes group`,
@@ -1651,6 +1670,38 @@ try {
         typeof discardCopy === 'string' &&
         discardCopy.includes('deleted'),
       detail: { untrackedItems, discardCopy }
+    })
+    // Commit box (DP-20261208-02): the WIP selection shows the message input, the generation icon
+    // and the submit button; a typed, trimmed message enables submit. Nothing is committed here, so
+    // the fixture history the later checks read stays as it was.
+    const commitBox = await page.evaluate(() => ({
+      boxes: document.querySelectorAll('.commit-box').length,
+      textarea: document.querySelectorAll('.commit-box textarea').length,
+      generate: document.querySelectorAll('.commit-box button.commit-generate').length,
+      submitDisabled: document.querySelector('.commit-box button.commit-submit')?.disabled ?? null
+    }))
+    await page.fill('.commit-box textarea', 'smoke message')
+    try {
+      await page.waitForFunction(() => document.querySelector('.commit-box button.commit-submit')?.disabled === false, undefined, { timeout: 5000 })
+    } catch (error) {
+      const dbg = await page.evaluate(async () => ({
+        value: document.querySelector('.commit-box textarea')?.value,
+        disabled: document.querySelector('.commit-box button.commit-submit')?.disabled,
+        html: document.querySelector('.commit-box')?.outerHTML?.slice(0, 600)
+      }))
+      throw new Error('commit box did not enable: ' + JSON.stringify(dbg))
+    }
+    const commitEnabled = await page.evaluate(() => document.querySelector('.commit-box button.commit-submit')?.disabled === false)
+    await page.fill('.commit-box textarea', '')
+    checks.push({
+      name: `${scheme} commit box shows and enables on a typed message`,
+      ok:
+        commitBox.boxes === 1 &&
+        commitBox.textarea === 1 &&
+        commitBox.generate === 1 &&
+        commitBox.submitDisabled === true &&
+        commitEnabled === true,
+      detail: { ...commitBox, commitEnabled }
     })
     // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
     // the message press, '+N' toggles the expanded list, and an expanded item selects its row and

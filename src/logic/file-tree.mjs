@@ -20,8 +20,11 @@ export function buildFileTree(files) {
     return child
   }
   for (const file of files) {
-    const segments = file.path.split('/')
-    const name = segments.pop() ?? file.path
+    // git status collapses an untracked directory to `? sub/`; the empty last segment is not a
+    // name, so the row keeps its path and renders as `sub/` (one row: its contents are unknown).
+    const collapsed = file.path.endsWith('/')
+    const segments = (collapsed ? file.path.slice(0, -1) : file.path).split('/')
+    const name = collapsed ? `${segments.pop() ?? file.path}/` : (segments.pop() ?? file.path)
     const parent = segments.reduce(dirOf, root)
     parent.children.push({ name, path: file.path, kind: 'file', file, children: [] })
   }

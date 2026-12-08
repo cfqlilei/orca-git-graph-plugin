@@ -52,3 +52,12 @@ test('TC-009 附带：状态字母映射 tone 与单文件统计文本', () => {
   assert.equal(fileStatText({ path: 'a', status: 'M', add: null, del: null }, 'Binary'), 'Binary')
   assert.equal(fileStatText({ path: 'a', status: 'M', add: null, del: null, noStat: true }, 'Binary'), '')
 })
+
+test('TC-009-6 边界：状态里的折叠未跟踪目录（路径以 / 结尾）显示目录名而不是空名', () => {
+  // git status collapses an untracked directory to `? sub/`: a row whose last segment is empty.
+  // It stays one row (its contents are unknown), but it must render as `sub/`, not as an empty name.
+  const nodes = buildFileTree([entry('sub/', 'A'), entry('new.txt', 'A')])
+  assert.deepEqual(flattenFiles(nodes).map((file) => file.path), ['new.txt', 'sub/'])
+  const collapsed = nodes.find((node) => node.kind === 'file' && node.path === 'sub/')
+  assert.equal(collapsed?.name, 'sub/')
+})
