@@ -387,6 +387,13 @@ export function createController(ports) {
     const target = focus?.sha ?? (wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null))
     if (target !== null) {
       await selectRow(target, gen)
+      // A reload that keeps the WIP row selected reuses the selection, so the row press path above
+      // does not refetch its files; the fresh status must still rebuild the list (a refresh after
+      // work outside the panel is the common case).
+      const wip = getState().wip
+      if (getState().selectedSha === 'WIP' && wip !== null) {
+        dispatch({ type: 'filesLoaded', files: wipRowsOf(wip), summary: wip.summary })
+      }
     } else {
       dispatch({ type: 'clearSelection' })
     }

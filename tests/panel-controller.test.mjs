@@ -2204,6 +2204,31 @@ test('TC-011-1/2 正常/边界：WIP 行按 area 携带 staged 标记，同文�
   assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.staged, false)
 })
 
+test('TC-010-4 边界：刷新后 WIP 仍选中时，变更列表用新状态重建', async () => {
+  // One file gains a staged side between two loads: the selection stays, the list must not.
+  let wipAnswer = {
+    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false }],
+    summary: { add: 0, mod: 1, del: 0 }
+  }
+  const h = harness({ answers: baseAnswers({ 'wip.status': () => wipAnswer }) })
+  await h.controller.loadAll()
+  assert.equal(h.getState().selectedSha, 'WIP')
+  assert.deepEqual(h.getState().files.files.map((row) => row.area), ['unstaged'])
+
+  wipAnswer = {
+    files: [{ path: 'a.txt', staged: 'M', unstaged: 'M', untracked: false, conflicted: false }],
+    summary: { add: 0, mod: 1, del: 0 }
+  }
+  await h.controller.loadAll()
+
+  assert.equal(h.getState().selectedSha, 'WIP', '刷新后仍选中工作区变更行')
+  assert.deepEqual(
+    h.getState().files.files.map((row) => row.area),
+    ['staged', 'unstaged'],
+    '刷新后的列表反映新的两侧状态，而不是沿用旧行'
+  )
+})
+
 test('TC-011-3 异常：非 WIP 选中行不携带 staged 语义（staged:false）', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
