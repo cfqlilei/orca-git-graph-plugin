@@ -2,8 +2,8 @@
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
 branch topology of every git repository in your workspace, with a change region whose files open
-as diffs in Orca's editor, staging actions on the working tree, plus fetch, pull and branch actions
-on the workspace root repository.
+as diffs in Orca's editor, staging actions on the working tree, a commit box for the staged
+changes, plus fetch, pull and branch actions on the workspace root repository.
 
 The panel UI follows Orca's UI language: English by default, with a complete Chinese pack
 (`orca.env.locale`, BCP-47). Switching the Orca language applies the next time the panel opens.
@@ -47,6 +47,13 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   relative path. Conflict rows keep the read-only pair. The actions run on the host that owns the
   workspace, address any repository the workspace holds, and need host API 1.16: an older Orca
   hides them and keeps the read surface.
+- **Commit box** — with the working-changes row selected, a message input sits above the two
+  groups: type a message and **Commit** (⌘Enter / Ctrl+Enter), or press the generation icon to have
+  the host summarize the staged changes with its own AI settings and put that text in the input.
+  An empty index stages every changed file once before committing, a successful commit reloads the
+  graph and selects the new commit, and a failure keeps the message and shows the host's reason.
+  The box appears only where the host offers `git.commit` (host API 1.17) and commits into the
+  repository the change list belongs to.
 - **Live refresh** — Orca publishes `workspace.gitChanged` for the workspaces it hosts; the panel
   reloads the current page from it, and the toolbar refresh button stays the manual path. The
   panel also follows the focused workspace (`workspace.changed`): switching worktrees reloads the
