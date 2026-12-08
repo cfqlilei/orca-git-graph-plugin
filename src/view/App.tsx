@@ -2,7 +2,7 @@
 // lower change region. Every async flow goes through the controller; this file only wires props and
 // computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
 // anchor: both triggers (header context menu, toolbar button) open this one menu.
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { UIEvent as ReactUIEvent } from 'react'
 import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
@@ -91,6 +91,11 @@ export function App(props: AppProps) {
   const [commitGenerating, setCommitGenerating] = useState(false)
   /** Commit/generation status line under the commit box; null while none is shown. */
   const [commitStatus, setCommitStatus] = useState<CommitStatusLine | null>(null)
+  // The commit result line belongs to the WIP session that produced it: any other selection drops
+  // it, so returning to the working-changes row later starts clean.
+  useEffect(() => {
+    setCommitStatus(null)
+  }, [state.selectedSha])
   const theme = paletteFor(state.theme)
   const compiled = useMemo(
     () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
@@ -723,7 +728,9 @@ export function App(props: AppProps) {
               commitSupported: commitBox.visible,
               canCommit: commitBox.canCommit,
               needsStageFirst: commitBox.needsStageFirst,
-              statusLine: commitStatus,
+              // The line describes this WIP session's last commit/generation; another selection
+              // never shows it, so a later return to the WIP row starts clean.
+              statusLine: state.selectedSha === 'WIP' ? commitStatus : null,
               labels: {
                 label: t.ui.commitBoxLabel,
                 placeholder: t.ui.commitBoxPlaceholder,
