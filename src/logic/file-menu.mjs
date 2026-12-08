@@ -15,12 +15,12 @@ const WRITE_ITEMS = {
  * without the staging surface keeps the read-only pair; a row with no area (a commit row) has no
  * write items either.
  * @param {{path: string, area?: string, conflicted?: boolean}} row file row view model
- * @param {{stageSupported: boolean, conflicted: boolean}} ctx panel facts (conflict of the row)
+ * @param {{stageSupported: boolean}} ctx panel facts
  * @returns {Array<Array<{id: string}>>} groups in fixed order (empty groups omitted)
  */
 export function fileMenuOf(row, ctx) {
   const groups = [[{ id: 'openChanges' }]]
-  const writes = ctx.stageSupported === true && ctx.conflicted !== true
+  const writes = ctx.stageSupported === true && row.conflicted !== true
   const items = writes && Array.isArray(WRITE_ITEMS[row.area]) ? WRITE_ITEMS[row.area] : []
   if (items.length > 0) {
     groups.push(items.map((id) => ({ id })))

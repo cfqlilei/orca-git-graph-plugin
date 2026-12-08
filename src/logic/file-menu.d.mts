@@ -5,11 +5,9 @@ export interface FileMenuItem {
   id: string
 }
 
-/** Panel facts the file menu filters on. */
+/** Panel facts the file menu filters on (the row carries its own conflict flag). */
 export interface FileMenuContext {
   stageSupported: boolean
-  /** Whether the row is conflicted (its staging actions are hidden). */
-  conflicted: boolean
 }
 
 export declare function fileMenuOf(

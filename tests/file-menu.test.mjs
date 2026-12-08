@@ -11,7 +11,7 @@ function idsOf(groups) {
 }
 
 /** The host offers staging and the row is not conflicted. */
-const STAGE_OK = { stageSupported: true, conflicted: false }
+const STAGE_OK = { stageSupported: true }
 
 test('TC-003-1 正常：unstaged 行 → 打开更改 / 暂存 / 撤回 / 复制相对路径', () => {
   const groups = fileMenuOf({ path: 'a.txt', area: 'unstaged' }, STAGE_OK)
@@ -34,11 +34,11 @@ test('TC-003-2 边界：staged 行给取消暂存而非暂存；untracked 行给
 
 test('TC-003-3 异常：conflicted 行或 stageSupported=false 只留打开更改与复制相对路径', () => {
   assert.deepEqual(
-    idsOf(fileMenuOf({ path: 'c.txt', area: 'unstaged', conflicted: true }, { stageSupported: true, conflicted: true })),
+    idsOf(fileMenuOf({ path: 'c.txt', area: 'unstaged', conflicted: true }, STAGE_OK)),
     ['openChanges', 'copyPath']
   )
   assert.deepEqual(
-    idsOf(fileMenuOf({ path: 'a.txt', area: 'unstaged' }, { stageSupported: false, conflicted: false })),
+    idsOf(fileMenuOf({ path: 'a.txt', area: 'unstaged' }, { stageSupported: false })),
     ['openChanges', 'copyPath']
   )
 })

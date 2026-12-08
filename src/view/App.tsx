@@ -236,7 +236,7 @@ export function App(props: AppProps) {
   const fileMenuGroups: RowMenuItem[][] =
     menuFile === null
       ? []
-      : fileMenuOf(menuFile, { stageSupported: state.stageSupported, conflicted: menuFile.conflicted === true }).map(
+      : fileMenuOf(menuFile, { stageSupported: state.stageSupported }).map(
           (group) => group.map((item) => ({ id: item.id, label: fileMenuLabelOf(item.id, menuFile) }))
         )
 

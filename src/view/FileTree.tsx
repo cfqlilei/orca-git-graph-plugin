@@ -144,7 +144,6 @@ export function FileTree(props: FileTreeProps) {
             <div
               key={`list-${file.path}`}
               className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
-              role="row"
               onContextMenu={(event) => onFileContextMenu(event, file)}
             >
               <button type="button" className="file-open" onClick={() => props.onOpenFile(file)}>
@@ -167,7 +166,7 @@ export function FileTree(props: FileTreeProps) {
           const isCollapsed = props.collapsed.has(node.path)
           const buttons = buttonsOf(pathsUnder(node), null)
           return (
-            <div key={`dir-${node.path}`} className="dir-row" role="row" style={{ paddingLeft: row.depth * 14 }}>
+            <div key={`dir-${node.path}`} className="dir-row" style={{ paddingLeft: row.depth * 14 }}>
               <button type="button" className="dir-toggle" aria-expanded={!isCollapsed} onClick={() => props.onToggleDir(node.path)}>
                 <span className="twisty">{isCollapsed ? '▸' : '▾'}</span>
                 <span className="dir-name">{`${node.name}/`}</span>
@@ -183,7 +182,6 @@ export function FileTree(props: FileTreeProps) {
           <div
             key={`file-${node.path}`}
             className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
-            role="row"
             style={{ paddingLeft: row.depth * 14 + 16 }}
             onContextMenu={(event) => onFileContextMenu(event, file)}
           >
