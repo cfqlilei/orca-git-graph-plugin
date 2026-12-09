@@ -131,7 +131,9 @@ function frameStubScript() {
       if (set) for (const fn of set) fn(payload)
     }
     window.__dispatch = post
-    const storage = new Map()
+    // A restore page seeds the map through an earlier init script (the panel reads storage once at
+    // startup, so a reopened page with the persisted value is the reload-restore case).
+    const storage = new Map(Object.entries(window.__seedStorage || {}))
     const errors = []
     window.__errors = errors
     // Read-only view of the storage map for the visual checks (persistence assertions only)
@@ -176,6 +178,38 @@ function frameStubScript() {
     })
   })()
   `
+}
+
+/**
+ * Measured region-splitter state (DP-20261209-02, TC-005): both region heights, the visual gap
+ * between them, the separator semantics and the persisted ratio the storage stub holds.
+ * @param {import('playwright').Page} page panel page
+ */
+async function regionSplitStats(page) {
+  return page.evaluate(() => {
+    const split = document.querySelector('.region-split')
+    const upper = document.querySelector('.upper-region')
+    const lower = document.querySelector('.lower-region')
+    if (split === null || upper === null || lower === null) {
+      return null
+    }
+    const upperRect = upper.getBoundingClientRect()
+    const lowerRect = lower.getBoundingClientRect()
+    const splitRect = split.getBoundingClientRect()
+    return {
+      upperPx: upperRect.height,
+      lowerPx: lowerRect.height,
+      gapPx: lowerRect.top - upperRect.bottom,
+      splitY: splitRect.top + splitRect.height / 2,
+      role: split.getAttribute('role'),
+      orientation: split.getAttribute('aria-orientation'),
+      valueNow: Number(split.getAttribute('aria-valuenow')),
+      valueMin: Number(split.getAttribute('aria-valuemin')),
+      valueMax: Number(split.getAttribute('aria-valuemax')),
+      focusable: split.tabIndex === 0,
+      stored: window.__storage.get('layout.regionSplit') ?? null
+    }
+  })
 }
 
 /**
@@ -2023,6 +2057,165 @@ try {
       }
     })
     await page.screenshot({ path: out, fullPage: false })
+    // Region splitter (DP-20261209-02, TC-005): the separator between the commit history and the
+    // changes region must drag both heights, persist the ratio, restore it on a reopened panel and
+    // disappear while either region is collapsed. Runs after the layout screenshots above so a
+    // splitter drag cannot shift the existing visual baseline.
+    const shotIndex = scheme === 'dark' ? ['01', '02'] : ['03', '04']
+    /** Splitter line in viewport coordinates (the element itself is a zero-height line). */
+    const splitPoint = () =>
+      page.evaluate(() => {
+        const rect = document.querySelector('.region-split').getBoundingClientRect()
+        return { x: rect.left + rect.width / 2, y: rect.top }
+      })
+    /** Drag the splitter by one vertical delta; returns the measurements before/after. */
+    const dragSplit = async (deltaY) => {
+      const before = await regionSplitStats(page)
+      const point = await splitPoint()
+      await page.mouse.move(point.x, point.y)
+      await page.mouse.down()
+      await page.mouse.move(point.x, point.y + deltaY, { steps: 6 })
+      await page.mouse.up()
+      await page.waitForTimeout(120)
+      return { before, after: await regionSplitStats(page) }
+    }
+    const defaultSplit = await regionSplitStats(page)
+    checks.push({
+      name: `${scheme} region splitter separates both regions with separator semantics`,
+      ok:
+        defaultSplit !== null &&
+        defaultSplit.role === 'separator' &&
+        defaultSplit.orientation === 'horizontal' &&
+        defaultSplit.focusable &&
+        defaultSplit.valueNow === 25 &&
+        defaultSplit.valueMin === 10 &&
+        defaultSplit.valueMax === 90 &&
+        Math.abs(defaultSplit.gapPx - 4) <= 0.5,
+      detail: defaultSplit
+    })
+    await page.screenshot({ path: join(outDir, `20261209-${shotIndex[0]}-region-split-default-${scheme}.png`) })
+    // Hover/focus highlight (AC-005): the 2px line stays transparent at rest and lights up with the
+    // ring token while hovered or focused; forced pseudo states paint it in headless Chromium.
+    const splitCdp = await page.context().newCDPSession(page)
+    await splitCdp.send('DOM.enable')
+    await splitCdp.send('CSS.enable')
+    const { root: splitRoot } = await splitCdp.send('DOM.getDocument', { depth: -1 })
+    const { nodeId: splitNodeId } = await splitCdp.send('DOM.querySelector', {
+      nodeId: splitRoot.nodeId,
+      selector: '.region-split'
+    })
+    const splitLineColor = () =>
+      page.evaluate(() => getComputedStyle(document.querySelector('.region-split'), '::after').backgroundColor)
+    const splitLineRest = await splitLineColor()
+    await splitCdp.send('CSS.forcePseudoState', { nodeId: splitNodeId, forcedPseudoClasses: ['hover'] })
+    const splitLineHover = await splitLineColor()
+    await splitCdp.send('CSS.forcePseudoState', { nodeId: splitNodeId, forcedPseudoClasses: ['focus-visible'] })
+    const splitLineFocus = await splitLineColor()
+    await splitCdp.send('CSS.forcePseudoState', { nodeId: splitNodeId, forcedPseudoClasses: [] })
+    await splitCdp.detach()
+    checks.push({
+      name: `${scheme} region splitter highlights on hover and focus`,
+      ok:
+        splitLineRest === 'rgba(0, 0, 0, 0)' &&
+        splitLineHover === 'rgb(85, 170, 255)' &&
+        splitLineFocus === 'rgb(85, 170, 255)',
+      detail: { rest: splitLineRest, hover: splitLineHover, focus: splitLineFocus }
+    })
+    const grown = await dragSplit(120)
+    const totalPx = grown.before.upperPx + grown.before.lowerPx
+    const expectedShare = (grown.before.lowerPx + 120) / totalPx
+    checks.push({
+      name: `${scheme} region splitter drag moves both regions and persists the ratio`,
+      ok:
+        Math.abs(grown.after.lowerPx - grown.before.lowerPx - 120) <= 8 &&
+        Math.abs(grown.after.upperPx - grown.before.upperPx + 120) <= 8 &&
+        grown.after.stored !== null &&
+        Math.abs(grown.after.stored - expectedShare) <= 0.01 &&
+        grown.after.stored > 0.1 &&
+        grown.after.stored < 0.9,
+      detail: { before: grown.before, after: grown.after, expectedShare }
+    })
+    await page.screenshot({ path: join(outDir, `20261209-${shotIndex[1]}-region-split-dragged-${scheme}.png`) })
+    const extreme = await dragSplit(2000)
+    checks.push({
+      name: `${scheme} region splitter clamps at the region floor and the share cap`,
+      ok: extreme.after.upperPx >= 96 && extreme.after.lowerPx >= 96 && extreme.after.stored <= 0.9 + 1e-6,
+      detail: extreme
+    })
+    const resetPoint = await splitPoint()
+    await page.mouse.dblclick(resetPoint.x, resetPoint.y)
+    await page.waitForTimeout(120)
+    const reset = await regionSplitStats(page)
+    checks.push({
+      name: `${scheme} region splitter double-click restores the default split`,
+      ok: reset.stored === 0.25 && Math.abs(reset.lowerPx / (reset.upperPx + reset.lowerPx) - 0.25) <= 0.01,
+      detail: reset
+    })
+    // Keyboard path: one ArrowDown grows the lower region by the fixed 16px step, ArrowUp undoes it.
+    await page.evaluate(() => document.querySelector('.region-split').focus())
+    const keyboardBefore = await regionSplitStats(page)
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(120)
+    const keyboardAfterDown = await regionSplitStats(page)
+    await page.keyboard.press('ArrowUp')
+    await page.waitForTimeout(120)
+    const keyboardAfterUp = await regionSplitStats(page)
+    const keyboardTotal = keyboardBefore.upperPx + keyboardBefore.lowerPx
+    checks.push({
+      name: `${scheme} region splitter arrow keys step by the fixed pixel height`,
+      ok:
+        Math.abs(keyboardAfterDown.lowerPx - keyboardBefore.lowerPx - 16) <= 2 &&
+        Math.abs(keyboardAfterDown.stored - (keyboardBefore.stored + 16 / keyboardTotal)) <= 0.005 &&
+        Math.abs(keyboardAfterUp.lowerPx - keyboardBefore.lowerPx) <= 2 &&
+        Math.abs(keyboardAfterUp.stored - keyboardBefore.stored) <= 0.005,
+      detail: { before: keyboardBefore, afterDown: keyboardAfterDown, afterUp: keyboardAfterUp, keyboardTotal }
+    })
+    const settlePoint = await splitPoint()
+    await page.mouse.dblclick(settlePoint.x, settlePoint.y)
+    await page.waitForTimeout(120)
+    const beforeReload = await dragSplit(300)
+    const restoreShare = beforeReload.after.stored
+    // Reopen the panel with the persisted ratio: the seed init script must run before the frame
+    // stub builds its in-memory storage map, so it is registered first.
+    const restorePage = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
+    await restorePage.exposeFunction('__request', request)
+    await restorePage.addInitScript(
+      (seed) => {
+        window.__seedStorage = seed
+      },
+      { 'layout.regionSplit': restoreShare }
+    )
+    await restorePage.addInitScript(frameStubScript())
+    await restorePage.goto('file://' + join(work, `index-${scheme}.html`))
+    await restorePage.waitForSelector('.table-row', { timeout: 15000 })
+    const restored = await regionSplitStats(restorePage)
+    checks.push({
+      name: `${scheme} region split restores from the persisted ratio`,
+      ok:
+        restored !== null &&
+        restored.stored === restoreShare &&
+        Math.abs(restored.lowerPx / (restored.upperPx + restored.lowerPx) - restoreShare) <= 0.02,
+      detail: { restoreShare, restored }
+    })
+    await restorePage.close()
+    // Either region collapsed hides the splitter entirely; expanding brings it back.
+    await page.click('.upper-region .region-head button')
+    await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 0, undefined, { timeout: 5000 })
+    const upperHidden = await page.evaluate(() => document.querySelectorAll('.region-split').length)
+    await page.click('.upper-region .region-head button')
+    await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 1, undefined, { timeout: 5000 })
+    const upperShown = await page.evaluate(() => document.querySelectorAll('.region-split').length)
+    await page.click('.lower-region .region-head button')
+    await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 0, undefined, { timeout: 5000 })
+    const lowerHidden = await page.evaluate(() => document.querySelectorAll('.region-split').length)
+    await page.click('.lower-region .region-head button')
+    await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 1, undefined, { timeout: 5000 })
+    const lowerShown = await page.evaluate(() => document.querySelectorAll('.region-split').length)
+    checks.push({
+      name: `${scheme} region splitter hides while either region is collapsed`,
+      ok: upperHidden === 0 && upperShown === 1 && lowerHidden === 0 && lowerShown === 1,
+      detail: { upperHidden, upperShown, lowerHidden, lowerShown }
+    })
     results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, ...stats, consoleErrors })
     await page.close()
   }
