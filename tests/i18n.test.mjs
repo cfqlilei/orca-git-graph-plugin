@@ -118,6 +118,7 @@ const UI_KEYS = [
   'repoSelectLabel',
   'resetWidths',
   'resizeHandle',
+  'resizeRegions',
   'retry',
   'rootRepoSuffix',
   'rowMenuCopyBranch',

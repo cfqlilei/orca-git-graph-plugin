@@ -78,6 +78,7 @@ const EN = {
     widthWide: 'Wide',
     resetWidths: 'Reset column widths',
     resizeHandle: 'Resize column',
+    resizeRegions: 'Resize regions — double-click resets',
     prefSaveWarningTitle: 'Preference save failed',
     prefReadFailed: 'Preference read failed; using defaults.',
     // Row context menu, name dialog, action lines and the toolbar fetch button (DP-20261201-11)
@@ -227,6 +228,7 @@ const ZH = {
     widthWide: '宽松',
     resetWidths: '重置列宽',
     resizeHandle: '调整列宽',
+    resizeRegions: '调整上下区域高度（双击恢复默认）',
     prefSaveWarningTitle: '偏好保存失败',
     prefReadFailed: '偏好读取失败，已使用默认值。',
     // Row context menu, name dialog, action lines and the toolbar fetch button (DP-20261201-11)

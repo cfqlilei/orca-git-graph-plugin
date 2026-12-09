@@ -3,7 +3,7 @@
 // computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
 // anchor: both triggers (header context menu, toolbar button) open this one menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { UIEvent as ReactUIEvent } from 'react'
+import type { CSSProperties, UIEvent as ReactUIEvent } from 'react'
 import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
@@ -46,6 +46,7 @@ import type { RowMenuItem } from './RowContextMenu'
 import { NameDialog } from './NameDialog'
 import { ConfirmDialog } from './ConfirmDialog'
 import { LowerRegion } from './LowerRegion'
+import { RegionSplit } from './RegionSplit'
 import { WorkspaceLocation } from './WorkspaceLocation'
 
 /** App props: one state snapshot plus the controller actions. */
@@ -383,6 +384,8 @@ export function App(props: AppProps) {
   }
   /** Upper table scroll container (edge-triggered block loads and the anchor-row measurements). */
   const upperBodyRef = useRef<HTMLDivElement | null>(null)
+  /** Main column: the splitter previews its drag by writing --lower-share on this element. */
+  const mainRef = useRef<HTMLElement | null>(null)
   /**
    * First visible row recorded before a block load: its sha, viewport top and the container
    * scrollTop at that moment (null while none). The scrollTop baseline is the reference for the
@@ -623,7 +626,13 @@ export function App(props: AppProps) {
             )
           })()
         : null}
-      <main className={state.upperCollapsed ? 'main upper-collapsed' : 'main'}>
+      <main
+        ref={mainRef}
+        className={state.upperCollapsed ? 'main upper-collapsed' : 'main'}
+        // The splitter preview and every commit land on this one custom property; the region CSS
+        // reads it for both flex factors (DP-20261209-02).
+        style={{ '--lower-share': state.regionShare } as CSSProperties}
+      >
         <section className={state.upperCollapsed ? 'upper-region collapsed' : 'upper-region'}>
           <header className="region-head">
             <button
@@ -708,6 +717,16 @@ export function App(props: AppProps) {
             </div>
           )}
         </section>
+        {/* Both regions expanded: the splitter sits between them; a collapsed region or an empty
+            repository hides it entirely (DP-20261209-02 §3.4). */}
+        {!state.upperCollapsed && !state.lowerCollapsed && state.repoKey !== null ? (
+          <RegionSplit
+            share={state.regionShare}
+            mainRef={mainRef}
+            onCommit={(share) => void controller.setRegionSplit(share)}
+            label={t.ui.resizeRegions}
+          />
+        ) : null}
         {state.repoKey !== null ? (
           <LowerRegion
             collapsed={state.lowerCollapsed}

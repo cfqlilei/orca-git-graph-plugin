@@ -80,6 +80,8 @@ export interface Strings {
     widthWide: string
     resetWidths: string
     resizeHandle: string
+    /** Region splitter title/aria label (DP-20261209-02). */
+    resizeRegions: string
     prefSaveWarningTitle: string
     prefReadFailed: string
     /** Row context menu entries (DP-20261201-11). */
