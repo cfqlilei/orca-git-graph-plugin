@@ -2062,11 +2062,11 @@ try {
     // disappear while either region is collapsed. Runs after the layout screenshots above so a
     // splitter drag cannot shift the existing visual baseline.
     const shotIndex = scheme === 'dark' ? ['01', '02'] : ['03', '04']
-    /** Splitter line in viewport coordinates (the element itself is a zero-height line). */
+    /** Splitter centre in viewport coordinates (the element itself fills the 4px gap). */
     const splitPoint = () =>
       page.evaluate(() => {
         const rect = document.querySelector('.region-split').getBoundingClientRect()
-        return { x: rect.left + rect.width / 2, y: rect.top }
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
       })
     /** Drag the splitter by one vertical delta; returns the measurements before/after. */
     const dragSplit = async (deltaY) => {
@@ -2094,6 +2094,50 @@ try {
       detail: defaultSplit
     })
     await page.screenshot({ path: join(outDir, `20261209-${shotIndex[0]}-region-split-default-${scheme}.png`) })
+    // Hit band (AC-006, D-001): the pointer target must stay within 2px of the splitter box so it
+    // cannot take clicks from the last commit row or the collapse button. A 1px scan measures the
+    // real band; the old 16px ::before reached 6px into each region and stole those clicks.
+    const hitBand = await page.evaluate(() => {
+      const split = document.querySelector('.region-split')
+      const rows = document.querySelectorAll('.table-row')
+      const row = rows[rows.length - 1]
+      const button = document.querySelector('.lower-region .region-head button')
+      const splitRect = split.getBoundingClientRect()
+      const rowRect = row.getBoundingClientRect()
+      const buttonRect = button.getBoundingClientRect()
+      const x = splitRect.left + splitRect.width / 2
+      const hitsSplitter = (px, y) => {
+        const hit = document.elementFromPoint(px, y)
+        return hit !== null && hit.closest('.region-split') !== null
+      }
+      let bandTop = null
+      let bandBottom = null
+      for (let y = Math.floor(splitRect.top) - 16; y <= Math.ceil(splitRect.bottom) + 16; y += 1) {
+        if (hitsSplitter(x, y)) {
+          if (bandTop === null) bandTop = y
+          bandBottom = y
+        }
+      }
+      return {
+        bandTopOffset: bandTop === null ? null : bandTop - splitRect.top,
+        bandBottomOffset: bandBottom === null ? null : bandBottom - splitRect.bottom,
+        center: hitsSplitter(x, splitRect.top + splitRect.height / 2),
+        rowBottom: hitsSplitter(rowRect.left + rowRect.width / 2, rowRect.bottom - 1),
+        buttonTop: hitsSplitter(buttonRect.left + buttonRect.width / 2, buttonRect.top + 1)
+      }
+    })
+    checks.push({
+      name: `${scheme} region splitter hit band stays inside its own gap`,
+      ok:
+        hitBand.bandTopOffset !== null &&
+        Math.abs(hitBand.bandTopOffset) <= 2.5 &&
+        hitBand.bandBottomOffset !== null &&
+        Math.abs(hitBand.bandBottomOffset) <= 2.5 &&
+        hitBand.center &&
+        !hitBand.rowBottom &&
+        !hitBand.buttonTop,
+      detail: hitBand
+    })
     // Hover/focus highlight (AC-005): the 2px line stays transparent at rest and lights up with the
     // ring token while hovered or focused; forced pseudo states paint it in headless Chromium.
     const splitCdp = await page.context().newCDPSession(page)
@@ -2137,9 +2181,16 @@ try {
     })
     await page.screenshot({ path: join(outDir, `20261209-${shotIndex[1]}-region-split-dragged-${scheme}.png`) })
     const extreme = await dragSplit(2000)
+    // The 96px region floor is unreachable on this viewport (the 0.9 share cap trips first), so the
+    // floor is covered by tests/region-split.test.mjs; here the stored share must be a number at the
+    // cap and both regions must stay visible.
     checks.push({
-      name: `${scheme} region splitter clamps at the region floor and the share cap`,
-      ok: extreme.after.upperPx >= 96 && extreme.after.lowerPx >= 96 && extreme.after.stored <= 0.9 + 1e-6,
+      name: `${scheme} region splitter clamps the share cap and keeps both regions visible`,
+      ok:
+        typeof extreme.after.stored === 'number' &&
+        extreme.after.stored <= 0.9 + 1e-6 &&
+        extreme.after.upperPx > 0 &&
+        extreme.after.lowerPx > 0,
       detail: extreme
     })
     const resetPoint = await splitPoint()

@@ -203,14 +203,15 @@ main.main {
   flex: 0 0 auto;
 }
 
-/* Splitter (DP-20261209-02): a zero-height flex item between the two regions. Negative margins
-   cancel the two 4px gap slots, so the visual spacing stays 4px; the ::before gives the pointer a
-   16px target and the ::after paints the 2px highlight line. */
+/* Splitter (DP-20261209-02, D-001): a 4px flex item that fills the gap between the two regions.
+   Negative margins cancel the two 4px gap slots, so the splitter itself paints exactly in the
+   visual gap; the ::before adds only 2px each way for the pointer (8px target), which lands in the
+   region padding and never on the commit rows or the collapse buttons. */
 .region-split {
   position: relative;
   flex: 0 0 auto;
-  height: 0;
-  margin: -2px 0;
+  height: 4px;
+  margin: -4px 0;
   z-index: 2;
   cursor: row-resize;
   touch-action: none;
@@ -221,8 +222,8 @@ main.main {
   position: absolute;
   left: 0;
   right: 0;
-  top: -8px;
-  bottom: -8px;
+  top: -2px;
+  bottom: -2px;
 }
 
 .region-split::after {
@@ -230,7 +231,7 @@ main.main {
   position: absolute;
   left: 0;
   right: 0;
-  top: -1px;
+  top: 1px;
   height: 2px;
   border-radius: 1px;
   background: transparent;
