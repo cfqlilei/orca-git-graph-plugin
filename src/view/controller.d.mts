@@ -84,6 +84,8 @@ export interface PanelController {
   toggleUpperCollapsed(): Promise<void>
   toggleLowerCollapsed(): Promise<void>
   setFileView(view: 'tree' | 'list'): Promise<void>
+  /** Commit one region splitter release/step: dispatch the share, then persist layout.regionSplit. */
+  setRegionSplit(share: number): Promise<void>
   /** Toggle one column's visibility, persist it and reload the current page (unknown ids no-op). */
   toggleColumn(colId: string): Promise<void>
   /** Dismiss the full-SHA notice (no-op when none is shown). */

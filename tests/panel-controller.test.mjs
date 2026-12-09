@@ -2503,3 +2503,35 @@ test('TC-023 边界（控制器）：commitSupported 由 ping.commit 驱动，�
   await off.controller.loadAll()
   assert.equal(off.getState().commitSupported, false, '老宿主无 git.commit → 提交框不渲染')
 })
+
+// ---- DP-20261209-02 (REQ-002/REQ-003): region splitter persistence ----
+
+test('TC-003-1 正常：setRegionSplit 落地状态并持久化 layout.regionSplit', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.setRegionSplit(0.4)
+  assert.equal(h.getState().regionShare, 0.4)
+  const write = (h.api.storageWrites ?? []).at(-1)
+  assert.equal(write.key, 'layout.regionSplit')
+  assert.equal(write.value, 0.4)
+})
+
+test('TC-003-2 边界：连续两次拖动只保留最后一次比例', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  await h.controller.setRegionSplit(0.35)
+  await h.controller.setRegionSplit(0.55)
+  assert.equal(h.getState().regionShare, 0.55)
+  const writes = (h.api.storageWrites ?? []).filter((write) => write.key === 'layout.regionSplit')
+  assert.deepEqual(writes.map((write) => write.value), [0.35, 0.55], '每枚松手写一次，最后写入值即当前值')
+})
+
+test('TC-003-3 异常：storage 写失败保留内存比例并给出偏好提示', async () => {
+  const h = harness({ answers: baseAnswers() })
+  h.api.storageSet = async () => {
+    throw new Error('storage down')
+  }
+  await h.controller.setRegionSplit(0.6)
+  assert.equal(h.getState().regionShare, 0.6, '内存值仍生效')
+  assert.equal(h.getState().prefWarning, 'storage down')
+})

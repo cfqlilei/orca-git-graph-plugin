@@ -1246,6 +1246,15 @@ export function createController(ports) {
       await persist('layout.fileView', view)
     },
     /**
+     * Region splitter release/step: one dispatch plus one storage write. The drag preview between
+     * pointerdown and pointerup updates the CSS property directly, so a whole drag lands here once.
+     * @param {number} share lower region's share of the stacked regions
+     */
+    async setRegionSplit(share) {
+      dispatch({ type: 'setRegionSplit', share })
+      await persist('layout.regionSplit', getState().regionShare)
+    },
+    /**
      * Toggle one column's visibility and persist it: showing the changes column re-fetches the
      * loaded window block by block (its statistics ride the graph.load request), hiding only
      * re-renders (DP-20261130-03 REQ-004 / REQ-005). An unknown column id changes nothing.
