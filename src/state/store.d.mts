@@ -40,6 +40,8 @@ export interface PersistedLayout {
   fileView: string
   laneTier: number
   visibleColumns: { changes: boolean }
+  /** Lower region's share of the two stacked regions (DP-20261209-02; default 0.25). */
+  regionShare: number
 }
 
 /** Whole panel state. */
@@ -116,6 +118,8 @@ export interface PanelState {
   laneTier: number
   /** Change-column visibility (persisted; default hides the changes column). */
   visibleColumns: { changes: boolean }
+  /** Lower region's share of the two stacked regions (persisted; default 0.25 = the old 3:1). */
+  regionShare: number
   theme: 'light' | 'dark'
 }
 

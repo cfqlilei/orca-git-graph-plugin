@@ -1,8 +1,10 @@
 // Panel state reducer (REQ-008 / REQ-010 / REQ-011, plan §6.2.3 CMP-008): the html panel has no
 // runtime test kit (F-008), so every transition the components panel performed with atoms lives
 // here as a pure function over one state object. The view layer only dispatches actions.
-// Persistence: the six layout keys keep the exact names the components panel used, so a user's
-// remembered layout survives the carrier switch (plan §6.2.3 persist section).
+// Persistence: the persisted layout keys keep the exact names the components panel used, so a
+// user's remembered layout survives the carrier switch (plan §6.2.3 persist section).
+
+import { clampShare, DEFAULT_LOWER_SHARE } from '../logic/region-split.mjs'
 
 /** Persisted layout keys (storage-scope atoms in the components panel). */
 export const PERSIST_KEYS = [
@@ -12,7 +14,8 @@ export const PERSIST_KEYS = [
   'layout.lowerCollapsed',
   'layout.fileView',
   'layout.laneTier',
-  'layout.visibleColumns'
+  'layout.visibleColumns',
+  'layout.regionSplit'
 ]
 
 /** Column ids the visibility toggle knows; every other id is ignored. */
@@ -136,6 +139,8 @@ export function initialPanelState(persisted = {}) {
     fileView: persisted.fileView ?? 'tree',
     laneTier: persisted.laneTier ?? 0,
     visibleColumns: persisted.visibleColumns ?? { changes: false },
+    // Lower region's share of the two stacked regions (DP-20261209-02); restore validates/clamps.
+    regionShare: persisted.regionShare ?? DEFAULT_LOWER_SHARE,
     theme: persisted.theme ?? 'dark'
   }
 }
@@ -351,6 +356,10 @@ export function reduce(state, action) {
       return { ...state, lowerCollapsed: !state.lowerCollapsed }
     case 'setFileView':
       return { ...state, fileView: action.view }
+    // Lower region's share after a splitter drag/step (already clamped by the caller's helper; the
+    // clamp here keeps a direct dispatch from writing an illegal value).
+    case 'setRegionSplit':
+      return { ...state, regionShare: clampShare(action.share) }
     case 'cycleLaneTier':
       return { ...state, laneTier: (state.laneTier + 1) % Math.max(1, action.tierCount) }
     case 'toggleColumn': {
@@ -375,7 +384,7 @@ export function reduce(state, action) {
  * Restore the persisted layout fields from storage values: unknown or malformed entries fall back
  * to their defaults so a stale key never breaks the panel.
  * @param {Record<string, unknown>} values storage reads by PERSIST_KEYS
- * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number, visibleColumns: {changes: boolean}}}
+ * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number, visibleColumns: {changes: boolean}, regionShare: number}}
  */
 export function restorePanelState(values) {
   const preset = values['layout.widthPreset']
@@ -384,6 +393,7 @@ export function restorePanelState(values) {
   const fileView = values['layout.fileView']
   const laneTier = values['layout.laneTier']
   const visibleColumns = values['layout.visibleColumns']
+  const regionSplit = values['layout.regionSplit']
   return {
     widthPreset: typeof preset === 'string' && WIDTH_PRESETS.has(preset) ? preset : 'normal',
     colWidths:
@@ -398,6 +408,11 @@ export function restorePanelState(values) {
     laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : 0,
     visibleColumns: {
       changes: visibleColumns !== null && typeof visibleColumns === 'object' && visibleColumns.changes === true
-    }
+    },
+    // Only a finite number is a layout value; anything else falls back to the default split.
+    regionShare:
+      typeof regionSplit === 'number' && Number.isFinite(regionSplit)
+        ? clampShare(regionSplit)
+        : DEFAULT_LOWER_SHARE
   }
 }

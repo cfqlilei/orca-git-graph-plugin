@@ -191,7 +191,7 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   assert.deepEqual(next.colWidths, { refs: 200 })
 })
 
-test('TC-008-2 附：持久化恢复（六个布局键；缺失或非法值走默认）', () => {
+test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走默认）', () => {
   assert.deepEqual(PERSIST_KEYS, [
     'layout.widthPreset',
     'layout.colWidths',
@@ -199,7 +199,8 @@ test('TC-008-2 附：持久化恢复（六个布局键；缺失或非法值走�
     'layout.lowerCollapsed',
     'layout.fileView',
     'layout.laneTier',
-    'layout.visibleColumns'
+    'layout.visibleColumns',
+    'layout.regionSplit'
   ])
   const restored = restorePanelState({
     'layout.widthPreset': 'wide',
@@ -648,4 +649,30 @@ test('TC-001-4 边界：写能力默认关闭，capabilities 按其结果打开�
       .commitSupported,
     true
   )
+})
+
+// ---- DP-20261209-02 (REQ-002/REQ-003): lower-region share, its storage key and restore validation ----
+
+test('TC-002-1 正常：setRegionSplit 写入比例，持久化键表包含 layout.regionSplit', () => {
+  assert.equal(PERSIST_KEYS.includes('layout.regionSplit'), true, '新比例必须纳入持久化键表')
+  const split = reduce(initialPanelState(), { type: 'setRegionSplit', share: 0.4 })
+  assert.equal(split.regionShare, 0.4)
+  // The action clamps like the storage restore does (one shared validator, one value rule).
+  assert.equal(reduce(split, { type: 'setRegionSplit', share: 0.95 }).regionShare, 0.9)
+})
+
+test('TC-002-2 边界：恢复值越界钳到边界，类型不符回退默认', () => {
+  assert.equal(initialPanelState().regionShare, 0.25, '默认值保持旧的 3:1 外观')
+  assert.equal(restorePanelState({ 'layout.regionSplit': 0.05 }).regionShare, 0.1)
+  assert.equal(restorePanelState({ 'layout.regionSplit': 0.95 }).regionShare, 0.9)
+  assert.equal(restorePanelState({ 'layout.regionSplit': '0.4' }).regionShare, 0.25, '字符串不参与布局判断')
+  assert.equal(restorePanelState({}).regionShare, 0.25)
+  assert.equal(initialPanelState(restorePanelState({ 'layout.regionSplit': 0.6 })).regionShare, 0.6)
+})
+
+test('TC-002-3 异常：setRegionSplit(NaN) 回退默认值，不把非法值写进状态', () => {
+  const before = reduce(initialPanelState(), { type: 'setRegionSplit', share: 0.4 })
+  const after = reduce(before, { type: 'setRegionSplit', share: Number.NaN })
+  assert.equal(after.regionShare, 0.25)
+  assert.equal(Number.isFinite(after.regionShare), true, '状态里永远是可用的有限数')
 })
