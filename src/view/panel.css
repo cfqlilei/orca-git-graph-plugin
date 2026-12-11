@@ -1148,9 +1148,10 @@ body.graph-scrolling {
   cursor: pointer;
 }
 
-/* WIP commit box (DP-20261208-02): label row with the generation icon, a five-line message input
-   that scrolls beyond it, the submit button and its status line. The box sits above the two change
-   groups, so the shared .change-groups gap separates it from the first group head. */
+/* WIP commit box (DP-20261208-02): label row, a five-line message input that scrolls beyond it
+   with the generation icon floating in its bottom-right corner (DP-20261211-02), the submit button
+   and its status line. The box sits above the two change groups, so the shared .change-groups gap
+   separates it from the first group head. */
 .commit-box {
   display: flex;
   flex-direction: column;
@@ -1179,12 +1180,14 @@ body.graph-scrolling {
 }
 
 .commit-generate {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-left: auto;
+  width: 22px;
+  height: 22px;
   padding: 0;
   border: none;
   border-radius: 3px;
@@ -1203,10 +1206,16 @@ body.graph-scrolling {
   cursor: default;
 }
 
+/* Positioning context for the generation icon floating in the input's bottom-right corner. */
+.commit-input-wrap {
+  position: relative;
+}
+
 .commit-input {
+  display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 4px 6px;
+  padding: 4px 30px 26px 6px;
   border: 1px solid var(--orca-border, #444);
   border-radius: 3px;
   background: var(--orca-background, transparent);

@@ -41,8 +41,9 @@ export interface CommitBoxProps {
 }
 
 /**
- * WIP commit box: label row (generation icon on the right), message input, submit button and the
- * status line. ⌘Enter / Ctrl+Enter submits through the same gate as the button.
+ * WIP commit box: label row (ongoing generation copy), message input with the generation icon
+ * floating in its bottom-right corner, submit button and the status line. ⌘Enter / Ctrl+Enter
+ * submits through the same gate as the button.
  */
 export function CommitBox(props: CommitBoxProps) {
   // The host capability gates the box; the caller guarantees the WIP selection (commitBoxOf).
@@ -63,6 +64,19 @@ export function CommitBox(props: CommitBoxProps) {
       <header className="commit-box-head">
         <span className="commit-box-label">{props.labels.label}</span>
         {props.generating ? <span className="commit-box-hint">{props.labels.generating}</span> : null}
+      </header>
+      {/* The generation icon floats in the input's bottom-right corner (DP-20261211-02); the
+          ongoing copy stays in the head row so the disabled button keeps the corner spot. */}
+      <div className="commit-input-wrap">
+        <textarea
+          className="commit-input"
+          rows={5}
+          value={props.text}
+          aria-label={props.labels.label}
+          placeholder={props.labels.placeholder}
+          onChange={(event) => props.onTextChange(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
         <button
           type="button"
           className="commit-generate"
@@ -71,23 +85,29 @@ export function CommitBox(props: CommitBoxProps) {
           disabled={props.generating}
           onClick={props.onGenerate}
         >
-          <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path
-              d="M8 1.5l1.5 4.1 4.1 1.5-4.1 1.5L8 12.7 6.5 8.6 2.4 7.1l4.1-1.5L8 1.5z"
-              fill="currentColor"
-            />
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+            <path d="m14 7 3 3" />
+            <path d="M5 6v4" />
+            <path d="M19 14v4" />
+            <path d="M10 2v2" />
+            <path d="M7 8H3" />
+            <path d="M21 16h-4" />
+            <path d="M11 3H9" />
           </svg>
         </button>
-      </header>
-      <textarea
-        className="commit-input"
-        rows={5}
-        value={props.text}
-        aria-label={props.labels.label}
-        placeholder={props.labels.placeholder}
-        onChange={(event) => props.onTextChange(event.target.value)}
-        onKeyDown={onKeyDown}
-      />
+      </div>
       <div className="commit-actions">
         <button
           type="button"

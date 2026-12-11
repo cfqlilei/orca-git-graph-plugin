@@ -1772,6 +1772,58 @@ try {
         commitEnabled === true,
       detail: { ...commitBox, commitEnabled }
     })
+    // The generation control floats inside the message input's bottom-right corner (DP-20261211-02):
+    // the button sits in its own wrap beside the textarea instead of the head row, and its icon is the
+    // 24-viewBox stroke wand with sparkles rather than the old single filled star.
+    const generatePlacement = await page.evaluate(() => {
+      const button = document.querySelector('.commit-box button.commit-generate')
+      const input = document.querySelector('.commit-box textarea.commit-input')
+      const wrap = button?.parentElement ?? null
+      const buttonRect = button?.getBoundingClientRect() ?? null
+      const inputRect = input?.getBoundingClientRect() ?? null
+      const svg = button?.querySelector('svg') ?? null
+      const inputStyle = input ? getComputedStyle(input) : null
+      const paths = svg ? [...svg.querySelectorAll('path')].map((path) => path.getAttribute('d') ?? '') : []
+      return {
+        inWrap: wrap?.classList.contains('commit-input-wrap') ?? false,
+        inHead: button !== null && button.closest('.commit-box-head') !== null,
+        inside:
+          buttonRect !== null && inputRect !== null
+            ? buttonRect.left >= inputRect.left &&
+              buttonRect.top >= inputRect.top &&
+              buttonRect.right <= inputRect.right &&
+              buttonRect.bottom <= inputRect.bottom
+            : false,
+        gapRight: buttonRect !== null && inputRect !== null ? inputRect.right - buttonRect.right : null,
+        gapBottom: buttonRect !== null && inputRect !== null ? inputRect.bottom - buttonRect.bottom : null,
+        paddingRight: inputStyle !== null ? parseFloat(inputStyle.paddingRight) : null,
+        paddingBottom: inputStyle !== null ? parseFloat(inputStyle.paddingBottom) : null,
+        viewBox: svg?.getAttribute('viewBox') ?? null,
+        pathCount: paths.length,
+        wandPath: paths.some((d) => d.startsWith('m21.64 3.64'))
+      }
+    })
+    checks.push({
+      name: `${scheme} generate button floats inside the input corner with the wand icon`,
+      ok:
+        generatePlacement.inWrap &&
+        generatePlacement.inHead === false &&
+        generatePlacement.inside &&
+        generatePlacement.gapRight !== null &&
+        generatePlacement.gapRight >= 0 &&
+        generatePlacement.gapRight <= 8 &&
+        generatePlacement.gapBottom !== null &&
+        generatePlacement.gapBottom >= 0 &&
+        generatePlacement.gapBottom <= 8 &&
+        generatePlacement.paddingRight !== null &&
+        generatePlacement.paddingRight >= 26 &&
+        generatePlacement.paddingBottom !== null &&
+        generatePlacement.paddingBottom >= 24 &&
+        generatePlacement.viewBox === '0 0 24 24' &&
+        generatePlacement.pathCount >= 2 &&
+        generatePlacement.wandPath,
+      detail: generatePlacement
+    })
     // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
     // the message press, '+N' toggles the expanded list, and an expanded item selects its row and
     // collapses the list.
