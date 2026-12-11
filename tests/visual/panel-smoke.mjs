@@ -1620,6 +1620,33 @@ try {
         groupsBefore[1].actions >= 3,
       detail: groupsBefore
     })
+    // Row action order (DP-20261211-01): the changes group mirrors the host source-control panel
+    // (discard first, stage second); directory rows carry the stage action only.
+    const rowActionLabels = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.change-group')].map((group) => ({
+          files: [...group.querySelectorAll('.file-row')].map((row) => ({
+            text: (row.innerText ?? '').replace(/\s+/g, ' ').trim(),
+            labels: [...row.querySelectorAll('.row-action')].map((button) => button.getAttribute('aria-label'))
+          })),
+          dirs: [...group.querySelectorAll('.dir-row')].map((row) => ({
+            text: (row.innerText ?? '').replace(/\s+/g, ' ').trim(),
+            labels: [...row.querySelectorAll('.row-action')].map((button) => button.getAttribute('aria-label'))
+          }))
+        }))
+      )
+    const changesOrder = (await rowActionLabels())[1]
+    const modifiedOrder = changesOrder.files.find((row) => row.text.includes('a.txt'))?.labels ?? []
+    const untrackedOrder = changesOrder.files.find((row) => row.text.includes('new.txt'))?.labels ?? []
+    checks.push({
+      name: `${scheme} changes rows show discard before stage`,
+      ok:
+        modifiedOrder.join('|') === 'Discard changes|Stage file' &&
+        untrackedOrder.join('|') === 'Discard changes|Stage file' &&
+        modifiedOrder.join('|') !== 'Stage file|Discard changes' &&
+        changesOrder.dirs.every((row) => row.labels.join('|') === 'Stage file'),
+      detail: changesOrder
+    })
     const clickRowAction = (groupIndex, rowText, label) =>
       page.evaluate(
         ({ groupIndex, rowText, label }) => {
@@ -1653,6 +1680,14 @@ try {
         groupsStaged[0].actions === 1 &&
         groupsStaged[1].count === '2',
       detail: groupsStaged
+    })
+    const stagedOrder = await rowActionLabels()
+    checks.push({
+      name: `${scheme} staged rows keep the unstage action`,
+      ok:
+        stagedOrder[0].files.length === 1 &&
+        stagedOrder[0].files.every((row) => row.labels.join('|') === 'Unstage file'),
+      detail: stagedOrder[0]
     })
     await clickRowAction(0, 'a.txt', 'Unstage file')
     try {

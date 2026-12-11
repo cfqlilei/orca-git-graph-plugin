@@ -41,9 +41,9 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
   diff with the side its group stands for (index or working tree).
 - **WIP staging** — with the working-changes row selected the list splits into **Staged changes**
   and **Changes**, a file can appear in both, and each group head stages or unstages its whole
-  group. A row stages (`+`), unstages (`−`) or discards (`↩`, after a confirmation that states
-  whether a tracked file is restored or an untracked file is deleted); a directory row acts on
-  every file below it, and a right-click offers Open changes, Stage/Unstage, Discard and Copy
+  group. A row discards (`↩`, after a confirmation that states whether a tracked file is
+  restored or an untracked file is deleted), stages (`+`) or unstages (`−`); a directory row acts
+  on every file below it, and a right-click offers Open changes, Stage/Unstage, Discard and Copy
   relative path. Conflict rows keep the read-only pair. The actions run on the host that owns the
   workspace, address any repository the workspace holds, and need host API 1.16: an older Orca
   hides them and keeps the read surface.

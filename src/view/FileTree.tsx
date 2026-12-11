@@ -60,8 +60,9 @@ export interface FileTreeProps {
 export function FileTree(props: FileTreeProps) {
   /**
    * Action buttons for one path set: the staged group unstages, the changes group stages (a file
-   * row also discards). A conflicted file or a host without the staging surface renders none; a
-   * directory button acts on every descendant file (an empty directory has none).
+   * row discards first, then stages, in the host source-control panel's order). A conflicted file
+   * or a host without the staging surface renders none; a directory button acts on every
+   * descendant file (an empty directory has none).
    * @param paths repository-relative paths the button sends
    * @param file the row's file (null on a directory row, which has no discard action)
    */
@@ -91,7 +92,23 @@ export function FileTree(props: FileTreeProps) {
         </button>
       ]
     }
-    const buttons = [
+    const buttons =
+      file === null
+        ? []
+        : [
+            <button
+              key="discard"
+              type="button"
+              className="row-action"
+              aria-label={actions.labels.discard}
+              title={actions.labels.discard}
+              disabled={actions.busy}
+              onClick={() => actions.onDiscard(file)}
+            >
+              ↩
+            </button>
+          ]
+    buttons.push(
       <button
         key="stage"
         type="button"
@@ -103,22 +120,7 @@ export function FileTree(props: FileTreeProps) {
       >
         +
       </button>
-    ]
-    if (file !== null) {
-      buttons.push(
-        <button
-          key="discard"
-          type="button"
-          className="row-action"
-          aria-label={actions.labels.discard}
-          title={actions.labels.discard}
-          disabled={actions.busy}
-          onClick={() => actions.onDiscard(file)}
-        >
-          ↩
-        </button>
-      )
-    }
+    )
     return buttons
   }
 
