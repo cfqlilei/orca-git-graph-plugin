@@ -135,7 +135,8 @@ export function RegionSplit(props: RegionSplitProps) {
     }
     event.preventDefault()
     const { upperPx, lowerPx } = regionHeightsOf(props.mainRef.current)
-    const direction = event.key === 'ArrowDown' ? 1 : -1
+    // ArrowUp pushes the splitter up: the lower region grows, matching the pointer drag.
+    const direction = event.key === 'ArrowUp' ? 1 : -1
     props.onCommit(shareAfterStep({ share: shareRef.current, direction, totalPx: upperPx + lowerPx }))
   }
 

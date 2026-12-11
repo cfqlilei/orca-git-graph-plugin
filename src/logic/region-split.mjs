@@ -32,9 +32,10 @@ export function clampShare(share) {
 }
 
 /**
- * Share produced by a pointer drag: the lower region grows by the pointer delta, clamped so neither
- * region drops below its floor. No measurable stack (both regions at 0) keeps the default; a stack
- * shorter than two floors cannot satisfy both floors, so it takes the middle share.
+ * Share produced by a pointer drag: the lower region grows when the pointer moves up (deltaY < 0)
+ * and shrinks when it moves down, clamped so neither region drops below its floor. No measurable
+ * stack (both regions at 0) keeps the default; a stack shorter than two floors cannot satisfy both
+ * floors, so it takes the middle share.
  * @param {{startLowerPx: number, startUpperPx: number, deltaY: number, minPx?: number}} geometry
  *   region heights when the gesture started and the pointer's vertical movement (px)
  * @returns {number}
@@ -47,7 +48,7 @@ export function shareFromDrag({ startLowerPx, startUpperPx, deltaY, minPx = MIN_
   if (total < 2 * minPx) {
     return clampShare(0.5)
   }
-  const lower = Math.min(total - minPx, Math.max(minPx, startLowerPx + deltaY))
+  const lower = Math.min(total - minPx, Math.max(minPx, startLowerPx - deltaY))
   return clampShare(lower / total)
 }
 
@@ -55,7 +56,7 @@ export function shareFromDrag({ startLowerPx, startUpperPx, deltaY, minPx = MIN_
  * Share produced by one arrow-key press: a fixed pixel step converted to a share of the measured
  * stack. Without a measured stack the share keeps its value (still clamped).
  * @param {{share: number, direction: number, totalPx: number, stepPx?: number}} geometry
- *   current share, -1 (ArrowUp, lower shrinks) or +1 (ArrowDown, lower grows), measured stack
+ *   current share, -1 (ArrowDown, lower shrinks) or +1 (ArrowUp, lower grows), measured stack
  * @returns {number}
  */
 export function shareAfterStep({ share, direction, totalPx, stepPx = KEY_STEP_PX }) {

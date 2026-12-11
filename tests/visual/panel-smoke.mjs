@@ -2183,7 +2183,9 @@ try {
         splitLineFocus === 'rgb(85, 170, 255)',
       detail: { rest: splitLineRest, hover: splitLineHover, focus: splitLineFocus }
     })
-    const grown = await dragSplit(120)
+    // Dragging up (negative delta) grows the lower region and shrinks the upper one: the splitter
+    // follows the pointer, matching the user gesture.
+    const grown = await dragSplit(-120)
     const totalPx = grown.before.upperPx + grown.before.lowerPx
     const expectedShare = (grown.before.lowerPx + 120) / totalPx
     checks.push({
@@ -2198,10 +2200,10 @@ try {
       detail: { before: grown.before, after: grown.after, expectedShare }
     })
     await page.screenshot({ path: join(outDir, `20261209-${shotIndex[1]}-region-split-dragged-${scheme}.png`) })
-    const extreme = await dragSplit(2000)
+    const extreme = await dragSplit(-2000)
     // The 96px region floor is unreachable on this viewport (the 0.9 share cap trips first), so the
-    // floor is covered by tests/region-split.test.mjs; here the 2000px drag must land the stored
-    // share exactly on the 0.9 cap and both regions must stay visible.
+    // floor is covered by tests/region-split.test.mjs; here the 2000px upward drag must land the
+    // stored share exactly on the 0.9 cap and both regions must stay visible.
     checks.push({
       name: `${scheme} region splitter clamps the share cap and keeps both regions visible`,
       ok:
@@ -2220,29 +2222,30 @@ try {
       ok: reset.stored === 0.25 && Math.abs(reset.lowerPx / (reset.upperPx + reset.lowerPx) - 0.25) <= 0.01,
       detail: reset
     })
-    // Keyboard path: one ArrowDown grows the lower region by the fixed 16px step, ArrowUp undoes it.
+    // Keyboard path: one ArrowUp grows the lower region by the fixed 16px step (the splitter moves
+    // up with the key), ArrowDown undoes it.
     await page.evaluate(() => document.querySelector('.region-split').focus())
     const keyboardBefore = await regionSplitStats(page)
-    await page.keyboard.press('ArrowDown')
-    await page.waitForTimeout(120)
-    const keyboardAfterDown = await regionSplitStats(page)
     await page.keyboard.press('ArrowUp')
     await page.waitForTimeout(120)
     const keyboardAfterUp = await regionSplitStats(page)
+    await page.keyboard.press('ArrowDown')
+    await page.waitForTimeout(120)
+    const keyboardAfterDown = await regionSplitStats(page)
     const keyboardTotal = keyboardBefore.upperPx + keyboardBefore.lowerPx
     checks.push({
       name: `${scheme} region splitter arrow keys step by the fixed pixel height`,
       ok:
-        Math.abs(keyboardAfterDown.lowerPx - keyboardBefore.lowerPx - 16) <= 2 &&
-        Math.abs(keyboardAfterDown.stored - (keyboardBefore.stored + 16 / keyboardTotal)) <= 0.005 &&
-        Math.abs(keyboardAfterUp.lowerPx - keyboardBefore.lowerPx) <= 2 &&
-        Math.abs(keyboardAfterUp.stored - keyboardBefore.stored) <= 0.005,
-      detail: { before: keyboardBefore, afterDown: keyboardAfterDown, afterUp: keyboardAfterUp, keyboardTotal }
+        Math.abs(keyboardAfterUp.lowerPx - keyboardBefore.lowerPx - 16) <= 2 &&
+        Math.abs(keyboardAfterUp.stored - (keyboardBefore.stored + 16 / keyboardTotal)) <= 0.005 &&
+        Math.abs(keyboardAfterDown.lowerPx - keyboardBefore.lowerPx) <= 2 &&
+        Math.abs(keyboardAfterDown.stored - keyboardBefore.stored) <= 0.005,
+      detail: { before: keyboardBefore, afterUp: keyboardAfterUp, afterDown: keyboardAfterDown, keyboardTotal }
     })
     const settlePoint = await splitPoint()
     await page.mouse.dblclick(settlePoint.x, settlePoint.y)
     await page.waitForTimeout(120)
-    const beforeReload = await dragSplit(300)
+    const beforeReload = await dragSplit(-300)
     const restoreShare = beforeReload.after.stored
     // Reopen the panel with the persisted ratio: the seed init script must run before the frame
     // stub builds its in-memory storage map, so it is registered first.

@@ -15,22 +15,24 @@ import {
 } from '../src/logic/region-split.mjs'
 
 test('TC-001-1 正常：拖动换算按指针位移改变下区比例', () => {
-  // 600 upper + 200 lower = 800; dragging 100px down grows the lower region to 300.
+  // 600 upper + 200 lower = 800; the splitter follows the pointer, so dragging 100px down
+  // shrinks the lower region to 100. Dragging up grows it: 50px up -> 250, 100px up -> 300.
   const share = shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: 100 })
-  assert.equal(share, 300 / 800)
-  assert.equal(shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: -50 }), 150 / 800)
+  assert.equal(share, 100 / 800)
+  assert.equal(shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: -50 }), 250 / 800)
+  assert.equal(shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: -100 }), 300 / 800)
   assert.equal(shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: 0 }), DEFAULT_LOWER_SHARE)
 })
 
 test('TC-001-2 边界：上下限钳制与极短面板取中间比例', () => {
   const total = 800
-  // Dragging far past the bottom stops at total - MIN_REGION_PX.
+  // Dragging far past the bottom stops at MIN_REGION_PX: 200 - 10000 clamps to 96.
   const down = shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: 10000 })
-  assert.equal(down, (total - MIN_REGION_PX) / total)
+  assert.equal(down, MIN_REGION_PX / total)
   assert.ok(down <= MAX_SHARE && down >= MIN_SHARE)
-  // Dragging far past the top stops at MIN_REGION_PX.
+  // Dragging far past the top stops at total - MIN_REGION_PX: 200 + 10000 clamps to 704.
   const up = shareFromDrag({ startLowerPx: 200, startUpperPx: 600, deltaY: -10000 })
-  assert.equal(up, MIN_REGION_PX / total)
+  assert.equal(up, (total - MIN_REGION_PX) / total)
   // A panel shorter than two floors cannot satisfy both: fixed middle share.
   assert.equal(shareFromDrag({ startLowerPx: 80, startUpperPx: 80, deltaY: 200 }), 0.5)
   assert.equal(shareFromDrag({ startLowerPx: 0, startUpperPx: 0, deltaY: 10 }), DEFAULT_LOWER_SHARE)
