@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "git-graph-panel",
   "name": "Git Graph",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and file diffs opened in Orca's editor, with fetch, pull and branch actions on the workspace root repository, staging (stage, unstage, discard) on every workspace repository, and a commit box with host-generated commit messages.",
   "engines": {
     "orca": ">=1.4.286"
