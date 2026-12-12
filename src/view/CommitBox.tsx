@@ -109,6 +109,12 @@ export function CommitBox(props: CommitBoxProps) {
         </button>
       </div>
       <div className="commit-actions">
+        {props.needsStageFirst ? <span className="commit-box-hint">{props.labels.stageAll}</span> : null}
+        {props.statusLine !== null ? (
+          <span className={props.statusLine.tone === 'danger' ? 'commit-status danger' : 'commit-status accent'}>
+            {props.statusLine.text}
+          </span>
+        ) : null}
         <button
           type="button"
           className="commit-submit"
@@ -117,12 +123,6 @@ export function CommitBox(props: CommitBoxProps) {
         >
           {props.labels.commit}
         </button>
-        {props.needsStageFirst ? <span className="commit-box-hint">{props.labels.stageAll}</span> : null}
-        {props.statusLine !== null ? (
-          <span className={props.statusLine.tone === 'danger' ? 'commit-status danger' : 'commit-status accent'}>
-            {props.statusLine.text}
-          </span>
-        ) : null}
       </div>
     </section>
   )
