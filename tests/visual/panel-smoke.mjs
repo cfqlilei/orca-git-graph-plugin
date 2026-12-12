@@ -1824,6 +1824,103 @@ try {
         generatePlacement.wandPath,
       detail: generatePlacement
     })
+    // Change-region overflow layout (WIP file list overlap): the lower body is the single scroll
+    // viewport, so a height-limited list keeps 22px rows, the staged group sits entirely above the
+    // changes group, and the body stays scrollable. The check clones rows into the real artifact
+    // trees, pins the region height for the measurement and removes everything again.
+    const measurePinnedLayout = (treeCount, rowsPerTree) =>
+      page.evaluate(
+        ({ treeCount, rowsPerTree }) => {
+          const region = document.querySelector('.lower-region')
+          const body = document.querySelector('.lower-body')
+          const area = document.querySelector('.file-area')
+          const trees = [...area.querySelectorAll('.file-tree')].slice(0, treeCount)
+          const sample = area.querySelector('.file-row')
+          const savedFlex = region.style.flex
+          const savedScroll = body.scrollTop
+          // Few files must not fill the body at the natural region height (no scrollbar expected).
+          const restScrollable = body.scrollHeight > body.clientHeight + 1
+          region.style.flex = '0 0 180px'
+          for (const tree of trees) {
+            for (let i = 0; i < rowsPerTree; i += 1) {
+              const clone = sample.cloneNode(true)
+              clone.classList.add('overflow-check-row')
+              tree.append(clone)
+            }
+          }
+          const rects = trees.map((tree) =>
+            [...tree.querySelectorAll('.file-row')].map((row) => row.getBoundingClientRect())
+          )
+          const layout = {
+            groups: [...document.querySelectorAll('.change-group')].map(
+              (group) => group.getBoundingClientRect().height
+            ),
+            trees: trees.map((tree) => tree.getBoundingClientRect().height),
+            rows: rects.map((rows) => rows.length),
+            rowHeights: rects.flat().map((rect) => rect.height),
+            firstLastBottom: rects[0][rects[0].length - 1]?.bottom ?? null,
+            secondFirstTop: rects[1]?.[0]?.top ?? null,
+            scrollHeight: body.scrollHeight,
+            clientHeight: body.clientHeight,
+            restScrollable
+          }
+          for (const clone of area.querySelectorAll('.overflow-check-row')) {
+            clone.remove()
+          }
+          region.style.flex = savedFlex
+          body.scrollTop = savedScroll
+          return layout
+        },
+        { treeCount, rowsPerTree }
+      )
+    const wipLayout = await measurePinnedLayout(2, 24)
+    checks.push({
+      name: `${scheme} height-limited WIP groups keep 22px rows and do not overlap`,
+      ok:
+        wipLayout.rows.length === 2 &&
+        wipLayout.rows.every((count) => count >= 24) &&
+        wipLayout.groups.length === 2 &&
+        wipLayout.groups.every((height) => height > 0) &&
+        wipLayout.rowHeights.every((height) => height >= 21.5 && height <= 22.5) &&
+        wipLayout.firstLastBottom !== null &&
+        wipLayout.secondFirstTop !== null &&
+        wipLayout.firstLastBottom <= wipLayout.secondFirstTop + 0.5 &&
+        wipLayout.scrollHeight > wipLayout.clientHeight,
+      detail: wipLayout
+    })
+    // A commit row keeps one tree and no commit box: the same height limit must keep 22px rows and
+    // a scrollable body, while the default small list stays free of a scrollbar.
+    const commitRowSha = await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.table-row')].find((item) =>
+        (item.querySelector('.message-cell')?.textContent ?? '').includes('Initial commit')
+      )
+      return row?.dataset.rowSha ?? null
+    })
+    if (commitRowSha === null) {
+      throw new Error('visual smoke fixture has no Initial commit row')
+    }
+    await page.locator(`.table-row[data-row-sha="${commitRowSha}"] .message-cell`).click()
+    await page.waitForFunction(() => document.querySelectorAll('.change-group').length === 0, undefined, { timeout: 5000 })
+    await page.waitForSelector('.file-area .file-tree .file-row', { timeout: 5000 })
+    const commitLayout = await measurePinnedLayout(1, 40)
+    checks.push({
+      name: `${scheme} height-limited commit file list keeps 22px rows and scrolls`,
+      ok:
+        commitLayout.rows[0] >= 40 &&
+        commitLayout.rowHeights.every((height) => height >= 21.5 && height <= 22.5) &&
+        commitLayout.scrollHeight > commitLayout.clientHeight &&
+        commitLayout.restScrollable === false,
+      detail: commitLayout
+    })
+    // Restore the default WIP selection the change-region checks above rely on.
+    await page.locator('.table-row[data-row-sha="WIP"] .message-cell').click()
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.table-row[data-row-sha="WIP"]')?.classList.contains('selected') === true &&
+        document.querySelectorAll('.change-group').length === 2,
+      undefined,
+      { timeout: 5000 }
+    )
     // Refs presses (20261201 refs-badge click report): the primary badge selects the row like
     // the message press, '+N' toggles the expanded list, and an expanded item selects its row and
     // collapses the list.

@@ -168,3 +168,13 @@ test('TC-001-2 边界：产物保留 refs 单元格右内边距', () => {
   assert.notEqual(refsCell, null, '产物应含 .refs-cell 规则')
   assert.equal(refsCell[1].includes('padding-right:4px'), true, 'refs 单元格应保留 4px 右内边距')
 })
+
+// ---- WIP file list overlap: the lower body is the single scroll viewport, so its children keep
+// their content height; a long WIP list then scrolls instead of squeezing the two change-group
+// trees onto one another. ----
+
+test('TC-014-1 正常：产物阻止变更区滚动容器子项收缩', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  // esbuild keeps the shorthand as written; the star combinator is escaped for the regex.
+  assert.match(html, /\.lower-body>\*\{flex:0 0 auto\}/, '变更区滚动容器子项应保持内容高度')
+})
