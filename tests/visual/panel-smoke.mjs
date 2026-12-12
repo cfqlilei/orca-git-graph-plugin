@@ -1740,6 +1740,29 @@ try {
         discardCopy.includes('deleted'),
       detail: { untrackedItems, discardCopy }
     })
+    // Change-region geometry (DP-20261213-01): the submit button, the hint and the action row's
+    // relative placement. The empty-message disabled geometry is recorded first and measured again
+    // after the message is cleared, proving the disabled state keeps the button's size and alignment.
+    const commitGeometryOf = () =>
+      page.evaluate(() => {
+        const actions = document.querySelector('.commit-actions')
+        const submit = actions?.querySelector('button.commit-submit') ?? null
+        if (actions === null || submit === null) {
+          return null
+        }
+        const hint = actions.querySelector('.commit-box-hint')
+        const actionsRect = actions.getBoundingClientRect()
+        const submitRect = submit.getBoundingClientRect()
+        const hintRect = hint === null ? null : hint.getBoundingClientRect()
+        return {
+          disabled: submit.disabled,
+          width: submitRect.width,
+          rightGap: actionsRect.right - submitRect.right,
+          submitLeft: submitRect.left,
+          hintRight: hintRect === null ? null : hintRect.right
+        }
+      })
+    const commitDisabledBefore = await commitGeometryOf()
     // Commit box (DP-20261208-02): the WIP selection shows the message input, the generation icon
     // and the submit button; a typed, trimmed message enables submit. Nothing is committed here, so
     // the fixture history the later checks read stays as it was.
@@ -1771,6 +1794,153 @@ try {
         commitBox.submitDisabled === true &&
         commitEnabled === true,
       detail: { ...commitBox, commitEnabled }
+    })
+    // Button geometry (DP-20261213-01, TC-001~TC-006): every new check must fail on the old CSS —
+    // 9px carets, 18px action buttons at 12px, a 2px gap and a submit button with no rule of its own
+    // sitting first in the row — and pass once the sizing lands.
+    await page.waitForFunction(() => document.querySelector('.commit-box button.commit-submit')?.disabled === true, undefined, { timeout: 5000 })
+    await page.mouse.move(1, 1)
+    const caretGeometry = await page.evaluate(() =>
+      [...document.querySelectorAll('.search-select-caret')].map((caret) => ({
+        fontSize: getComputedStyle(caret).fontSize,
+        ariaHidden: caret.getAttribute('aria-hidden')
+      }))
+    )
+    checks.push({
+      name: `${scheme} repository and branch dropdown carets render at 14px`,
+      ok:
+        caretGeometry.length === 2 &&
+        caretGeometry.every((caret) => caret.fontSize === '14px' && caret.ariaHidden === 'true'),
+      detail: caretGeometry
+    })
+    const rowGeometry = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.change-group')]
+      const changes = groups[1] ?? null
+      if (changes === null) {
+        return null
+      }
+      // One pass returns the size, the glyph's font size and the current opacity (an unhovered row
+      // action must be 0).
+      const sizeOf = (button) => {
+        const rect = button.getBoundingClientRect()
+        const style = getComputedStyle(button)
+        return { width: rect.width, height: rect.height, fontSize: style.fontSize, opacity: style.opacity }
+      }
+      const fileRow = [...changes.querySelectorAll('.file-row')].find((row) => row.innerText.includes('a.txt')) ?? null
+      const buttons = fileRow === null ? [] : [...fileRow.querySelectorAll('.row-action')]
+      const discard = buttons.find((button) => button.getAttribute('aria-label') === 'Discard changes') ?? null
+      const stage = buttons.find((button) => button.getAttribute('aria-label') === 'Stage file') ?? null
+      const bulk = changes.querySelector('.group-action')
+      const staged = groups[0] ?? null
+      // Directory-row probe: the fixture's groups render no real .dir-row (an untracked directory
+      // collapses into one file row), so the same file row is cloned into a dir-row carrying only
+      // the stage button, measured, and removed (the cloning idiom of the height-limited list check).
+      let dirProbe = null
+      if (fileRow !== null) {
+        const clone = fileRow.cloneNode(true)
+        clone.classList.remove('file-row', 'selected')
+        clone.classList.add('dir-row')
+        for (const button of [...clone.querySelectorAll('.row-action')]) {
+          if (button.getAttribute('aria-label') !== 'Stage file') {
+            button.remove()
+          }
+        }
+        fileRow.after(clone)
+        const measured = [...clone.querySelectorAll('.row-action')]
+        dirProbe = { count: measured.length, sizes: measured.map(sizeOf) }
+        clone.remove()
+      }
+      return {
+        fileCount: buttons.length,
+        fileSizes: buttons.map(sizeOf),
+        gap:
+          discard !== null && stage !== null
+            ? stage.getBoundingClientRect().left - discard.getBoundingClientRect().right
+            : null,
+        dirProbe,
+        bulk: bulk === null ? null : { text: bulk.textContent, ...sizeOf(bulk) },
+        stagedBulkCount: staged === null ? null : staged.querySelectorAll('.group-action').length
+      }
+    })
+    const is20px = (size) => Math.abs(size.width - 20) <= 0.5 && Math.abs(size.height - 20) <= 0.5
+    checks.push({
+      name: `${scheme} changes row actions are 20px buttons with 15px glyphs`,
+      ok:
+        rowGeometry !== null &&
+        rowGeometry.fileCount === 2 &&
+        rowGeometry.fileSizes.every((size) => is20px(size) && size.fontSize === '15px' && size.opacity === '0') &&
+        rowGeometry.dirProbe !== null &&
+        rowGeometry.dirProbe.count === 1 &&
+        rowGeometry.dirProbe.sizes.every((size) => is20px(size) && size.fontSize === '15px'),
+      detail: rowGeometry
+    })
+    checks.push({
+      name: `${scheme} discard and stage buttons keep an 8px gap`,
+      ok: rowGeometry !== null && rowGeometry.gap !== null && Math.abs(rowGeometry.gap - 8) <= 0.5,
+      detail: rowGeometry
+    })
+    checks.push({
+      name: `${scheme} changes group bulk action is a 20px button and an empty staged group omits it`,
+      ok:
+        rowGeometry !== null &&
+        rowGeometry.bulk !== null &&
+        rowGeometry.bulk.text === '+' &&
+        is20px(rowGeometry.bulk) &&
+        rowGeometry.bulk.fontSize === '15px' &&
+        rowGeometry.stagedBulkCount === 0,
+      detail: rowGeometry
+    })
+    const commitGeometry = await commitGeometryOf()
+    const commitNarrow = await page.evaluate(() => {
+      const box = document.querySelector('.commit-box')
+      const actions = document.querySelector('.commit-actions')
+      const submit = actions?.querySelector('button.commit-submit') ?? null
+      if (box === null || actions === null || submit === null) {
+        return null
+      }
+      // Temporarily narrow the commit box: reading geometry forces a synchronous layout, so the
+      // narrow width applies at once; the width is restored within the same evaluate.
+      const savedWidth = box.style.width
+      box.style.width = '220px'
+      const actionsRect = actions.getBoundingClientRect()
+      const submitRect = submit.getBoundingClientRect()
+      const state = {
+        overflow: actions.scrollWidth - actions.clientWidth,
+        width: submitRect.width,
+        rightGap: actionsRect.right - submitRect.right
+      }
+      box.style.width = savedWidth
+      return state
+    })
+    checks.push({
+      name: `${scheme} commit button hugs the action row's right edge at its minimum width`,
+      ok:
+        commitDisabledBefore !== null &&
+        commitGeometry !== null &&
+        commitGeometry.disabled === true &&
+        commitGeometry.width >= 96 &&
+        Math.abs(commitGeometry.rightGap) <= 1 &&
+        commitGeometry.hintRight !== null &&
+        commitGeometry.hintRight <= commitGeometry.submitLeft + 0.5,
+      detail: { before: commitDisabledBefore, after: commitGeometry }
+    })
+    checks.push({
+      name: `${scheme} empty-message disabled state keeps the commit button geometry`,
+      ok:
+        commitDisabledBefore !== null &&
+        commitGeometry !== null &&
+        Math.abs(commitDisabledBefore.width - commitGeometry.width) <= 0.5 &&
+        Math.abs(commitDisabledBefore.rightGap - commitGeometry.rightGap) <= 0.5,
+      detail: { before: commitDisabledBefore, after: commitGeometry }
+    })
+    checks.push({
+      name: `${scheme} narrow commit box keeps the button full width and right aligned`,
+      ok:
+        commitNarrow !== null &&
+        commitNarrow.overflow <= 1 &&
+        commitNarrow.width >= 96 &&
+        Math.abs(commitNarrow.rightGap) <= 1,
+      detail: commitNarrow
     })
     // The generation control floats inside the message input's bottom-right corner (DP-20261211-02):
     // the button sits in its own wrap beside the textarea instead of the head row, and its icon is the
