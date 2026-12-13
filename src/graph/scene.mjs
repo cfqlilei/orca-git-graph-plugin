@@ -1,14 +1,18 @@
 import { ARM_UP, ARM_DOWN, LANE_ROW_PX } from '../logic/lane-layout.mjs'
 import { laneColorOf } from './palette.mjs'
 
+const strokeWidth = 1
+
 /** Fixed geometry, single source for the renderer and the tests. */
 export const SCENE_GEOMETRY = {
   /** Row height (px); mirrors the table's fixed row height. */
   rowPx: LANE_ROW_PX,
   /** Solid stroke width (px). */
-  strokeWidth: 2,
+  strokeWidth,
+  centerShift: (strokeWidth % 2) / 2,
   /** Node radius (px). */
-  nodeRadius: 5,
+  nodeRadius: 3.5,
+  ringStrokeWidth: 1.5,
   /** Opacity of a non-target lane under a refs highlight. */
   dimOpacity: 0.2
 }
@@ -32,18 +36,19 @@ export function rowViewBox(row, width) {
 
 export function sceneOf(lines, geo, palette, opts = {}) {
   const laneCount = lines.reduce((max, line) => Math.max(max, line.slots.length), 0)
-  const { rowPx, nodeRadius, strokeWidth } = SCENE_GEOMETRY
+  const { rowPx, nodeRadius, centerShift } = SCENE_GEOMETRY
+  const laneCenter = (lane) => lane * geo.slotPx + geo.slotPx / 2 + centerShift
   const rows = []
   for (let r = 0; r < lines.length; r++) {
     const line = lines[r]
     const y = r * rowPx
-    const bendY = y + rowPx / 2
+    const bendY = y + rowPx / 2 + centerShift
     const paths = []
     const circles = []
     // Cross-lane links first: one path per edge, single color and opacity from the target lane.
     for (const link of line.links ?? []) {
-      const fromX = link.fromLane * geo.slotPx + geo.slotPx / 2
-      const toX = link.toLane * geo.slotPx + geo.slotPx / 2
+      const fromX = laneCenter(link.fromLane)
+      const toX = laneCenter(link.toLane)
       const step = toX > fromX ? 1 : -1
       const startX = fromX + step * nodeRadius
       paths.push({
@@ -60,7 +65,7 @@ export function sceneOf(lines, geo, palette, opts = {}) {
       if (slot === null) {
         continue
       }
-      const x = lane * geo.slotPx + geo.slotPx / 2
+      const x = laneCenter(lane)
       const color = laneColorOf(palette, slot.colorIndex)
       const opacity = dimOpacityOf(lane, opts.dimExceptLane, laneCount)
       const mask = slot.mask ?? 0
@@ -89,7 +94,7 @@ export function sceneOf(lines, geo, palette, opts = {}) {
         circles.push({
           cx: x,
           cy: bendY,
-          r: ring ? nodeRadius - strokeWidth / 2 : nodeRadius,
+          r: nodeRadius,
           fill: ring ? null : color,
           stroke: ring ? color : null,
           opacity

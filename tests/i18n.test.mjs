@@ -205,13 +205,29 @@ test('TC-101-2 fallback: unknown/empty locales and case/separator variants stay 
 })
 
 test('TC-101-2 assembly functions take the locale first and fall back to EN', () => {
-  assert.equal(statLine('zh-CN', 3, 1, 1, 1), '3 个文件变更　A 1 M 1 D 1', 'ZH stat line format')
-  assert.equal(statLine('en', 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'EN stat line format')
-  assert.equal(statLine('fr', 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'unknown locale uses EN format')
-  assert.equal(statLine(undefined, 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'undefined locale uses EN format')
+  const items = [{ status: 'A', count: 1 }, { status: 'M', count: 1 }, { status: 'D', count: 1 }]
+  const zh = { prefix: '3 个文件变更　', items, title: '3 个文件变更　A 1 M 1 D 1' }
+  const en = { prefix: '3 files changed, ', items, title: '3 files changed, A 1 M 1 D 1' }
+  assert.deepEqual(statLine('zh-CN', 3, 1, 1, 1), zh, 'ZH stat line format')
+  assert.deepEqual(statLine('en', 3, 1, 1, 1), en, 'EN stat line format')
+  assert.deepEqual(statLine('fr', 3, 1, 1, 1), en, 'unknown locale uses EN format')
+  assert.deepEqual(statLine(undefined, 3, 1, 1, 1), en, 'undefined locale uses EN format')
   assert.equal(rowsShownLine('zh-CN', 10, 20), '已展示前 10 行（共 20 行）', 'ZH rows-shown format')
   assert.equal(rowsShownLine('en', 10, 20), 'Showing first 10 of 20 rows', 'EN rows-shown format')
   assert.equal(rowsShownLine('fr', 10, 20), 'Showing first 10 of 20 rows', 'unknown locale uses EN format')
+})
+
+test('TC-101-2 statLine retains each zero count and its status for independent styling', () => {
+  assert.deepEqual(statLine('zh-CN', 1, 0, 1, 0), {
+    prefix: '1 个文件变更　',
+    items: [{ status: 'A', count: 0 }, { status: 'M', count: 1 }, { status: 'D', count: 0 }],
+    title: '1 个文件变更　A 0 M 1 D 0'
+  })
+  assert.deepEqual(statLine('en', 5, 3, 0, 2), {
+    prefix: '5 files changed, ',
+    items: [{ status: 'A', count: 3 }, { status: 'M', count: 0 }, { status: 'D', count: 2 }],
+    title: '5 files changed, A 3 M 0 D 2'
+  })
 })
 
 test('TC-101-2 repo option label wraps the relative path per locale', () => {

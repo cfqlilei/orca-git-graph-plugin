@@ -4,8 +4,8 @@ export function LineStats({ add, del }: { add: number | null; del: number | null
   }
   return (
     <span className="line-stats">
-      <span className="added">+{add}</span>
-      <span className="removed">-{del}</span>
+      <span className={add === 0 ? 'added tone-neutral' : 'added tone-success'}>+{add}</span>
+      <span className={del === 0 ? 'removed tone-neutral' : 'removed tone-danger'}>-{del}</span>
     </span>
   )
 }

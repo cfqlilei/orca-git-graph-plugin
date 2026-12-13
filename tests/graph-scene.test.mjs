@@ -66,7 +66,7 @@ function occupancyBelow(commits, layout) {
   return occ
 }
 
-test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=5 圆点，点线同色', () => {
+test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=3.5 圆点，点线同色', () => {
   const scene = sceneOf([commitLine('a', [0])], { slotPx: 14 }, PALETTE)
   assert.equal(scene.width, 14, '列宽 = 泳道数 × 槽宽')
   assert.equal(scene.height, 26, '行高 = 26')
@@ -74,15 +74,15 @@ test('TC-001-1 正常：单泳道 commit 行 → 一条竖线 + 一个 r=5 圆�
   assert.equal(scene.rows.length, 1)
   const row = scene.rows[0]
   assert.equal(row.y, 0, '首行 y = 0')
-  assert.deepEqual(row.circles, [{ cx: 7, cy: 13, r: 5, fill: PALETTE.lane[0], stroke: null, opacity: 1 }])
+  assert.deepEqual(row.circles, [{ cx: 7.5, cy: 13.5, r: 3.5, fill: PALETTE.lane[0], stroke: null, opacity: 1 }])
   assert.equal(row.paths.length, 2, '节点双臂两段：上臂止于圆边框，下臂从圆边框到行底')
   const [up, down] = row.paths
-  assert.equal(up.d, 'M 7 0 L 7 8', '上臂止于圆点边框（圆心上方 r=5）')
-  assert.equal(down.d, 'M 7 18 L 7 26', '下臂起于圆点边框（圆心下方 r=5）')
+  assert.equal(up.d, 'M 7.5 0 L 7.5 10', '上臂止于圆点边框（圆心上方 r=3.5）')
+  assert.equal(down.d, 'M 7.5 17 L 7.5 26', '下臂起于圆点边框（圆心下方 r=3.5）')
   for (const path of row.paths) {
     assert.equal(path.color, PALETTE.lane[0], '线与点取同一 colorIndex 色板项')
     assert.equal(path.strokeWidth, SCENE_GEOMETRY.strokeWidth)
-    assert.equal(path.strokeWidth, 2)
+    assert.equal(path.strokeWidth, 1)
     assert.equal(path.opacity, 1)
   }
 })
@@ -98,13 +98,13 @@ test('TC-001-2 边界：跨道边一条 path、单色 = 目标泳道色、含三
   )
   const rightArcs = right.rows[0].paths.filter((path) => path.d.includes(' C '))
   assert.equal(rightArcs.length, 1, `跨道边只画一条路径：${right.rows[0].paths.map((path) => path.d).join(' | ')}`)
-  assert.equal(rightArcs[0].d, 'M 12 13 C 16.5 13 21 13 21 26')
+  assert.equal(rightArcs[0].d, 'M 11 13.5 C 16.25 13.5 21.5 13.5 21.5 26')
   assert.equal(rightArcs[0].color, PALETTE.lane[1], '整条取目标泳道色')
   assert.equal(rightArcs[0].opacity, 1)
   // The node keeps its vertical only: no horizontal arm path remains on the source row
   assert.deepEqual(
     right.rows[0].paths.filter((path) => !path.d.includes(' C ')).map((path) => path.d),
-    ['M 7 18 L 7 26'],
+    ['M 7.5 17 L 7.5 26'],
     '节点只剩向下竖臂，且起于圆点边框'
   )
   const left = sceneOf(
@@ -113,7 +113,7 @@ test('TC-001-2 边界：跨道边一条 path、单色 = 目标泳道色、含三
     PALETTE
   )
   const leftArc = left.rows[0].paths.find((path) => path.d.includes(' C '))
-  assert.equal(leftArc.d, 'M 16 13 C 11.5 13 7 13 7 26', '左向：反向曲线')
+  assert.equal(leftArc.d, 'M 18 13.5 C 12.75 13.5 7.5 13.5 7.5 26', '左向：反向曲线')
   assert.equal(leftArc.color, PALETTE.lane[0], '左向整条取左侧目标泳道色')
   // A three-lane crossing is still one path: a single M, no seam in the middle
   const wide = sceneOf(
@@ -145,12 +145,12 @@ test('TC-001-3 异常：dimExceptLane 指向不存在的泳道 → 全部泳道�
   // A valid target dims every other lane and keeps the target at full opacity
   const dimmed = sceneOf(lines, { slotPx: 14 }, PALETTE, { dimExceptLane: 1 })
   for (const path of dimmed.rows[0].paths) {
-    const onTarget = pairsOf(path.d)[0][0][0] === 21
+    const onTarget = pairsOf(path.d)[0][0][0] === 21.5
     assert.equal(path.opacity, onTarget ? 1 : SCENE_GEOMETRY.dimOpacity, `路径 ${path.d} 透明度`)
   }
-  const targetCircle = dimmed.rows[0].circles.find((circle) => circle.cx === 21)
+  const targetCircle = dimmed.rows[0].circles.find((circle) => circle.cx === 21.5)
   assert.equal(targetCircle.opacity, 1)
-  assert.equal(dimmed.rows[0].circles.find((circle) => circle.cx === 7).opacity, SCENE_GEOMETRY.dimOpacity)
+  assert.equal(dimmed.rows[0].circles.find((circle) => circle.cx === 7.5).opacity, SCENE_GEOMETRY.dimOpacity)
 })
 
 test('TC-002-1 正常：WIP 圆点为 泳道色空心环，竖臂仍取泳道色', () => {
@@ -161,14 +161,14 @@ test('TC-002-1 正常：WIP 圆点为 泳道色空心环，竖臂仍取泳道色
   ]
   const scene = sceneOf(lines, { slotPx: 14 }, PALETTE)
   const wipCircle = scene.rows[0].circles[0]
-  assert.equal(wipCircle.r, 4)
+  assert.equal(wipCircle.r, 3.5)
   assert.equal(wipCircle.fill, null, 'WIP 节点为空心环')
   assert.equal(wipCircle.stroke, PALETTE.lane[0], 'WIP 环描边取泳道色')
   assert.equal('className' in wipCircle, false, '圆点不再携带 CSS 类钩子')
-  assert.deepEqual(scene.rows[0].paths[0].d, 'M 7 18 L 7 26', 'WIP 无上臂：竖线只从圆边框向下')
+  assert.deepEqual(scene.rows[0].paths[0].d, 'M 7.5 17 L 7.5 26', 'WIP 无上臂：竖线只从圆边框向下')
   assert.equal(scene.rows[0].paths[0].color, PALETTE.lane[0], 'WIP 竖臂取所在泳道色')
   const mergeCircle = scene.rows[1].circles[0]
-  assert.equal(mergeCircle.r, 4)
+  assert.equal(mergeCircle.r, 3.5)
   assert.equal(mergeCircle.fill, null, 'merge 节点为空心环')
   assert.equal(mergeCircle.stroke, PALETTE.lane[1], 'merge 环与所在泳道同色')
   assert.equal('className' in mergeCircle, false, 'merge 环不携带 CSS 类钩子')
@@ -183,7 +183,7 @@ test('TC-007-1 正常：节点圆内无泳道线墨迹，双臂止于圆点边�
   for (const char of ['●', '◎', '○']) {
     const scene = sceneOf([{ kind: 'commit', sha: 'n', slots: [{ char, colorIndex: 0, mask: 3 }] }], { slotPx: 14 }, PALETTE)
     const ys = scene.rows[0].paths.flatMap((path) => pairsOf(path.d).flat().map((point) => point[1]))
-    const inside = ys.filter((y) => y > 13 - SCENE_GEOMETRY.nodeRadius && y < 13 + SCENE_GEOMETRY.nodeRadius)
+    const inside = ys.filter((y) => y > 13.5 - SCENE_GEOMETRY.nodeRadius && y < 13.5 + SCENE_GEOMETRY.nodeRadius)
     assert.deepEqual(inside, [], `${char} 节点圆内的墨迹端点必须为零`)
   }
 })
@@ -193,7 +193,7 @@ test('TC-001 附带：泳道数取最宽行，槽宽变化只改宽度不改行�
   assert.equal(sceneOf(lines, { slotPx: 14 }, PALETTE).width, 28)
   assert.equal(sceneOf(lines, { slotPx: 18 }, PALETTE).width, 36)
   assert.equal(sceneOf(lines, { slotPx: 18 }, PALETTE).height, 52)
-  assert.equal(sceneOf(lines, { slotPx: 18 }, PALETTE).rows[0].circles[0].cx, 9)
+  assert.equal(sceneOf(lines, { slotPx: 18 }, PALETTE).rows[0].circles[0].cx, 9.5)
 })
 
 test('TC-001 附带：空输入产出零尺寸场景而不抛错', () => {
@@ -211,7 +211,7 @@ test('TC-006-1 正常：章鱼合并行每条跨道边自带目标竖段到行�
   // Two cross-lane parents: the far lane is drawn first, each link colored by its target lane
   assert.deepEqual(
     row0Arcs.map((path) => path.d),
-    ['M 12 13 C 23.5 13 35 13 35 26', 'M 12 13 C 16.5 13 21 13 21 26']
+    ['M 11 13.5 C 23.25 13.5 35.5 13.5 35.5 26', 'M 11 13.5 C 16.25 13.5 21.5 13.5 21.5 26']
   )
   assert.deepEqual(
     row0Arcs.map((path) => path.color),
@@ -219,8 +219,8 @@ test('TC-006-1 正常：章鱼合并行每条跨道边自带目标竖段到行�
   )
   // The next row's lane verticals start on the row boundary: no seam, no next-row inspection
   const row1Paths = scene.rows[1].paths.map((path) => path.d)
-  assert.ok(row1Paths.includes('M 21 26 L 21 52'), `lane1 竖线从行顶接续：${row1Paths.join(' | ')}`)
-  assert.ok(row1Paths.includes('M 35 26 L 35 52'), `lane2 竖线从行顶接续：${row1Paths.join(' | ')}`)
+  assert.ok(row1Paths.includes('M 21.5 26 L 21.5 52'), `lane1 竖线从行顶接续：${row1Paths.join(' | ')}`)
+  assert.ok(row1Paths.includes('M 35.5 26 L 35.5 52'), `lane2 竖线从行顶接续：${row1Paths.join(' | ')}`)
 })
 
 test('TC-006-2 边界：竖线槽按竖向臂画整行，不读取下一行数据', () => {
@@ -235,7 +235,7 @@ test('TC-006-2 边界：竖线槽按竖向臂画整行，不读取下一行数�
   )
   assert.deepEqual(
     scene.rows[0].paths.map((path) => path.d),
-    ['M 21 0 L 21 26']
+    ['M 21.5 0 L 21.5 26']
   )
   const source = readFileSync(join(repoRoot, 'src/graph/scene.mjs'), 'utf8')
   assert.equal(source.includes('continuesBelow'), false, '场景层不得再引用 continuesBelow')
@@ -247,8 +247,8 @@ test('TC-006-3 异常：被跨越泳道下方无延续时，连接线仍画到�
   assert.deepEqual(lines[3].links, [{ fromLane: 2, toLane: 0, colorIndex: 0 }])
   assert.equal(lines[4].slots[1], null, '被跨越泳道在下一行没有延续')
   const row3Paths = sceneOf(lines, { slotPx: 14 }, PALETTE).rows[3].paths.map((path) => path.d)
-  assert.ok(row3Paths.includes('M 30 91 C 18.5 91 7 91 7 104'), `连接线自带目标竖段：${row3Paths.join(' | ')}`)
-  assert.equal(row3Paths.some((d) => d.endsWith('21 104')), false, `被跨越泳道不再有任何竖段：${row3Paths.join(' | ')}`)
+  assert.ok(row3Paths.includes('M 32 91.5 C 19.75 91.5 7.5 91.5 7.5 104'), `连接线自带目标竖段：${row3Paths.join(' | ')}`)
+  assert.equal(row3Paths.some((d) => d.endsWith('21.5 104')), false, `被跨越泳道不再有任何竖段：${row3Paths.join(' | ')}`)
 })
 
 test('TC-006-4 回归：下方仍有延续的泳道，行内墨迹都到达行底', () => {
@@ -259,7 +259,7 @@ test('TC-006-4 回归：下方仍有延续的泳道，行内墨迹都到达行�
     const occ = occupancyBelow(commits, layout)
     for (let r = 0; r < lines.length; r++) {
       for (const lane of occ[r]) {
-        const x = lane * 14 + 7
+        const x = lane * 14 + 7.5
         const bottom = (r + 1) * 26
         const paths = scene.rows[r].paths.map((path) => path.d)
         assert.ok(paths.some((d) => d.endsWith(` ${x} ${bottom}`)), `行 ${r} 泳道 ${lane} 的墨迹必须到达行底 y=${bottom}：${paths.join(' | ')}`)
@@ -282,7 +282,7 @@ test('TC-003-1 正常：章鱼三父行三条 path 三种颜色，长边在前',
   )
   assert.ok(row0.paths[0].d.includes(' C '), '长边先画')
   assert.ok(row0.paths[1].d.includes(' C '), '短边后画')
-  assert.equal(row0.paths[2].d, 'M 7 18 L 7 26', '节点竖段最后画，且起于圆点边框')
+  assert.equal(row0.paths[2].d, 'M 7.5 17 L 7.5 26', '节点竖段最后画，且起于圆点边框')
 })
 
 test('TC-004-1 正常：连接线淡化跟随目标泳道', () => {

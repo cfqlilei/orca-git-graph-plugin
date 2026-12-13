@@ -5,8 +5,10 @@ import type { ScenePalette } from './palette.mjs'
 /** Fixed scene geometry (single source for the renderer and tests). */
 export interface SceneGeometry {
   rowPx: number
+  centerShift: number
   strokeWidth: number
   nodeRadius: number
+  ringStrokeWidth: number
   dimOpacity: number
 }
 

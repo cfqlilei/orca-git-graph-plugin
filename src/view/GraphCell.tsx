@@ -83,7 +83,7 @@ export function GraphCell(props: GraphCellProps) {
           r={circle.r}
           fill={circle.fill ?? 'none'}
           stroke={circle.stroke ?? 'none'}
-          strokeWidth={circle.stroke === null ? 0 : SCENE_GEOMETRY.strokeWidth}
+          strokeWidth={circle.stroke === null ? 0 : SCENE_GEOMETRY.ringStrokeWidth}
           opacity={circle.opacity}
         />
       ))}

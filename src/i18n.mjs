@@ -321,7 +321,10 @@ export function stringsFor(locale) {
 export function statLine(locale, files, add, mod, del) {
   const t = stringsFor(locale)
   const gap = t === ZH ? '　' : ', '
-  return `${files} ${t.ui.filesChangedUnit}${gap}A ${add} M ${mod} D ${del}`
+  const prefix = `${files} ${t.ui.filesChangedUnit}${gap}`
+  const items = [{ status: 'A', count: add }, { status: 'M', count: mod }, { status: 'D', count: del }]
+  const title = prefix + items.map(({ status, count }) => `${status} ${count}`).join(' ')
+  return { prefix, items, title }
 }
 
 /**

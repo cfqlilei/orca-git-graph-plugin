@@ -691,7 +691,6 @@ body.rows-resizing * {
 .refs-bridge {
   stroke: var(--refs-link, currentColor);
   stroke-width: var(--refs-link-w);
-  transform: translateY(var(--refs-link-shift));
 }
 
 /* The bridge continues the refs cell's connector, so it takes the row dim (0.4) the text cells
@@ -914,7 +913,6 @@ body.graph-scrolling {
 }
 
 .message-cell {
-  font-size: 13px;
   border: none;
   text-align: left;
   padding: 0 2px;
@@ -949,7 +947,6 @@ body.graph-scrolling {
 
 .sha-cell {
   font-family: var(--orca-font-mono, ui-monospace, monospace);
-  font-size: 11px;
 }
 
 .author-cell {
@@ -977,8 +974,11 @@ body.graph-scrolling {
   font-size: 8px;
 }
 
-.tone-success,
-.line-stats .added {
+.file-counts > span {
+  white-space: nowrap;
+}
+
+.tone-success {
   color: var(--added);
 }
 
@@ -986,8 +986,7 @@ body.graph-scrolling {
   color: var(--modified);
 }
 
-.tone-danger,
-.line-stats .removed {
+.tone-danger {
   color: var(--removed);
 }
 

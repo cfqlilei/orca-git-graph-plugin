@@ -7,9 +7,10 @@ import { LANE_PALETTE } from '../src/graph/palette.mjs'
 const view = name => readFileSync(new URL('../src/view/' + name, import.meta.url), 'utf8')
 const css = view('panel.css')
 
-test('TC-001 轨道线与节点外径配合行高', () => {
-  assert.equal(SCENE_GEOMETRY.strokeWidth, 2)
-  assert.equal(SCENE_GEOMETRY.nodeRadius, 5)
+test('TC-001 轨道线与节点半径配合行高', () => {
+  assert.equal(SCENE_GEOMETRY.strokeWidth, 1)
+  assert.equal(SCENE_GEOMETRY.nodeRadius, 3.5)
+  assert.equal(SCENE_GEOMETRY.ringStrokeWidth, 1.5)
   assert.equal(SCENE_GEOMETRY.rowPx, 26)
 })
 
@@ -21,7 +22,8 @@ test('TC-002 双主题蓝紫绿橙玫红顺序一致', () => {
 test('TC-003 分支名称与提交信息可读', () => {
   assert.match(css, /\.badge\s*\{[^}]*font-size:\s*12px/)
   assert.match(css, /\.badge\s*\{[^}]*font-weight:\s*500/)
-  assert.match(css, /\.message-cell\s*\{[^}]*font-size:\s*13px/)
+  assert.match(css, /^body\s*\{[^}]*font-size:\s*12px/m)
+  assert.doesNotMatch(css, /\.(?:message-cell|sha-cell|file-path|file-open)\s*(?:,[^{]*)?\{[^}]*font-size\s*:/)
 })
 
 test('TC-004 面板使用宿主悬停颜色', () => {

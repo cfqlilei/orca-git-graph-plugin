@@ -393,7 +393,7 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })
 
-test('TC-010-1 正常：两档泳道几何 槽宽 14/18，线宽恒为 2', () => {
+test('TC-010-1 正常：两档泳道几何 槽宽 14/18，线宽恒为 1', () => {
   assert.deepEqual(LANE_TIERS, [{ slotPx: 14 }, { slotPx: 18 }])
   for (let tier = 0; tier < LANE_TIERS.length; tier++) {
     const geo = laneTierGeometry(tier)

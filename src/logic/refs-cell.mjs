@@ -132,7 +132,7 @@ export function refsLinkStyleOf(row, laneColor) {
   return {
     '--refs-link': laneColor,
     '--refs-link-w': `${SCENE_GEOMETRY.strokeWidth}px`,
-    '--refs-link-shift': '0px'
+    '--refs-link-shift': `${SCENE_GEOMETRY.centerShift}px`
   }
 }
 

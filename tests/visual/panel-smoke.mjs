@@ -122,7 +122,7 @@ async function makeRouter(root) {
 }
 
 /** Frame stub installed before the panel bundle runs: answers host calls from the router. */
-function frameStubScript() {
+function frameStubScript(locale = 'en') {
   return `
   (() => {
     const listeners = new Map()
@@ -140,7 +140,7 @@ function frameStubScript() {
     window.__storage = Object.freeze({ get: (key) => storage.get(key) })
     window.orca = Object.freeze({
       api: { major: 1, minor: 12 },
-      locale: 'en',
+      locale: ${JSON.stringify(locale)},
       host: {
         has: (name) => name === 'plugin.request' || name === 'workspace.readContext' || name === 'git.history',
         call: async (method, params) => {
@@ -547,6 +547,7 @@ try {
           sha: row.dataset.rowSha,
           isHead: row.dataset.rowSha === head,
           rowHeight: row.getBoundingClientRect().height,
+          strokes: [...row.querySelectorAll('.graph-cell svg path')].map(path => getComputedStyle(path).strokeWidth),
           hasWipBadge: row.querySelector('.refs-cell .badge-warning') !== null,
           hasMore: row.querySelector('.refs-cell .badge-more') !== null,
           hasPrimary: primary !== null,
@@ -566,7 +567,9 @@ try {
             right: bridgeRect === null ? null : bridgeRect.right
           },
           circle: circleStyle === null ? null : {
-            diameter: circleRect.width + (circleStyle.stroke === 'none' ? 0 : parseFloat(circleStyle.strokeWidth)),
+            diameter: circleRect.width,
+            ring: circleStyle.fill === 'none',
+            stroke: parseFloat(circleStyle.strokeWidth),
             color: circleStyle.fill !== 'none' ? circleStyle.fill : circleStyle.stroke,
             left: circleRect === null ? null : circleRect.left
           },
@@ -606,7 +609,7 @@ try {
           link && primary && circle && primary.color === circle.color &&
           (link.image === 'none' ? link.color === circle.color : link.image.includes(circle.color))) &&
         otherRows.length > 0 &&
-        otherRows.every((row) => row.link !== null && row.link.height === '2px' && row.primary !== null && row.primary.width === '1px') &&
+        otherRows.every((row) => row.link !== null && row.link.height === '1px' && row.primary !== null && row.primary.width === '1px') &&
         tagRows.length > 0 &&
         tagRows.every((row) => row.link !== null && row.circle !== null && row.link.color === row.circle.color) &&
         remoteRows.length > 0 &&
@@ -626,7 +629,7 @@ try {
         wipRow.primary.style === 'dashed' &&
         wipRow.primary.width === '1px' &&
         wipRow.link !== null &&
-        wipRow.link.height === '2px' &&
+        wipRow.link.height === '1px' &&
         wipRow.link.image.includes('repeating-linear-gradient') &&
         wipRow.bridge !== null &&
         wipRow.bridge.dash === '3px, 2px' &&
@@ -635,15 +638,15 @@ try {
       detail: { wip: wipRow }
     })
     checks.push({
-      name: `${scheme} checked-out HEAD row draws the 2px lane-color connector`,
+      name: `${scheme} checked-out HEAD row draws the 1px lane-color connector`,
       ok:
         headRow !== undefined &&
         headRow.primary !== null &&
         headRow.primary.width === '1px' &&
         headRow.link !== null &&
-        headRow.link.height === '2px' &&
+        headRow.link.height === '1px' &&
         headRow.bridge !== null &&
-        headRow.bridge.width === '2px' &&
+        headRow.bridge.width === '1px' &&
         headRow.link.color === headRow.primary.color &&
         headRow.link.color === headRow.bridge.stroke &&
         headRow.circle !== null &&
@@ -651,7 +654,7 @@ try {
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
     })
     checks.push({
-      name: `${scheme} 2px connectors sit on whole pixels`,
+      name: `${scheme} 1px connectors sit on whole pixels`,
       ok:
         badgeRows.length > 0 &&
         badgeRows.every(
@@ -660,9 +663,9 @@ try {
             row.link.top !== null &&
             row.bridge !== null &&
             row.bridge.top !== null &&
-            row.bridge.width === '2px' && row.link.height === '2px' &&
+            row.bridge.width === '1px' && row.link.height === '1px' &&
             Number.isInteger(row.link.top) &&
-            Math.abs(row.link.top + 1 - row.bridge.top) <= 0.5
+            Math.abs(row.link.top + 0.5 - row.bridge.top) < 0.01
         ),
       detail: {
         rows: badgeRows.map((row) => ({
@@ -718,10 +721,15 @@ try {
       ok: connector.headRowCount === 0 && headRow !== undefined && headRow.boxShadow === 'none',
       detail: { headRowCount: connector.headRowCount, boxShadow: headRow?.boxShadow ?? null }
     })
-    // The connector and the 2px border stay inside the fixed 26px row (TC-006-2).
+    const strokes = connector.rows.flatMap(row => row.strokes)
+    checks.push({
+      name: `${scheme} lane paths use 1px strokes`,
+      ok: strokes.length > 0 && strokes.every(width => width === '1px'),
+      detail: strokes
+    })
     checks.push({
       name: `${scheme} connector keeps the 26px row height`,
-      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 26) <= 0.5 && row.circle?.diameter === 10),
+      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 26) <= 0.5 && row.circle?.diameter === 7 && row.circle.stroke === (row.circle.ring ? 1.5 : 0)),
       detail: connector.rows.map((row) => ({ sha: row.sha, height: row.rowHeight }))
     })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
@@ -1646,12 +1654,45 @@ try {
         bulk: group.querySelector('.group-action')?.getAttribute('aria-label') ?? '',
         actions: group.querySelectorAll('.row-action').length
       })))
+    const checkSummary = async (name, panel = page) => {
+      const result = await panel.locator('.lower-region .region-head').evaluate(header => {
+        const probe = document.createElement('span')
+        header.append(probe)
+        const tones = { A: '--added', M: '--modified', D: '--removed', '+': '--added', '-': '--removed' }
+        const counts = [...header.querySelectorAll('.file-counts > span, .line-stats > span')].map(el => {
+          const label = el.textContent.trim()
+          const token = Number(label.slice(1)) === 0 ? '--orca-muted-foreground' : tones[label[0]]
+          probe.style.color = `var(${token})`
+          const expected = getComputedStyle(probe).color
+          const actual = getComputedStyle(el).color
+          return { label, actual, expected, matches: actual === expected }
+        })
+        probe.remove()
+        const group = header.querySelector('.file-counts')
+        return { counts, intact: !!group && group.title === group.textContent }
+      })
+      checks.push({
+        name: `${scheme} ${name} summary colors`,
+        ok: result.intact && result.counts.length === 5 && result.counts.every(item => item.matches),
+        detail: result
+      })
+    }
+    await checkSummary('worktree')
     const fileStats = await page.locator('.change-group .file-row', { hasText: 'a.txt' }).first().evaluate(row => ({
       added: row.querySelector('.added')?.textContent,
       removed: row.querySelector('.removed')?.textContent
     }))
     checks.push({ name: `${scheme} worktree line counts`, ok: fileStats.added === '+1' && fileStats.removed === '-1', detail: fileStats })
     await page.screenshot({ path: join(outDir, `git-graph-worktree-${scheme}.png`) })
+    const listFonts = await page.evaluate(() => {
+      const selectors = ['.message-cell', '.sha-cell', '.file-path']
+      return selectors.map(selector => getComputedStyle(document.querySelector(selector)).fontSize)
+    })
+    checks.push({
+      name: `${scheme} commit message, SHA and changed file share the 12px list size`,
+      ok: listFonts.every(size => size === '12px'),
+      detail: listFonts
+    })
     const groupsBefore = await groupText()
     checks.push({
       name: `${scheme} WIP change groups render with counts and row actions`,
@@ -2313,6 +2354,7 @@ try {
     await page.waitForSelector('.table-row:not(.wip) .changes-cell .line-stats .added', { timeout: 5000 })
     await page.mouse.move(1, 1)
     await page.screenshot({ path: join(outDir, `git-graph-counts-${scheme}.png`) })
+    await checkSummary('commit')
     const shownColumns = await page.evaluate(() => ({
       counts: [...document.querySelectorAll('.table-row:not(.wip) .changes-cell .line-stats')].map(stats => ({
         files: stats.previousElementSibling?.textContent,
@@ -2342,7 +2384,7 @@ try {
     checks.push({
       name: `${scheme} file count and colored line counts`,
       ok: shownColumns.counts.length > 0 && shownColumns.counts.every(({ files, plus, minus, colors }) =>
-        /^\d+$/.test(files) && /^\+\d+$/.test(plus) && /^-\d+$/.test(minus) && new Set(colors).size === 2),
+        /^\d+$/.test(files) && /^\+\d+$/.test(plus) && /^-\d+$/.test(minus) && new Set(colors).size === (plus === '+0' && minus === '-0' ? 1 : 2)),
       detail: shownColumns.counts
     })
     checks.push({ name: `${scheme} hiding changes column removes it`, ok: hiddenColumns.handles === 6 && hiddenColumns.changesTexts === 0, detail: hiddenColumns })
@@ -2789,6 +2831,20 @@ try {
       detail: { restoreShare, restored }
     })
     await restorePage.close()
+    const sample = await browser.newPage({ viewport: { width: 736, height: 820 }, colorScheme: scheme })
+    await sample.exposeFunction('__request', (name, input) => name === 'wip.status' ? {
+      files: [{ path: 'panel.css', staged: null, unstaged: 'M', stats: { unstaged: { add: 0, del: 0 } } }],
+      summary: { add: 0, mod: 1, del: 0 },
+      lineStats: { insertions: 0, deletions: 0 }
+    } : request(name, input))
+    await sample.addInitScript(frameStubScript('zh-CN'))
+    await serveArtifact(sample, scheme)
+    await sample.waitForSelector('.lower-region .file-counts', { timeout: 5000 })
+    await checkSummary('zero lines', sample)
+    const text = await sample.locator('.lower-region .region-head').textContent()
+    checks.push({ name: `${scheme} modified file with zero line counts`, ok: text.includes('A 0 M 1 D 0+0-0'), detail: text })
+    await sample.locator('.lower-region .region-head').screenshot({ path: join(outDir, `summary-${scheme}.png`) })
+    await sample.close()
     // Either region collapsed hides the splitter entirely; expanding brings it back.
     await page.click('.upper-region .region-head button')
     await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 0, undefined, { timeout: 5000 })

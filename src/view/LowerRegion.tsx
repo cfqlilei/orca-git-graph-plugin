@@ -9,7 +9,8 @@ import { LineStats } from './LineStats'
 import { useMemo } from 'react'
 import type { MouseEvent, ReactElement } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
-import { buildFileTree, lineTotals } from '../logic/file-tree.mjs'
+import type { statLine } from '../i18n.mjs'
+import { buildFileTree, lineTotals, statusTone } from '../logic/file-tree.mjs'
 import { groupPaths } from '../logic/change-groups.mjs'
 import { FileTree } from './FileTree'
 import type { FileTreeActions } from './FileTree'
@@ -28,8 +29,7 @@ export interface LowerRegionProps {
   fileView: 'tree' | 'list'
   /** Last failed "open diff" reason (one line, replaced by the next click). */
   openError: string | null
-  /** Stat line of the selected commit ('' while not ready). */
-  statLine: string
+  statLine: ReturnType<typeof statLine> | null
   /** Whether the host offers the staging surface (WIP rows only). */
   stageSupported: boolean
   /** WIP commit box props; the box itself follows the host capacity (WIP selection is guaranteed here). */
@@ -126,7 +126,16 @@ export function LowerRegion(props: LowerRegionProps) {
           {props.collapsed ? <ChevronRight /> : <ChevronDown />}
         </button>
         <strong>{props.labels.title}</strong>
-        {props.statLine !== '' ? <span className="muted" title={props.statLine}>{props.statLine}</span> : null}
+        {props.statLine && (
+          <span className="file-counts muted" title={props.statLine.title}>
+            {props.statLine.prefix}
+            {props.statLine.items.map(({ status, count }, index) => (
+              <span key={status} className={`tone-${count === 0 ? 'neutral' : statusTone(status)}`}>
+                {index > 0 ? ' ' : ''}{status} {count}
+              </span>
+            ))}
+          </span>
+        )}
         {props.files.status === 'ready' && totals && <LineStats {...totals} />}
       </header>
       {props.collapsed ? null : (

@@ -306,7 +306,8 @@ export function CommitTable(props: CommitTableProps) {
     if (circle === undefined) {
       return
     }
-    if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, SCENE_GEOMETRY.nodeRadius)) {
+    const extent = circle.r + (circle.stroke === null ? 0 : SCENE_GEOMETRY.ringStrokeWidth / 2)
+    if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, extent)) {
       // The new anchor node already fits: an animation started for another row would keep moving
       // toward that row's center and clip this node, so it is dropped; the same row's animation
       // may run on and settle at the column center.

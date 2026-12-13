@@ -162,6 +162,6 @@ export declare function statLine(
   add: number,
   mod: number,
   del: number
-): string
+): { prefix: string; items: Array<{ status: 'A' | 'M' | 'D'; count: number }>; title: string }
 export declare function rowsShownLine(locale: string | undefined, shown: number, total: number): string
 export declare function repoOptionLabel(locale: string | undefined, name: string, relPath: string): string

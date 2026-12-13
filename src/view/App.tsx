@@ -186,7 +186,7 @@ export function App(props: AppProps) {
   const stats =
     state.files.status === 'ready' && state.files.summary !== null
       ? statLine(locale, fileCount, state.files.summary.add, state.files.summary.mod, state.files.summary.del)
-      : ''
+      : null
   /** Expanded refs list: every ref beyond the primary badge with its dot tone. */
   const expandedRefsOf = (row: TableRowVM) =>
     fullRefsOf(row.refs, branchLookup.names).map((full) => ({
