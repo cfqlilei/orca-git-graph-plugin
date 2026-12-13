@@ -15,9 +15,6 @@ export interface GraphCellProps {
   row: SceneRow
   /** Content width (lane count × slot width + padding), independent of the rendered column width. */
   width: number
-  offset: number
-  /** Rendered column width (px): the visible window the bridge must stay inside. */
-  columnWidth: number
   /** Whether the row's refs primary badge draws the connector bridge to its node circle. */
   hasRefsLink: boolean
 }
@@ -28,30 +25,19 @@ export interface GraphCellProps {
  */
 export function GraphCell(props: GraphCellProps) {
   const node = props.row.circles[0]
-  // Bridge geometry: the gap end is pinned in viewport space (the scene coordinates are shifted by
-  // `offset`), and the near end stops at the visible column edge. Four cases, no special casing:
-  // - node inside the column: the bridge runs from the node's outer edge to the refs cell;
-  // - node panned past the RIGHT edge: the bridge still runs, spanning the whole visible column and
-  //   ending on the column's right boundary (the clamp below), never into the message column;
-  // - node crossing the right boundary: same as past-the-edge, the visible part is a full span;
-  // - node panned past the LEFT edge: no bridge at all — the line would point at nothing.
-  const nodeEdge = Math.min(node.cx - node.r, props.columnWidth - props.offset)
-  const refsEdge = REFS_BRIDGE_END_X - props.offset
-  const bridgeVisible = props.hasRefsLink && nodeEdge > refsEdge
   return (
     <svg
       width={props.width}
       height={SCENE_GEOMETRY.rowPx}
       viewBox={rowViewBox(props.row, props.width)}
-      style={{ transform: `translateX(${props.offset}px)` }}
       aria-hidden="true"
     >
-      {bridgeVisible ? (
+      {props.hasRefsLink ? (
         <line
           className="refs-bridge"
-          x1={nodeEdge}
+          x1={node.cx - node.r}
           y1={node.cy}
-          x2={refsEdge}
+          x2={REFS_BRIDGE_END_X}
           y2={node.cy}
         />
       ) : null}

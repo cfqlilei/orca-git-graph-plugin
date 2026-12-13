@@ -24,7 +24,6 @@ import type { CommitBoxProps, CommitStatusLine } from './CommitBox'
 import {
   branchLookupOf,
   filterRowsBySearch,
-  graphContentWidth,
   graphWidthOf,
   layoutInputOf,
   refsCellOf,
@@ -142,7 +141,6 @@ export function App(props: AppProps) {
     sha: state.colWidths.sha ?? BASE_WIDTHS.sha,
     changes: state.colWidths.changes ?? BASE_WIDTHS.changes
   }
-  const contentWidth = graphContentWidth(scene.laneCount)
   const graphWidth = graphWidthOf(scene.laneCount, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   // WIP commit box: the row counts come from the same grouping the lower list renders, and the
@@ -619,8 +617,6 @@ export function App(props: AppProps) {
                   rowsBySha={displayRows}
                   widths={widths}
                   graphWidth={graphWidth}
-                  graphContentWidth={contentWidth}
-                  viewportRef={upperBodyRef}
                   selectedSha={state.selectedSha}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
@@ -634,7 +630,6 @@ export function App(props: AppProps) {
                   labels={{
                     columns: t.columns,
                     colFit: t.ui.colFitLabel,
-                    graphScroll: t.ui.graphScroll,
                     resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,
                     refsPushed: t.ui.refsPushedLabel,

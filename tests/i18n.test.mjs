@@ -81,7 +81,6 @@ const UI_KEYS = [
   'generateFailedPrefix',
   'generateMessage',
   'generatingMessage',
-  'graphScroll',
   'hostTooOldDesc',
   'hostTooOldTitle',
   'hostUnavailableDesc',

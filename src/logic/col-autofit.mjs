@@ -13,10 +13,8 @@ export const DOUBLE_PRESS_MS = 400
 /** Autofit width cap (px). */
 export const AUTOFIT_MAX_PX = 420
 
-/** Maximum column width a pointer drag or an arrow-key press may reach (px). */
 export const MAX_COL_PX = 640
 
-/** Arrow-key resize step (px). */
 export const RESIZE_KEY_STEP_PX = 8
 
 /** Horizontal padding allowance (px) added to the measured content width. */
@@ -84,7 +82,6 @@ export function leftColumnOf(cols, colId) {
 }
 
 /**
- * Width a resize gesture produces: round(start + delta) clamped to [minPx, MAX_COL_PX].
  * A non-finite delta counts as 0 (a pointer that reports no movement), so the width never
  * collapses into NaN.
  * @param {number} startPx width when the gesture started (px)
@@ -92,7 +89,7 @@ export function leftColumnOf(cols, colId) {
  * @param {number} minPx the column's floor (px)
  * @returns {number}
  */
-export function resizeWidth(startPx, deltaPx, minPx) {
+export function resizeWidth(startPx, deltaPx, minPx, maxPx = MAX_COL_PX) {
   const delta = Number.isFinite(deltaPx) ? deltaPx : 0
-  return Math.min(MAX_COL_PX, Math.max(minPx, Math.round(startPx + delta)))
+  return Math.min(maxPx, Math.max(minPx, Math.round(startPx + delta)))
 }

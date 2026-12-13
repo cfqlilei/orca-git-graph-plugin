@@ -12,23 +12,11 @@ export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes
  */
 export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 }
 
-/**
- * Graph column shrink floor (px): the graph column may compress below its lane content width and
- * scrolls its content horizontally instead; this is the floor its drag handle and keyboard steps
- * clamp to (20261201 graph column narrow/scroll plan).
- */
-export const GRAPH_MIN_PX = 24
+export const GRAPH_MIN_PX = 44
+export const GRAPH_DEFAULT_PX = 132
 
-/**
- * Graph column floor at a given content width: the floor never exceeds the content itself, so a
- * near-empty page (one lane) keeps its own width. The drag handle and the rendered
- * width both read this one function: two expressions would let the drag commit a width the render
- * then lifts back (the override would be unreachable).
- * @param {number} contentWidth lane content width (px)
- * @returns {number} floor (px)
- */
-export function graphWidthFloorOf(contentWidth) {
-  return Math.min(GRAPH_MIN_PX, contentWidth)
+export function graphMaxWidthOf(contentWidth) {
+  return Math.max(GRAPH_DEFAULT_PX, contentWidth)
 }
 
 /**
@@ -39,7 +27,7 @@ export function graphWidthFloorOf(contentWidth) {
 export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, changes: 120 }
 
 export function fitTableWidths(available, widths, dragging) {
-  const fitted = { ...widths }
+  const fitted = { ...widths, graph: Math.max(GRAPH_MIN_PX, widths.graph) }
   const gap = 6
   let overflow = Object.values(fitted).reduce((sum, width) => sum + (width ?? MIN_WIDTHS.message) + gap, -gap) - available
   for (const col of ['sha', 'author', 'datetime']) {
@@ -56,7 +44,7 @@ export function fitTableWidths(available, widths, dragging) {
   for (const col of ['message', 'graph', 'refs', dragging]) {
     if (overflow <= 0) break
     if (fitted[col] == null) continue
-    const min = col === 'graph' ? graphWidthFloorOf(fitted.graph) : MIN_WIDTHS[col]
+    const min = col === 'graph' ? GRAPH_MIN_PX : MIN_WIDTHS[col]
     const shrink = Math.min(overflow, Math.max(0, fitted[col] - min))
     fitted[col] -= shrink
     overflow -= shrink

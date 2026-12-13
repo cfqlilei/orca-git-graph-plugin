@@ -32,9 +32,17 @@ test('TC-004-1 各列基准宽满足独立最小宽', () => {
   assert.equal(BASE_WIDTHS.refs, 150)
 })
 
+test('TC-002 窄面板收缩图形列不改手动宽度，放宽后恢复', () => {
+  const widths = Object.freeze({ ...BASE_WIDTHS, graph: 891, message: null })
+  const narrow = fitTableWidths(360, widths)
+  assert.deepEqual(narrow, { refs: 150, graph: 80, message: null, changes: 40 })
+  assert.deepEqual(fitTableWidths(230, widths, 'graph'), { refs: 56, graph: 44, message: null, changes: 40 })
+  assert.deepEqual(fitTableWidths(1600, widths), widths)
+})
+
 test('TC-004-2 窄面板优先收缩到列地板，保留消息和图形列', () => {
   const widths = fitTableWidths(100, { ...BASE_WIDTHS, graph: 22, message: 300 })
-  assert.deepEqual(widths, { refs: 48, graph: 22, message: 72, changes: 40 })
+  assert.deepEqual(widths, { refs: 48, graph: 44, message: 72, changes: 40 })
 })
 
 test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes40', () => {
@@ -111,7 +119,7 @@ test('TC-008 窄面板优先保留分支、图、提交和文件数，恢复宽�
     const values = Object.values(fitted)
     const occupied = values.reduce((sum, width) => sum + (width ?? 72), 0) + 6 * (values.length - 1)
     assert.ok(occupied <= 360, JSON.stringify(fitted))
-    assert.ok(fitted.refs >= 48 && fitted.graph >= 24)
+    assert.ok(fitted.refs >= 48 && fitted.graph >= 44)
     assert.ok(fitted.message === null || fitted.message >= 72)
   }
   assert.deepEqual(fitTableWidths(960, widths), widths)

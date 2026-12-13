@@ -5,10 +5,9 @@ export type MetricColId = 'refs' | 'message' | 'author' | 'datetime' | 'sha' | '
 
 export declare const COL_IDS: MetricColId[]
 export declare const MIN_WIDTHS: Record<MetricColId, number>
-/** Graph column shrink floor (px): the content scrolls horizontally below this width. */
 export declare const GRAPH_MIN_PX: number
-/** Graph column floor at a content width: never above the content width itself. */
-export declare function graphWidthFloorOf(contentWidth: number): number
+export declare const GRAPH_DEFAULT_PX: number
+export declare function graphMaxWidthOf(contentWidth: number): number
 export declare const BASE_WIDTHS: Record<Exclude<MetricColId, 'message'>, number>
 type TableWidths = { refs: number; graph: number; message: number | null; author?: number; datetime?: number; sha?: number; changes?: number }
 export declare function fitTableWidths(available: number, widths: TableWidths, dragging?: keyof TableWidths): TableWidths

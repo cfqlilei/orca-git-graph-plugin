@@ -19,7 +19,7 @@ import {
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
-import { BASE_WIDTHS, graphWidthFloorOf } from '../src/logic/table-metrics.mjs'
+import { BASE_WIDTHS } from '../src/logic/table-metrics.mjs'
 import { fullRefsOf } from '../src/logic/refs-cell.mjs'
 import { REFS_ICON_GAP_PX, REFS_ICON_PX } from '../src/logic/table-metrics.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
@@ -159,33 +159,28 @@ test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，g
   assert.equal(Array.from(grow).length, 64, 'grow 模式上限 64 字符')
 })
 
-// ---- graph column width semantics (20261201 graph narrow/scroll, TC-001): the override wins ----
-// ---- over the lane content width and floors at 24px; autofit row projection stays untouched  ----
-
-test('TC-001-1 正常：无覆盖时列宽等于内容宽（(laneCount + 1) × 11）', () => {
-  assert.equal(graphContentWidth(5), 66)
-  assert.equal(graphWidthOf(0, undefined), 11)
-  assert.equal(graphWidthOf(5, undefined), 66)
-  assert.equal(graphWidthOf(1, null), 22)
+test('TC-001-1 图形列默认 132px，内容宽度由轨距独立决定', () => {
+  for (const lanes of [0, 1, 5, 11, 12, 80]) {
+    assert.equal(graphContentWidth(lanes), (lanes + 1) * 11)
+    assert.equal(graphWidthOf(lanes, undefined), 132)
+    assert.equal(graphWidthOf(lanes, null), 132)
+  }
 })
 
-test('TC-001-2 边界：覆盖优先于内容宽，低于 24px 时夹到 24', () => {
-  assert.equal(graphWidthOf(5, 40), 40, '低于内容宽的覆盖被采纳（缩窄不等于裁切）')
-  assert.equal(graphWidthOf(5, 10), 24, '覆盖下限 24px')
+test('TC-001-2 手动列宽限制在 44px 和当前最大宽度之间', () => {
+  assert.equal(graphWidthOf(1, 22), 44)
+  assert.equal(graphWidthOf(1, 44), 44)
   assert.equal(graphWidthOf(5, 120), 120)
+  assert.equal(graphWidthOf(11, 150), 132)
+  assert.equal(graphWidthOf(12, 150), 143)
+  assert.equal(graphWidthOf(13, 150), 150)
+  assert.equal(graphWidthOf(80, 900), 891)
 })
 
-test('TC-001-4 边界：内容宽低于 24px 时地板取内容宽，提交值与渲染值一致', () => {
-  assert.equal(graphWidthFloorOf(graphContentWidth(1)), 22, '单泳道内容宽 22，地板随之降到 22')
-  assert.equal(graphWidthOf(1, 22), 22, '拖到地板的提交值 22 必须原样渲染（旧实现渲染成 24）')
-  assert.equal(graphWidthOf(1, 10), 22, '更小的覆盖同样夹到内容宽 22')
-  assert.equal(graphWidthFloorOf(graphContentWidth(5)), 24, '内容宽足够时地板仍是 24')
-})
-
-test('TC-001-3 异常：非有限数字覆盖回退内容宽', () => {
-  assert.equal(graphWidthOf(5, NaN), 66)
-  assert.equal(graphWidthOf(5, Infinity), 66)
-  assert.equal(graphWidthOf(5, '90'), 66)
+test('TC-001-3 非法存储值不影响默认宽度', () => {
+  for (const value of [NaN, Infinity, -Infinity, '90', false]) {
+    assert.equal(graphWidthOf(12, value), 132)
+  }
 })
 
 test('TC-013-1 正常：autofitRowsOf 投影含文件数与增删行数', () => {

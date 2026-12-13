@@ -2,7 +2,15 @@
 // decisions the components panel made inside JSX (effective column widths, refs cell model,
 // message truncation, search parameter mapping, WIP row visibility) as pure functions, so the html
 // view stays a thin shell around the renderer.
-import { badgeCharBudget, graphWidthFloorOf, MESSAGE_CHAR_MAX, REFS_ICON_GAP_PX, REFS_ICON_PX } from '../logic/table-metrics.mjs'
+import {
+  badgeCharBudget,
+  GRAPH_DEFAULT_PX,
+  GRAPH_MIN_PX,
+  graphMaxWidthOf,
+  MESSAGE_CHAR_MAX,
+  REFS_ICON_GAP_PX,
+  REFS_ICON_PX
+} from '../logic/table-metrics.mjs'
 import { LANE_SLOT_PX } from '../logic/lane-layout.mjs'
 import { badgeFlagsOf, clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
 import { changesTitleOf } from '../logic/changes-cell.mjs'
@@ -12,20 +20,9 @@ export function graphContentWidth(laneCount) {
   return (laneCount + 1) * LANE_SLOT_PX
 }
 
-/**
- * Rendered graph column width: a finite drag override wins over the lane content width, so the
- * column may be narrowed below the lanes (the content then scrolls horizontally); the override
- * floors at graphWidthFloorOf (24px, or the content width when that is narrower). A non-finite
- * override falls back to the content width.
- * @param {number} laneCount lanes on the page
- * @param {number | null | undefined} overridePx persisted drag width
- * @returns {number}
- */
 export function graphWidthOf(laneCount, overridePx) {
-  const contentWidth = graphContentWidth(laneCount)
-  return typeof overridePx === 'number' && Number.isFinite(overridePx)
-    ? Math.max(graphWidthFloorOf(contentWidth), overridePx)
-    : contentWidth
+  if (!Number.isFinite(overridePx)) return GRAPH_DEFAULT_PX
+  return Math.min(graphMaxWidthOf(graphContentWidth(laneCount)), Math.max(GRAPH_MIN_PX, overridePx))
 }
 
 /**

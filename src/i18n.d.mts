@@ -47,7 +47,6 @@ export interface Strings {
     colFitLabel: string
     columnsMenuTitle: string
     showChangesColumn: string
-    graphScroll: string
     refsMoreLabel: string
     /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
     refsPushedLabel: string

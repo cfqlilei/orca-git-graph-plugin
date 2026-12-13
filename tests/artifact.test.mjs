@@ -205,3 +205,13 @@ test('TC-001：仓库与分支选择器箭头靠右对齐', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   assert.match(html, /\.search-select-caret\{[^}]*margin-left:auto[;}]/, '选择器箭头应使用自动左外边距')
 })
+
+test('TC-007 图形列不再安装横向滚动条、滚轮拦截或滚动跟随', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const table = readFileSync(join(repoRoot, 'src/view/CommitTable.tsx'), 'utf8')
+  const cell = readFileSync(join(repoRoot, 'src/view/GraphCell.tsx'), 'utf8')
+  assert.equal(/graph-scrollbar|graph-scrolling|graphScroll/.test(html), false)
+  assert.equal(/graph-scroll|followAnchorRow|onWheel|addEventListener\(['"]wheel|requestAnimationFrame/.test(table), false)
+  assert.equal(/translateX|props\.offset/.test(cell), false)
+  assert.match(html, /\.graph-cell\{[^}]*clip-path:inset\(-1px 0 -1px -6px\)/)
+})

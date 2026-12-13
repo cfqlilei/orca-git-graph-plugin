@@ -82,23 +82,14 @@ async function makeFixture() {
   await git(dir, 'update-ref', 'refs/remotes/origin/old', 'HEAD')
   await git(dir, 'checkout', 'main')
   await git(dir, 'branch', '-D', 'tag-holder', 'remote-holder')
-  // Scrolled-connector fixture (20261201 refs connector scroll fix): three tag-only tips newer than
-  // every branch row, so they sit on the top lanes and the right-most node can scroll past the graph
-  // column's right edge while a lane-0 node scrolls past its left edge. Their parents are chosen so
-  // the lanes do not recycle onto one another (the layout hands a child back to the lowest free
-  // lane): a child of the initial commit keeps lane 1 expecting it, a child of the mainline commit
-  // keeps lane 2 busy, and the second initial child lands on lane 3. Tag-only keeps the branch
-  // picker's option list (a row-order-sensitive check below) unchanged.
-  for (const [index, date, base] of [
-    [1, '2026-11-05T10:00:00+08:00', initialSha],
-    [2, '2026-11-06T10:00:00+08:00', mainlineSha],
-    [3, '2026-11-07T10:00:00+08:00', initialSha]
-  ]) {
+  for (let index = 1; index <= 16; index++) {
+    const base = index % 2 ? initialSha : mainlineSha
+    const date = `2026-11-${String(index + 4).padStart(2, '0')}T10:00:00+08:00`
     await git(dir, 'checkout', '-b', `extra-tip-${index}`, base)
     await writeFile(join(dir, `extra-${index}.txt`), `extra ${index}\n`)
     await git(dir, 'add', `extra-${index}.txt`)
     await gitDated(dir, date, 'commit', '-m', `Extra tip ${index}`)
-    await git(dir, 'tag', `v0.${index}.0`)
+    await git(dir, 'tag', `v2.${index}.0`)
     await git(dir, 'checkout', 'main')
     await git(dir, 'branch', '-D', `extra-tip-${index}`)
   }
@@ -308,13 +299,14 @@ try {
     const narrow = await page.evaluate(() => ({
       width: document.getElementById('root').clientWidth,
       message: document.querySelector('.message-cell').clientWidth,
+      graph: document.querySelector('.graph-cell').clientWidth,
       overflow: document.querySelector('.table-row').scrollWidth - document.querySelector('.table-row').clientWidth,
       padding: getComputedStyle(document.body).padding,
       background: getComputedStyle(document.body).backgroundColor
     }))
     checks.push({
       name: `${scheme} narrow panel theme and spacing`,
-      ok: narrow.message >= 72 && narrow.overflow <= 1 && narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === backgrounds[scheme],
+      ok: narrow.graph >= 44 && narrow.message >= 72 && narrow.overflow <= 1 && narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === backgrounds[scheme],
       detail: narrow
     })
     await page.setViewportSize({ width: 900, height: 1355 })
@@ -360,6 +352,8 @@ try {
     })
     const initial = await page.evaluate(() => ({
       branch: document.querySelector('.branch-picker .search-select-value')?.textContent,
+      graph: document.querySelector('.graph-cell').clientWidth,
+      max: Number(document.querySelectorAll('.col-resize')[1].getAttribute('aria-valuemax')),
       extraTools: document.querySelectorAll('.toolbar .toggle, .toolbar select, .toolbar .search-field ~ *').length,
       dimmed: document.querySelectorAll('.table-row.dimmed').length,
       rows: [...document.querySelectorAll('.table-row')].map(row => {
@@ -381,7 +375,7 @@ try {
     checks.push({
       name: `${scheme} current branch shows only HEAD history with WIP, native nodes and a left-aligned first parent`,
       ok: initial.branch === 'Current branch (HEAD)' && !initial.extraTools && !initial.dimmed &&
-        initial.rows.length === 6 && initial.rows.every(row => row.height === 24) &&
+        initial.graph === 132 && initial.max === 132 && initial.rows.length === 6 && initial.rows.every(row => row.height === 24) &&
         [wip, head, merge, fork, root].every(row => row.x === 11) &&
         wip.message === 'WIP' && wip.fills[0] === 'none' && wip.stroke === mainColor &&
         head.message === 'Release [ready]' && head.radii === '6.5,1.5' && head.fills[0] === mainColor &&
@@ -1101,588 +1095,149 @@ try {
       ok: templateAfter !== templateBefore && templateDragged !== templateAfter && templateReset === templateBefore,
       detail: { templateBefore, templateAfter, templateDragged, templateReset }
     })
-    // Graph column narrow + horizontal scroll (20261201 graph column narrow/scroll plan, TC-004~008):
-    // the graph override now wins over the lane content width, so a left drag narrows the column to
-    // its 24px floor, rows share one scroll offset and the sticky overlay row paints the scrollbar.
-    const dragGraphHandle = async (deltaX) => {
-      const box = await page.locator('.col-resize').nth(1).boundingBox()
+    await page.locator('.table-row.wip .message-cell').click()
+    await page.waitForSelector('.table-row.wip.selected')
+    await page.waitForSelector('.change-group .file-row')
+    const graphHandle = page.locator('.col-resize').nth(1)
+    const graphMetrics = () => page.evaluate(() => {
+      const body = document.querySelector('.upper-body')
+      const handle = document.querySelectorAll('.col-resize')[1]
+      const cells = [...document.querySelectorAll('.table-row .graph-cell')]
+      const first = cells[0].getBoundingClientRect()
+      const svg = cells[0].querySelector('svg')
+      const dot = svg.querySelector('circle').getBoundingClientRect()
+      return {
+        width: first.width,
+        content: svg.width.baseVal.value,
+        min: Number(handle.getAttribute('aria-valuemin')),
+        max: Number(handle.getAttribute('aria-valuemax')),
+        now: Number(handle.getAttribute('aria-valuenow')),
+        saved: window.__storage.get('layout.colWidths') ?? {},
+        refs: document.querySelector('.refs-cell').clientWidth,
+        message: document.querySelector('.message-cell').clientWidth,
+        top: body.scrollTop,
+        left: body.scrollLeft,
+        overflow: body.scrollWidth - body.clientWidth,
+        lane: dot.left + dot.width / 2 - first.left,
+        aligned: cells.every(cell => cell.querySelector('svg').getBoundingClientRect().left === cell.getBoundingClientRect().left),
+        bars: document.querySelectorAll('.commit-table [role="scrollbar"], .commit-table [role="slider"], .graph-scrollbar').length
+      }
+    })
+    const checkGraph = (name, ok, detail) => checks.push({ name: `${scheme} ${name}`, ok, detail })
+    const graphFixed = state => state.lane === 11 && state.aligned && !state.bars && !state.left && !state.overflow
+    const dragGraph = async (delta, cancel = false) => {
+      const box = await graphHandle.boundingBox()
       const x = box.x + box.width / 2
       const y = box.y + box.height / 2
       await page.mouse.move(x, y)
       await page.mouse.down()
-      await page.mouse.move(x + deltaX, y, { steps: 4 })
+      await page.mouse.move(x + delta, y, { steps: 4 })
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const preview = await graphMetrics()
+      if (cancel) await graphHandle.dispatchEvent('pointercancel', { pointerId: 1 })
       await page.mouse.up()
-      await page.waitForTimeout(150)
+      const settled = await graphMetrics()
+      return { preview, settled }
     }
-    const storageColWidths = () =>
-      page.evaluate(() => {
-        const stored = window.__storage.get('layout.colWidths') ?? {}
-        return { graph: stored.graph, keys: Object.keys(stored).sort() }
-      })
-    // TC-004-3: a bare press on the graph handle (no movement) must not pin an override.
-    const pressBox = await page.locator('.col-resize').nth(1).boundingBox()
-    await page.mouse.move(pressBox.x + pressBox.width / 2, pressBox.y + pressBox.height / 2)
-    await page.mouse.down()
-    await page.mouse.up()
-    await page.waitForTimeout(100)
-    const graphPressStorage = await storageColWidths()
-    // TC-004-1: dragging left narrows the column to the 24px floor and persists it.
-    await dragGraphHandle(-200)
-    await page.mouse.move(5, 5)
-    await page.waitForTimeout(100)
-    const graphNarrow = await page.evaluate(() => {
-      const body = document.querySelector('.upper-body')
-      const track = document.querySelector('.graph-scrollbar-track')
-      const thumb = document.querySelector('.graph-scrollbar-thumb')
-      const graphCell = document.querySelector('.table-row .graph-cell')
-      const svg = document.querySelector('.table-row .graph-cell svg')
-      const rectOf = (el) => (el === null ? null : { left: el.getBoundingClientRect().left, width: el.getBoundingClientRect().width })
-      return {
-        graphTrack: Number((document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[1] ?? '').replace('px', '')),
-        svgWidth: Number(svg?.getAttribute('width')),
-        storageGraph: window.__storage.get('layout.colWidths')?.graph,
-        overlay: document.querySelectorAll('.graph-scrollbar').length,
-        trackOpacity: track === null ? null : getComputedStyle(track).opacity,
-        thumbLabel: thumb?.getAttribute('aria-label') ?? '',
-        valueNow: thumb === null ? null : Number(thumb.getAttribute('aria-valuenow')),
-        valueMax: thumb === null ? null : Number(thumb.getAttribute('aria-valuemax')),
-        graphCellRect: rectOf(graphCell),
-        trackRect: rectOf(track),
-        overflowX: body.scrollWidth - body.clientWidth,
-        bodyScrollLeft: body.scrollLeft
-      }
-    })
-    checks.push({
-      name: `${scheme} graph column narrows to the 24px floor and persists`,
-      ok:
-        graphPressStorage.graph === undefined &&
-        graphNarrow.graphTrack === 24 &&
-        graphNarrow.storageGraph === 24,
-      detail: { pressStorage: graphPressStorage, graphTrack: graphNarrow.graphTrack, storageGraph: graphNarrow.storageGraph }
-    })
-    // TC-005: the overlay exists only on overflow, starts hidden, lights up on graph-column hover,
-    // spans exactly the graph column and adds no horizontal overflow to the scroll body.
-    await page.hover('.table-row .graph-cell')
-    await page.waitForTimeout(100)
-    const graphHoverOpacity = await page.evaluate(() => {
-      const track = document.querySelector('.graph-scrollbar-track')
-      return track === null ? null : getComputedStyle(track).opacity
-    })
-    checks.push({
-      name: `${scheme} graph scrollbar renders on overflow and shows on hover`,
-      ok:
-        graphNarrow.overlay === 1 &&
-        graphNarrow.trackOpacity === '0' &&
-        graphHoverOpacity === '1' &&
-        graphNarrow.thumbLabel === 'Graph horizontal scroll' &&
-        graphNarrow.valueNow === 0 &&
-        graphNarrow.valueMax === graphNarrow.svgWidth - 24 &&
-        graphNarrow.graphCellRect !== null &&
-        graphNarrow.trackRect !== null &&
-        Math.abs(graphNarrow.trackRect.left - graphNarrow.graphCellRect.left) <= 1 &&
-        Math.abs(graphNarrow.trackRect.width - graphNarrow.graphCellRect.width) <= 1 &&
-        graphNarrow.overflowX === 0 &&
-        graphNarrow.bodyScrollLeft === 0,
-      detail: { ...graphNarrow, hoverOpacity: graphHoverOpacity }
-    })
-    // TC-006: dragging the thumb to the track end clamps at the range end and moves every row by
-    // the same negative offset.
-    const thumbBox = await page.locator('.graph-scrollbar-thumb').boundingBox()
-    const trackBox = await page.locator('.graph-scrollbar-track').boundingBox()
-    await page.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(trackBox.x + trackBox.width + 60, thumbBox.y + thumbBox.height / 2, { steps: 4 })
-    await page.mouse.up()
-    await page.waitForTimeout(150)
-    const thumbDragged = await page.evaluate(() => {
-      const offsetOf = (el) => Math.round(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 * 100) / 100
-      const thumb = document.querySelector('.graph-scrollbar-thumb')
-      const offsets = [...document.querySelectorAll('.graph-cell svg')].map(offsetOf)
-      return {
-        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
-        valueMax: Number(thumb?.getAttribute('aria-valuemax')),
-        uniqueOffsets: [...new Set(offsets)],
-        rows: offsets.length,
-        bodyScrolling: document.body.classList.contains('graph-scrolling')
-      }
-    })
-    checks.push({
-      name: `${scheme} graph thumb drag pans every row in sync`,
-      ok:
-        thumbDragged.rows > 0 &&
-        thumbDragged.uniqueOffsets.length === 1 &&
-        thumbDragged.uniqueOffsets[0] < 0 &&
-        thumbDragged.valueNow > 0 &&
-        thumbDragged.valueNow === thumbDragged.valueMax &&
-        thumbDragged.bodyScrolling === false,
-      detail: thumbDragged
-    })
-    // Scrolled connector (20261201 refs connector scroll fix): while the graph pans, a node that
-    // leaves the column on the LEFT draws no bridge (the line would point at nothing), while a node
-    // that leaves it on the RIGHT keeps the line: the segment spans the whole visible column and
-    // ends on the column's right boundary, never entering the message column. The scroll position
-    // is put back before the width reset below, so the following checks see the same state.
-    const scrolledConnectorRows = () =>
-      page.evaluate(() => {
-        const rows = [...document.querySelectorAll('.table-row')].map((row) => {
-          const cell = row.querySelector('.graph-cell')
-          const circle = row.querySelector('.graph-cell svg circle')
-          const bridge = row.querySelector('.graph-cell svg .refs-bridge')
-          const refs = row.querySelector('.refs-cell')
-          const rectOf = (el) => (el === null ? null : el.getBoundingClientRect())
-          const cellRect = rectOf(cell)
-          const bridgeRect = rectOf(bridge)
-          return {
-            sha: row.dataset.rowSha,
-            hasPrimary: row.querySelector('.refs-cell .badge-primary') !== null,
-            cellLeft: cellRect === null ? null : cellRect.left,
-            cellRight: cellRect === null ? null : cellRect.right,
-            circleLeft: rectOf(circle)?.left ?? null,
-            circleRight: rectOf(circle)?.right ?? null,
-            refsRight: rectOf(refs)?.right ?? null,
-            bridge: bridgeRect === null ? null : { left: bridgeRect.left, right: bridgeRect.right }
-          }
-        })
+    const graphStart = await graphMetrics()
+    const graphMax = graphStart.content
+    checkGraph('wide history keeps default width and publishes the loaded bound',
+      graphFixed(graphStart) && graphStart.width === 132 && graphStart.min === 44 && graphStart.now === 132 &&
+      graphMax > 132 && graphMax % 11 === 0 && graphStart.max === graphMax, graphStart)
+    await page.screenshot({ path: join(outDir, `all-branches-${scheme}.png`) })
+    await graphHandle.click()
+    const cancelled = await dragGraph(-33, true)
+    checkGraph('press and cancelled resize leave the stored width intact',
+      cancelled.preview.width === 99 && cancelled.preview.saved.graph === undefined &&
+      cancelled.settled.width === 132 && cancelled.settled.saved.graph === undefined, cancelled)
+    const minimum = await dragGraph(-200)
+    checkGraph('drag preview and release clamp to 44px', graphFixed(minimum.settled) &&
+      minimum.preview.width === 44 && minimum.preview.saved.graph === undefined &&
+      minimum.settled.width === 44 && minimum.settled.saved.graph === 44 && minimum.settled.now === 44, minimum)
+    const graphProbe = () => page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      return rows.map(row => {
+        const cell = row.querySelector('.graph-cell')
+        const bounds = cell.getBoundingClientRect()
+        const dot = cell.querySelector('circle').getBoundingClientRect()
+        const bridge = cell.querySelector('.refs-bridge')?.getBoundingClientRect()
+        const tagged = row.querySelector('.badge-primary') !== null
+        const center = dot.left + dot.width / 2
+        const hit = document.elementsFromPoint(center, dot.top + dot.height / 2).some(node => cell.contains(node))
         return {
-          rows,
-          leftOut: rows.filter((row) => row.hasPrimary && row.circleRight !== null && row.circleRight <= row.cellLeft - 6),
-          rightOut: rows.filter((row) => row.hasPrimary && row.circleLeft !== null && row.circleLeft >= row.cellRight - 0.5)
+          sha: row.dataset.rowSha,
+          clipped: dot.left >= bounds.right,
+          hit,
+          tagged,
+          connected: tagged
+            ? !!bridge && Math.abs(bridge.left - row.querySelector('.refs-cell').getBoundingClientRect().right) < 1 &&
+              Math.abs(Math.min(bridge.right, bounds.right) - Math.min(dot.left, bounds.right)) < 1
+            : !bridge
         }
       })
-    const scrolledToEnd = await scrolledConnectorRows()
-    checks.push({
-      name: `${scheme} connector disappears when its node pans past the left edge`,
-      ok: scrolledToEnd.leftOut.length > 0 && scrolledToEnd.leftOut.every((row) => row.bridge === null),
-      detail: {
-        leftOut: scrolledToEnd.leftOut.map((row) => ({ sha: row.sha, circleRight: row.circleRight, bridge: row.bridge }))
-      }
     })
-    await page.hover('.table-row .graph-cell')
-    await page.mouse.wheel(0, -4000)
-    await page.waitForTimeout(150)
-    const scrolledHome = await scrolledConnectorRows()
-    checks.push({
-      name: `${scheme} connector spans the column when its node pans past the right edge`,
-      ok:
-        scrolledHome.rightOut.length > 0 &&
-        scrolledHome.rightOut.every(
-          (row) =>
-            row.bridge !== null &&
-            row.refsRight !== null &&
-            Math.abs(row.bridge.left - row.refsRight) <= 1 &&
-            Math.abs(row.bridge.right - row.cellRight) <= 1
-        ),
-      detail: {
-        rightOut: scrolledHome.rightOut.map((row) => ({
-          sha: row.sha,
-          cellRight: row.cellRight,
-          refsRight: row.refsRight,
-          circleLeft: row.circleLeft,
-          bridge: row.bridge
-        }))
-      }
+    const clipped = await graphProbe()
+    const outside = clipped.filter(row => row.clipped && row.tagged)
+    checkGraph('right edge clips branches while badges keep the connector across the gap',
+      outside.length > 0 && outside.every(row => !row.hit) &&
+      clipped.some(row => !row.tagged) && clipped.every(row => row.connected), clipped)
+    await page.screenshot({ path: join(outDir, `narrow-graph-${scheme}.png`) })
+    await page.evaluate(() => {
+      document.querySelector('.upper-region').style.flex = '0 0 180px'
+      document.querySelector('.upper-body').scrollTop = 0
     })
+    await page.locator('.table-row.wip .graph-cell').hover()
+    const wheelStates = []
+    for (const [dx, dy] of [[0, 150], [0, 130], [200, 0], [0, -500]]) {
+      await page.mouse.wheel(dx, dy)
+      await page.waitForTimeout(300)
+      wheelStates.push(await graphMetrics())
+    }
+    const [down, deeper, sideways, up] = wheelStates
+    checkGraph('wheel on graph scrolls only the history, preserving all lane origins',
+      down.top > 0 && deeper.top > down.top && sideways.top === deeper.top && up.top === 0 &&
+      wheelStates.every(state => graphFixed(state) && state.width === 44), wheelStates)
+    await page.evaluate(() => { document.querySelector('.upper-region').style.flex = '' })
+    const maximum = await dragGraph(380)
+    const expanded = await graphProbe()
+    checkGraph('widening to the loaded topology reveals previously clipped nodes',
+      maximum.preview.width === graphMax && maximum.settled.width === graphMax &&
+      maximum.settled.saved.graph === graphMax && maximum.settled.now === graphMax &&
+      graphFixed(maximum.settled) && outside.every(node => expanded.some(row => row.sha === node.sha && !row.clipped && row.hit)),
+      { maximum, expanded })
+    await page.setViewportSize({ width: 360, height: 900 })
+    await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
+    const compressed = await graphMetrics()
+    await page.setViewportSize({ width: 900, height: 1355 })
+    await page.waitForSelector('.table-row .sha-cell', { timeout: 5000 })
+    const recovered = await graphMetrics()
+    checkGraph('panel compression preserves the manual width without horizontal scrolling',
+      graphFixed(compressed) && compressed.message >= 72 && compressed.width >= 44 && compressed.width < graphMax &&
+      compressed.saved.graph === graphMax && graphFixed(recovered) && recovered.width === graphMax,
+      { compressed, recovered })
+    const keyboard = []
+    for (const key of ['ArrowRight', 'Home', 'ArrowLeft', 'ArrowRight', 'Enter', 'End']) {
+      await graphHandle.press(key)
+      keyboard.push(await graphMetrics())
+    }
+    checkGraph('graph separator adjusts by 11px and respects Home, End and unrelated keys',
+      [graphMax, 132, 121, 132, 132, graphMax].every((value, index) =>
+        keyboard[index].width === value && keyboard[index].now === value && graphFixed(keyboard[index])) &&
+      keyboard[1].saved.graph === undefined && keyboard[5].saved.graph === graphMax, keyboard)
+    await page.locator('.col-resize').first().press('ArrowRight')
+    const beforeReset = await graphMetrics()
+    await graphHandle.dblclick()
+    const afterReset = await graphMetrics()
+    checkGraph('double-click graph separator resets only graph width',
+      beforeReset.saved.refs > graphStart.refs && afterReset.saved.refs === beforeReset.saved.refs &&
+      afterReset.refs === beforeReset.refs && afterReset.width === 132 && afterReset.saved.graph === undefined,
+      { beforeReset, afterReset })
+    await restoreColumn(0)
+    await graphHandle.press('ArrowLeft')
     await restoreColumn(1)
-    const graphRestored = await page.evaluate(() => {
-      const offsetOf = (el) => Math.round(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 * 100) / 100
-      return {
-        overlay: document.querySelectorAll('.graph-scrollbar').length,
-        uniqueOffsets: [...new Set([...document.querySelectorAll('.graph-cell svg')].map(offsetOf))]
-      }
-    })
-    checks.push({
-      name: `${scheme} restoring the graph width removes the bar and aligns left`,
-      ok: graphRestored.overlay === 0 && graphRestored.uniqueOffsets.length === 1 && graphRestored.uniqueOffsets[0] === 0,
-      detail: graphRestored
-    })
-    // TC-007: wheel over a graph cell pans the graph horizontally (deltaX, or deltaY when deltaX is
-    // 0) and must not reach the list; a wheel past the end clamps at the range end. The upper region
-    // is shrunk first: with four rows the list has no vertical range, so a wheel reaching it would
-    // leave scrollTop at 0 either way and the assertion would prove nothing.
-    await dragGraphHandle(-200)
-    const wheelRegionOverflows = await page.evaluate(() => {
-      document.querySelector('.upper-region').style.flex = '0 0 140px'
-      const body = document.querySelector('.upper-body')
-      return body.scrollHeight > body.clientHeight
-    })
-    const wheelScrollTopBefore = await page.evaluate(() => document.querySelector('.upper-body').scrollTop)
-    await page.hover('.table-row .graph-cell')
-    await page.mouse.wheel(0, 120)
-    await page.waitForTimeout(150)
-    const wheeled = await page.evaluate(() => {
-      const thumb = document.querySelector('.graph-scrollbar-thumb')
-      const svg = document.querySelector('.table-row .graph-cell svg')
-      return {
-        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
-        offset: Math.round(new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41 * 100) / 100,
-        scrollTop: document.querySelector('.upper-body').scrollTop
-      }
-    })
-    await page.mouse.wheel(0, 4000)
-    await page.waitForTimeout(150)
-    const wheeledToEnd = await page.evaluate(() => {
-      const thumb = document.querySelector('.graph-scrollbar-thumb')
-      return {
-        valueNow: Number(thumb?.getAttribute('aria-valuenow')),
-        valueMax: Number(thumb?.getAttribute('aria-valuemax'))
-      }
-    })
-    // Restore the upper region (a wheel must still work on the full-height panel afterwards)
-    await page.evaluate(() => {
-      document.querySelector('.upper-region').style.flex = ''
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    checks.push({
-      name: `${scheme} graph wheel pans horizontally and leaves the list scroll alone`,
-      ok:
-        wheelRegionOverflows === true &&
-        wheeled.valueNow > 0 &&
-        wheeled.offset < 0 &&
-        wheeled.scrollTop === wheelScrollTopBefore &&
-        wheeledToEnd.valueNow === wheeledToEnd.valueMax,
-      detail: { scrollTopBefore: wheelScrollTopBefore, wheelRegionOverflows, wheeled, wheeledToEnd }
-    })
-    const switchBefore = await page.evaluate(() => ({
-      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width'))
-    }))
-    await page.locator('.col-head').nth(1).locator('.col-name').dblclick()
-    await page.waitForTimeout(250)
-    const switched = await page.evaluate(() => ({
-      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width')),
-      graphTrack: Number((document.querySelector('.table-head').style.gridTemplateColumns.split(' ')[1] ?? '').replace('px', '')),
-      storageGraph: window.__storage.get('layout.colWidths')?.graph,
-      overlay: document.querySelectorAll('.graph-scrollbar').length
-    }))
-    await page.waitForTimeout(500)
-    await page.locator('.col-head').nth(1).locator('.col-name').dblclick()
-    await page.waitForTimeout(250)
-    const switchedBack = await page.evaluate(() => ({
-      svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width')),
-      overlay: document.querySelectorAll('.graph-scrollbar').length
-    }))
-    checks.push({
-      name: `${scheme} graph header restores width without changing lane spacing`,
-      ok:
-        switchBefore.svgWidth > 24 && switchBefore.svgWidth % 11 === 0 && switched.svgWidth === switchBefore.svgWidth &&
-        switched.graphTrack === switched.svgWidth &&
-        switched.storageGraph === undefined &&
-        switched.overlay === 0 &&
-        switchedBack.svgWidth === switchBefore.svgWidth &&
-        switchedBack.overlay === 0,
-      detail: { before: switchBefore, switched, switchedBack }
-    })
-    // Graph auto-follow (DP-20261201-10, DP-20261206-02, TC-007): narrowing the graph column and
-    // compressing the upper region gives the list a real vertical range; a vertical scroll must then
-    // ease the graph until the anchor row's node (the first row whose bottom crosses the viewport's
-    // quarter line) fully fits the column, an unchanged anchor row must keep the offset, a manual
-    // wheel must take over mid-animation and the next vertical scroll must re-engage the follow. The
-    // graph width, region height and scrollTop are restored before the later checks.
-    const followState = () =>
-      page.evaluate(() => {
-        const body = document.querySelector('.upper-body')
-        const bodyTop = body.getBoundingClientRect().top
-        const thumb = document.querySelector('.graph-scrollbar-thumb')
-        const cellRect = document.querySelector('.table-row .graph-cell').getBoundingClientRect()
-        const svg = document.querySelector('.table-row .graph-cell svg')
-        const offset = Math.round(new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41 * 100) / 100
-        // Anchor row, the follow's rule: the first row whose bottom crosses the viewport's quarter
-        // line. The load compensation keeps its own top-edge rule and may pick another row.
-        const anchorY = bodyTop + body.clientHeight * 0.25
-        const anchorRow = [...document.querySelectorAll('.table-row[data-row-sha]')].find(
-          (row) => row.getBoundingClientRect().bottom > anchorY
-        ) ?? null
-        const circle = anchorRow === null ? null : anchorRow.querySelector('.graph-cell svg circle')
-        const circleRect = circle === null ? null : circle.getBoundingClientRect()
-        return {
-          scrollTop: body.scrollTop,
-          clientHeight: body.clientHeight,
-          valueNow: thumb === null ? null : Number(thumb.getAttribute('aria-valuenow')),
-          valueMax: thumb === null ? null : Number(thumb.getAttribute('aria-valuemax')),
-          offset,
-          cell: { left: cellRect.left, right: cellRect.right, width: cellRect.width },
-          anchorSha: anchorRow === null ? null : anchorRow.dataset.rowSha,
-          circle: circleRect === null ? null : { left: circleRect.left, right: circleRect.right }
-        }
-      })
-    // Every row's anchor scroll position (the scrollTop that puts its bottom 1px below the anchor
-    // line) plus its node geometry in content coordinates. The node position removes the current SVG
-    // offset, so the same probe works on the unfollowed artifact.
-    const followRows = () =>
-      page.evaluate(() => {
-        const body = document.querySelector('.upper-body')
-        const bodyTop = body.getBoundingClientRect().top
-        const scrollTop = body.scrollTop
-        const cellRect = document.querySelector('.table-row .graph-cell').getBoundingClientRect()
-        const svg = document.querySelector('.table-row .graph-cell svg')
-        const offset = new DOMMatrixReadOnly(getComputedStyle(svg).transform).m41
-        const thumb = document.querySelector('.graph-scrollbar-thumb')
-        return {
-          cellWidth: cellRect.width,
-          clientHeight: body.clientHeight,
-          valueMax: thumb === null ? 0 : Number(thumb.getAttribute('aria-valuemax')),
-          maxVertical: body.scrollHeight - body.clientHeight,
-          rows: [...document.querySelectorAll('.table-row[data-row-sha]')].map((row) => {
-            const rect = row.getBoundingClientRect()
-            const circleRect = row.querySelector('.graph-cell svg circle')?.getBoundingClientRect() ?? null
-            const topOffset = rect.top - bodyTop
-            const bottomOffset = rect.bottom - bodyTop
-            return {
-              sha: row.dataset.rowSha,
-              scrollTop: scrollTop + bottomOffset - body.clientHeight * 0.25 - 1,
-              topOffset,
-              bottomOffset,
-              nodeX: circleRect === null ? null : circleRect.left + circleRect.width / 2 - cellRect.left - offset,
-              radius: circleRect === null ? null : circleRect.width / 2
-            }
-          })
-        }
-      })
-    // First row that can become the anchor row with its node clipped on the right and a
-    // column-centered target inside the scroll range (so the manual-wheel endpoint differs from it).
-    const pickFollowRow = (geometry) =>
-      geometry.rows.find(
-        (row) =>
-          row.nodeX !== null &&
-          row.radius !== null &&
-          row.scrollTop >= 0 &&
-          row.scrollTop <= geometry.maxVertical &&
-          row.nodeX - row.radius >= 0 &&
-          row.nodeX + row.radius > geometry.cellWidth &&
-          row.nodeX - geometry.cellWidth / 2 > 0 &&
-          row.nodeX - geometry.cellWidth / 2 < geometry.valueMax
-      )
-    // TC-007-1: the anchor row's clipped node is centered by the animation; the vertical scroll
-    // position and the thumb/aria pairing stay untouched. The landing scrolls 8px less than the
-    // anchor position, so the row's bottom sits 9px below the anchor line and the next check's 6px
-    // scroll keeps the same row as the anchor.
-    await dragGraphHandle(-200)
-    await page.evaluate(() => {
-      document.querySelector('.upper-region').style.flex = '0 0 140px'
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(250)
-    const followGeometry = await followRows()
-    const followPick = pickFollowRow(followGeometry)
-    if (followPick === undefined) {
-      throw new Error('visual smoke fixture has no row whose node is clipped out of the narrowed graph column')
-    }
-    const followTarget = Math.min(Math.max(followPick.nodeX - followGeometry.cellWidth / 2, 0), followGeometry.valueMax)
-    await page.evaluate((top) => {
-      document.querySelector('.upper-body').scrollTop = top
-    }, followPick.scrollTop - 8)
-    await page.waitForTimeout(450)
-    const followed = await followState()
-    checks.push({
-      name: `${scheme} graph follows the anchor row node on vertical scroll`,
-      ok:
-        followGeometry.maxVertical > 0 &&
-        followed.anchorSha === followPick.sha &&
-        followed.circle !== null &&
-        followed.circle.left >= followed.cell.left - 0.5 &&
-        followed.circle.right <= followed.cell.right + 0.5 &&
-        Math.abs(followed.offset + followTarget) <= 0.6 &&
-        Math.abs(followed.valueNow + followed.offset) <= 0.01 &&
-        Math.abs(followed.scrollTop - (followPick.scrollTop - 8)) <= 0.5,
-      detail: { maxVertical: followGeometry.maxVertical, pick: followPick, target: followTarget, followed }
-    })
-    // TC-007-2: an unchanged anchor row must keep the offset; the 6px scroll leaves the row's bottom
-    // 3px below the anchor line, so the same row still crosses it and the graph must not move.
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop += 6
-    })
-    await page.waitForTimeout(300)
-    const held = await followState()
-    checks.push({
-      name: `${scheme} graph follow keeps the offset while the anchor row stays the same`,
-      ok:
-        held.anchorSha === followed.anchorSha &&
-        held.offset === followed.offset &&
-        held.valueNow === followed.valueNow,
-      detail: { settled: followed, held }
-    })
-    await restoreColumn(1)
-    const noOverflowRange = await page.evaluate(() => {
-      const body = document.querySelector('.upper-body')
-      body.scrollTop = body.scrollHeight - body.clientHeight
-      return { maxVertical: body.scrollHeight - body.clientHeight }
-    })
-    await page.waitForTimeout(250)
-    const noOverflow = await followState()
-    checks.push({
-      name: `${scheme} graph follow stays off without horizontal overflow`,
-      ok: noOverflowRange.maxVertical > 0 && noOverflow.valueNow === null && noOverflow.offset === 0 && noOverflow.scrollTop > 0,
-      detail: { ...noOverflowRange, ...noOverflow }
-    })
-    // TC-007-3: a manual wheel mid-animation lands on the wheel endpoint; the next vertical scroll
-    // re-engages the follow on the new anchor row.
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await dragGraphHandle(-200)
-    await page.waitForTimeout(200)
-    const takeoverGeometry = await followRows()
-    const takeoverPick = pickFollowRow(takeoverGeometry)
-    if (takeoverPick === undefined) {
-      throw new Error('visual smoke fixture has no row whose node is clipped for the takeover check')
-    }
-    const takeoverTarget = Math.min(Math.max(takeoverPick.nodeX - takeoverGeometry.cellWidth / 2, 0), takeoverGeometry.valueMax)
-    await page.hover('.table-row .graph-cell')
-    await page.evaluate((top) => {
-      document.querySelector('.upper-body').scrollTop = top
-    }, takeoverPick.scrollTop)
-    await page.waitForTimeout(60)
-    await page.mouse.wheel(0, 4000)
-    await page.waitForTimeout(350)
-    const takeover = await followState()
-    checks.push({
-      name: `${scheme} manual wheel takes over the running graph follow`,
-      ok:
-        takeover.valueNow === takeover.valueMax &&
-        Math.abs(takeover.offset + takeover.valueMax) <= 0.01 &&
-        Math.abs(takeover.scrollTop - takeoverPick.scrollTop) <= 0.5 &&
-        Math.abs(takeover.valueMax - takeoverTarget) > 1,
-      detail: { pick: takeoverPick, target: takeoverTarget, takeover }
-    })
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(450)
-    const refollowed = await followState()
-    checks.push({
-      name: `${scheme} the next vertical scroll re-engages the graph follow`,
-      ok: refollowed.valueNow !== null && refollowed.valueNow <= 0.6 && refollowed.valueNow !== takeover.valueNow,
-      detail: refollowed
-    })
-    // TC-007-4: a follow started for a deeper row must stop once a different row becomes the anchor
-    // row — a running animation keeps moving toward the old row's center and clips the new anchor
-    // node, the "line without a dot" this feature removes. Switch back to the earlier row while the
-    // animation is in flight and require the new anchor node to stay inside the column.
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(450)
-    const staleGeometry = await followRows()
-    const staleStart = await followState()
-    // Ease-out progress after the 60ms switch (GRAPH_FOLLOW_MS = 200).
-    const easedAtSwitch = 1 - (1 - 0.3) ** 3
-    const stalePairs = []
-    for (let i = 0; i < staleGeometry.rows.length; i++) {
-      const r0 = staleGeometry.rows[i]
-      if (r0.nodeX === null || r0.radius === null || r0.scrollTop < 0 || r0.scrollTop > staleGeometry.maxVertical) {
-        continue
-      }
-      for (let j = i + 1; j < staleGeometry.rows.length; j++) {
-        const r1 = staleGeometry.rows[j]
-        if (r1.nodeX === null || r1.radius === null || r1.scrollTop < 0 || r1.scrollTop > staleGeometry.maxVertical) {
-          continue
-        }
-        // The deeper row's node is clipped at the current offset, so its scroll starts a follow.
-        const clippedAtStart =
-          r1.nodeX - staleStart.offset + r1.radius > staleGeometry.cellWidth ||
-          r1.nodeX - staleStart.offset - r1.radius < 0
-        const target1 = Math.min(Math.max(r1.nodeX - staleGeometry.cellWidth / 2, 0), staleGeometry.valueMax)
-        // The old animation's landing clips the new anchor node: the defect this check guards.
-        const clipMargin = Math.max(
-          target1 - (r0.nodeX - r0.radius),
-          r0.nodeX - staleGeometry.cellWidth + r0.radius - target1
-        )
-        // At the switch the anchor node still fits when the eased offset sits inside its visible window.
-        const atSwitch = staleStart.offset + (target1 - staleStart.offset) * easedAtSwitch
-        const fitLower = Math.max(0, r0.nodeX - staleGeometry.cellWidth + r0.radius)
-        const fitUpper = r0.nodeX - r0.radius
-        const fitMargin = Math.min(atSwitch - fitLower, fitUpper - atSwitch)
-        if (clippedAtStart && clipMargin > 0.5) {
-          stalePairs.push({ r0: r0.sha, r1: r1.sha, scrollTop0: r0.scrollTop, scrollTop1: r1.scrollTop, target1, clipMargin, fitMargin })
-        }
-      }
-    }
-    // Prefer the pairs whose switch lands while the new anchor node still fits (the stale animation
-    // would otherwise be re-judged as "invisible" and restarted toward the same wrong target).
-    const stalePick = stalePairs.sort(
-      (a, b) => (b.fitMargin > 0.5 ? 1 : 0) - (a.fitMargin > 0.5 ? 1 : 0) || b.clipMargin - a.clipMargin
-    )[0]
-    if (stalePick === undefined) {
-      throw new Error(`visual smoke fixture has no row pair for the stale-follow check: ${JSON.stringify(staleGeometry)}`)
-    }
-    await page.evaluate((top) => {
-      document.querySelector('.upper-body').scrollTop = top
-    }, stalePick.scrollTop1)
-    await page.waitForTimeout(60)
-    await page.evaluate((top) => {
-      document.querySelector('.upper-body').scrollTop = top
-    }, stalePick.scrollTop0)
-    await page.waitForTimeout(450)
-    const staleSettled = await followState()
-    await page.waitForTimeout(150)
-    const staleHeld = await followState()
-    checks.push({
-      name: `${scheme} graph follow cancels the stale animation when the anchor row changes`,
-      ok:
-        staleSettled.anchorSha === stalePick.r0 &&
-        staleSettled.circle !== null &&
-        staleSettled.circle.left >= staleSettled.cell.left - 0.5 &&
-        staleSettled.circle.right <= staleSettled.cell.right + 0.5 &&
-        Math.abs(staleHeld.valueNow - staleSettled.valueNow) <= 0.01,
-      detail: { pick: stalePick, settled: staleSettled, held: staleHeld }
-    })
-    // TC-007-5: an unrelated panel re-render must not interrupt a running follow. Selecting a row
-    // re-renders the panel (the palette and the derived scene are new objects every render), which
-    // used to rebuild the scroll effect and cancel the animation mid-way. Settle the offset first,
-    // start the follow from a clipped row and press a fully visible row's message cell while it is
-    // in flight (a press on the anchor row itself could scroll the list).
-    await page.evaluate(() => {
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(450)
-    const rerenderGeometry = await followRows()
-    const rerenderPick = pickFollowRow(rerenderGeometry)
-    // A row 30..100px below the anchor row once the list sits at the pick's anchor scroll position;
-    // its top clears the sticky table head (24px) and the row stays inside the shrunk body, so the
-    // press neither scrolls the list nor lands on the header.
-    const pressRow = rerenderGeometry.rows.find((row) => {
-      const atAnchorTop = row.topOffset - (rerenderPick?.scrollTop ?? 0)
-      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 24 <= rerenderGeometry.clientHeight - 6
-    })
-    if (rerenderPick === undefined || pressRow === undefined) {
-      throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
-    }
-    const rerenderTarget = Math.min(
-      Math.max(rerenderPick.nodeX - rerenderGeometry.cellWidth / 2, 0),
-      rerenderGeometry.valueMax
-    )
-    await page.evaluate((top) => {
-      document.querySelector('.upper-body').scrollTop = top
-    }, rerenderPick.scrollTop)
-    await page.waitForTimeout(60)
-    const midFollow = await followState()
-    await page.locator(`.table-row[data-row-sha="${pressRow.sha}"] .message-cell`).click()
-    await page.waitForTimeout(450)
-    const rerendered = await followState()
-    checks.push({
-      name: `${scheme} an unrelated re-render keeps the graph follow running`,
-      ok:
-        rerendered.anchorSha === rerenderPick.sha &&
-        rerendered.circle !== null &&
-        rerendered.circle.left >= rerendered.cell.left - 0.5 &&
-        rerendered.circle.right <= rerendered.cell.right + 0.5 &&
-        Math.abs(rerendered.offset + rerenderTarget) <= 0.6 &&
-        Math.abs(midFollow.offset + rerenderTarget) > 0.6,
-      detail: { pick: rerenderPick, press: pressRow.sha, target: rerenderTarget, mid: midFollow, settled: rerendered }
-    })
-    // Restore the default WIP selection the press above replaced, so the later badge checks keep
-    // their row choice.
-    await page.locator('.table-row[data-row-sha="WIP"] .message-cell').click()
-    await page.waitForFunction(
-      () => document.querySelector('.table-row[data-row-sha="WIP"]')?.classList.contains('selected') === true,
-      undefined,
-      { timeout: 5000 }
-    )
-    await restoreColumn(1)
-    await page.evaluate(() => {
-      document.querySelector('.upper-region').style.flex = ''
-      document.querySelector('.upper-body').scrollTop = 0
-    })
-    await page.waitForTimeout(200)
+    const restoredGraph = await graphMetrics()
+    checkGraph('graph header resets width without changing lane spacing',
+      restoredGraph.width === 132 && restoredGraph.content === graphMax && graphFixed(restoredGraph), restoredGraph)
     // Change region (DP-20261130-04): the selected row's file list renders and is the only lower
     // content; file diffs open in the editor, so the artifact holds no diff pane at all.
     await page.waitForSelector('.file-row', { timeout: 15000 })
@@ -2833,11 +2388,13 @@ try {
       (seed) => {
         window.__seedStorage = seed
       },
-      { 'layout.regionSplit': restoreShare }
+      { 'layout.regionSplit': restoreShare, 'layout.colWidths': minimum.settled.saved }
     )
     await restorePage.addInitScript(frameStubScript())
     await serveArtifact(restorePage, scheme)
     await restorePage.waitForSelector('.table-row', { timeout: 15000 })
+    const restoredWidth = await restorePage.locator('.table-row .graph-cell').first().evaluate(el => el.clientWidth)
+    checkGraph('graph restores a persisted drag after reload', restoredWidth === 44, restoredWidth)
     const restored = await regionSplitStats(restorePage)
     checks.push({
       name: `${scheme} region split restores from the persisted ratio`,
@@ -2952,25 +2509,6 @@ try {
         name: `${scheme} scrollbar thumb shows on hover only`,
         ok: Math.abs(awayPeak - backgroundPeak) <= 8 && Math.abs(hoverPeak - awayPeak) >= 20,
         detail: { slotWidth: slot.width, awayPeak, hoverPeak, backgroundPeak, consoleErrors }
-      })
-      // The graph scrollbar only renders on horizontal overflow: narrow the graph column with the
-      // same handle drag the main flow uses, then require its track to stay hidden — hovering the
-      // scroll body must not light up the self-drawn graph scrollbar.
-      const graphHandle = await page.locator('.col-resize').nth(1).boundingBox()
-      await page.mouse.move(graphHandle.x + graphHandle.width / 2, graphHandle.y + graphHandle.height / 2)
-      await page.mouse.down()
-      await page.mouse.move(graphHandle.x + graphHandle.width / 2 - 200, graphHandle.y + graphHandle.height / 2, { steps: 4 })
-      await page.mouse.up()
-      await page.mouse.move(1, 1)
-      await page.waitForTimeout(100)
-      const graphTrackOpacity = await page.evaluate(() => {
-        const track = document.querySelector('.graph-scrollbar-track')
-        return track === null ? null : getComputedStyle(track).opacity
-      })
-      checks.push({
-        name: `${scheme} hover does not reveal the graph scrollbar`,
-        ok: graphTrackOpacity === '0',
-        detail: { graphTrackOpacity }
       })
       await page.close()
     }

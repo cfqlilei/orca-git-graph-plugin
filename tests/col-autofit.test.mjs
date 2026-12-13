@@ -90,6 +90,15 @@ test('TC-008-2 边界：低于地板取地板，超过 640 取上限，小数四
   assert.equal(resizeWidth(150.4, 0.3, 48), 151, 'round(150.7)')
 })
 
+test('TC-003 图形列拖动与键盘步进受动态上限约束，普通列保持 640px 上限', () => {
+  assert.equal(resizeWidth(132, 11, 44, 132), 132)
+  assert.equal(resizeWidth(132, 11, 44, 143), 143)
+  assert.equal(resizeWidth(44, -11, 44, 143), 44)
+  assert.equal(resizeWidth(638, 11, 44, 891), 649)
+  assert.equal(resizeWidth(638, 400, 44, 891), 891)
+  assert.equal(resizeWidth(638, 11, 48), 640)
+})
+
 test('TC-008-3 异常：非有限位移按 0 处理，不产生 NaN 宽度', () => {
   assert.equal(resizeWidth(150, NaN, 48), 150)
   assert.equal(resizeWidth(150, Infinity, 48), 150)
@@ -103,7 +112,7 @@ const COLS = ['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes'
 
 test('TC-002-1 正常：手柄的左列换算返回相邻左列（含 graph 列）', () => {
   assert.equal(leftColumnOf(COLS, 'graph'), 'refs')
-  assert.equal(leftColumnOf(COLS, 'message'), 'graph', 'message 手柄双击作用于 graph 列（同名按钮切档）')
+  assert.equal(leftColumnOf(COLS, 'message'), 'graph', 'message 手柄双击作用于 graph 列')
   assert.equal(leftColumnOf(COLS, 'changes'), 'sha')
 })
 
