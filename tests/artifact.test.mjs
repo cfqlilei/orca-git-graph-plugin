@@ -198,3 +198,10 @@ test('TC-002：交互状态层次一致', () => {
   assert.ok(root.includes('--panel-hover-bg:color-mix(insrgb,var(--orca-foreground)10%,var(--panel-bg))'))
   assert.ok(root.includes('--panel-selected-bg:color-mix(insrgb,var(--orca-primary)18%,var(--panel-bg))'))
 })
+
+test('TC-001：顶部工具栏静止与悬停使用宿主输入色的 45% 和 80%', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
+  assert.match(css, /\.toolbar>:is\(button,input,select\),\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
+  assert.match(css, /:enabled:hover:not\(\.active\)\{background:color-mix\(in srgb,var\(--orca-input\) 80%,transparent\)/)
+})

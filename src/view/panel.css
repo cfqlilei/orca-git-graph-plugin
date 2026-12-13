@@ -47,11 +47,6 @@ button {
   cursor: pointer;
 }
 
-.toolbar > :where(button),
-.search-select-trigger {
-  background: var(--panel-input-bg);
-}
-
 button:hover:where(:not(:disabled, .table-row button, .file-open, .dir-toggle)) {
   background: var(--panel-hover-bg);
 }
@@ -109,6 +104,15 @@ input.search.invalid {
    connectors on half device pixels. */
 .toolbar > * {
   height: 21px;
+}
+
+.toolbar > :is(button, input, select),
+.toolbar .search-select-trigger {
+  background: color-mix(in srgb, var(--orca-input) 45%, transparent);
+
+  &:enabled:hover:not(.active) {
+    background: color-mix(in srgb, var(--orca-input) 80%, transparent);
+  }
 }
 
 .icon-button {

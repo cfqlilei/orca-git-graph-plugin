@@ -216,12 +216,12 @@ const themeTokens = {
   dark: {
     background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', popover: 'rgb(23, 23, 23)',
     primary: '#e5e5e5', 'primary-foreground': '#171717', muted: 'rgb(38, 38, 38)', 'muted-foreground': '#acacac',
-    accent: '#404040', border: 'rgb(255 255 255 / 0.07)', ring: 'rgb(115, 115, 115)', destructive: '#ff6568'
+    input: 'rgb(255 255 255 / 0.15)', accent: '#404040', border: 'rgb(255 255 255 / 0.07)', ring: 'rgb(115, 115, 115)', destructive: '#ff6568'
   },
   light: {
     background: '#fff', foreground: '#0a0a0a', card: '#fff', popover: 'rgb(255, 255, 255)',
     primary: '#171717', 'primary-foreground': '#fafafa', muted: 'rgb(245, 245, 245)', 'muted-foreground': '#696969',
-    accent: '#f5f5f5', border: '#e5e5e5', ring: 'rgb(161, 161, 161)', destructive: '#e40014'
+    input: '#e5e5e5', accent: '#f5f5f5', border: '#e5e5e5', ring: 'rgb(161, 161, 161)', destructive: '#e40014'
   }
 }
 
@@ -304,6 +304,56 @@ try {
       detail: narrow
     })
     await page.setViewportSize({ width: 900, height: 1355 })
+    const toolbar = await page.evaluate(() => {
+      const controls = document.querySelectorAll('.toolbar > :is(input, select, button), .toolbar .search-select-trigger')
+      const colors = Array.from(controls, el => getComputedStyle(el).backgroundColor)
+      const probe = document.createElement('span')
+      document.body.append(probe)
+      const resolve = color => {
+        probe.style.backgroundColor = color
+        return getComputedStyle(probe).backgroundColor
+      }
+      const expected = {
+        rest: resolve('color-mix(in srgb, var(--orca-input) 45%, transparent)'),
+        hover: resolve('color-mix(in srgb, var(--orca-input) 80%, transparent)'),
+        active: resolve('var(--orca-primary)'),
+        error: resolve('var(--orca-destructive)'),
+        card: resolve('var(--orca-card)')
+      }
+      probe.remove()
+      return { colors, expected }
+    })
+    const { colors, expected } = toolbar
+    const hoverColors = []
+    for (const selector of ['.repo-picker .search-select-trigger', '.toolbar select', 'input.search', '.toolbar .toggle']) {
+      const control = page.locator(selector).first()
+      await control.hover()
+      hoverColors.push(await control.evaluate(el => getComputedStyle(el).backgroundColor))
+    }
+    const activeColor = await page.locator('.toolbar .toggle').first().evaluate(el => {
+      el.classList.add('active')
+      const color = getComputedStyle(el).backgroundColor
+      el.classList.remove('active')
+      return color
+    })
+    await page.mouse.move(1, 1)
+    await page.keyboard.press('Tab')
+    const searchFeedback = await page.locator('input.search').evaluate(el => {
+      el.focus()
+      el.classList.add('invalid')
+      const { borderColor, outlineColor, outlineStyle } = getComputedStyle(el)
+      el.classList.remove('invalid')
+      el.blur()
+      return { borderColor, outlineColor, outlineStyle }
+    })
+    checks.push({
+      name: `${scheme} toolbar surfaces and interaction priority`,
+      ok: colors.length === 10 && colors.every(color => color === expected.rest) &&
+        hoverColors.every(color => color === expected.hover) && activeColor === expected.active &&
+        searchFeedback.borderColor === expected.error && searchFeedback.outlineColor === themeTokens[scheme].ring &&
+        searchFeedback.outlineStyle === 'solid',
+      detail: { toolbar, hoverColors, activeColor, searchFeedback }
+    })
     // No-focus baseline (DP-20261201-05 REG-03): both dimming layers stay off until a concrete
     // branch is picked, so the default "All branches" view must carry no dimmed row at all.
     const noFocusDimmed = await page.evaluate(() => document.querySelectorAll('.table-row.dimmed').length)
@@ -1957,6 +2007,8 @@ try {
     // The generation control floats inside the message input's bottom-right corner (DP-20261211-02):
     // the button sits in its own wrap beside the textarea instead of the head row, and its icon is the
     // 24-viewBox stroke wand with sparkles rather than the old single filled star.
+    const commitSurface = await page.locator('.commit-box textarea.commit-input').evaluate(el => getComputedStyle(el).backgroundColor)
+    checks.push({ name: `${scheme} commit box retains card surface`, ok: commitSurface === expected.card, detail: commitSurface })
     const generatePlacement = await page.evaluate(() => {
       const button = document.querySelector('.commit-box button.commit-generate')
       const input = document.querySelector('.commit-box textarea.commit-input')
@@ -2282,6 +2334,8 @@ try {
     // window without a read failure, with the tip highlighted and the other lanes dimmed.
     await page.click('[aria-label="Repository"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    const pickerSurface = await page.locator('.search-select-input').evaluate(el => getComputedStyle(el).backgroundColor)
+    checks.push({ name: `${scheme} picker search retains card surface`, ok: pickerSurface === expected.card, detail: pickerSurface })
     const repoOptions = await page.locator('.search-select-option').allTextContents()
     // Picker widths (toolbar width tokens): the repository (worktree name) picker and the branch
     // picker below both keep 250px, trigger and dropdown panel alike.
@@ -2321,6 +2375,16 @@ try {
       undefined,
       { timeout: 15000 }
     )
+    const fetchControl = page.locator('.toolbar .fetch-button')
+    await fetchControl.hover()
+    const disabledFetch = await fetchControl.evaluate(el => ({
+      disabled: el.disabled, opacity: getComputedStyle(el).opacity, color: getComputedStyle(el).backgroundColor
+    }))
+    checks.push({
+      name: `${scheme} disabled fetch ignores hover`,
+      ok: disabledFetch.disabled && disabledFetch.opacity === '0.5' && disabledFetch.color === expected.rest,
+      detail: disabledFetch
+    })
     const repoSwitchState = await page.evaluate(() => ({
       repoValue: document.querySelector('[aria-label="Repository"] .search-select-value')?.textContent ?? '',
       branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? '',
