@@ -60,6 +60,7 @@ export interface PanelState {
   branchList: Array<{ name: string; sha: string; isHead: boolean; pushed: boolean; worktree: boolean }>
   upstreamSha: string | null
   branchFilter: string
+  mainlineReveal: { sha: string } | null
   commits: Array<{
     sha: string
     parents: string[]

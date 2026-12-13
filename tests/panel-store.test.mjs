@@ -329,7 +329,7 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.deepEqual(reset.repos, [])
   assert.equal(reset.repoKey, null)
   assert.deepEqual(reset.branchList, [])
-  assert.equal(reset.branchFilter, 'current')
+  assert.equal(reset.branchFilter, 'HEAD')
   assert.deepEqual(reset.commits, [])
   assert.deepEqual(reset.blocks, [], '窗口块清空')
   assert.equal(reset.windowSeed, null, '窗口种子清空')
@@ -352,10 +352,21 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.equal(reset.folderWorkspace, false)
 })
 
+test('TC-008 仅定位窗口触发滚入，重选和翻页取消信号', () => {
+  const load = { type: 'windowLoaded', blocks: [], commits: [], resetView: true, revealSha: 'b' }
+  const selected = run([load, { type: 'selectRow', sha: 'b' }])
+  assert.deepEqual(selected.mainlineReveal, { sha: 'b' })
+  assert.notEqual(reduce(selected, load).mainlineReveal, selected.mainlineReveal)
+  for (const action of [{ type: 'selectRow', sha: 'WIP' }, { type: 'windowLoaded', blocks: [], commits: [] },
+    { type: 'branchSwitch', branch: 'feature' }, { type: 'workspaceReset' }, { type: 'clearSelection' }]) {
+    assert.equal(reduce(selected, action).mainlineReveal, null)
+  }
+})
+
 test('TC-204-2 切换工作区恢复当前分支', () => {
   const all = reduce(dirtySession(), { type: 'branchSwitch', branch: 'all' })
   assert.equal(all.branchFilter, 'all')
-  assert.equal(reduce(all, { type: 'workspaceReset' }).branchFilter, 'current')
+  assert.equal(reduce(all, { type: 'workspaceReset' }).branchFilter, 'HEAD')
 })
 
 test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持空闲', () => {

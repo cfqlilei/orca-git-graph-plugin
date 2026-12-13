@@ -43,26 +43,6 @@ const MAX_FILE_PATHS = 2000
 /** Longest commit message the host API accepts (trimmed, in characters). */
 const MAX_COMMIT_MESSAGE_LENGTH = 4096
 
-/**
- * The refs scope of one graph.load request: 'all' walks every ref, 'current' follows HEAD, a
- * branch name becomes its full ref name, and an unknown name throws instead of widening the scope.
- * @param {string|undefined} refs request value
- * @param {Array<{name: string}>} branches local branches of the same repository
- * @returns {'all'|'head'|string[]}
- */
-function refsScopeOf(refs, branches) {
-  if (refs === undefined || refs === 'all') {
-    return 'all'
-  }
-  if (refs === 'current') {
-    return 'head'
-  }
-  if (!branches.some((row) => row.name === refs)) {
-    throw new Error(`unknown branch: ${refs}`)
-  }
-  return [`refs/heads/${refs}`]
-}
-
 /** @type {import('orca/worker').Activate} */
 export default async function activate(orca) {
   /** Resolve the workspaceId every host git method needs (missing → the request is refused). */
@@ -196,12 +176,11 @@ export default async function activate(orca) {
       orca.host.call('git.refs', { workspaceId, repo })
     ])
     const branch = repos.repos.find((row) => row.relPath === repo)?.branch ?? ''
-    const branches = refs.refs.filter((ref) => ref.category === 'branches').map((ref) => ({ name: ref.name }))
     const history = await orca.host.call('git.history', {
       workspaceId,
       repo,
       limit,
-      refs: refsScopeOf(input.refs, branches),
+      refs: 'all',
       // Statistics cost one diff per commit, so only a panel that shows the changes column asks
       // for them (DP-20261130-03 REQ-005); any other value counts as not asked.
       ...(input.includeStatistics === true ? { includeStatistics: true } : {}),

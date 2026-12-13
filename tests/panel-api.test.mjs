@@ -121,8 +121,8 @@ test('TC-012-3 异常：宿主缺少 git 能力时 ping 判定作废，由调用
   assert.deepEqual(ping, { ok: false })
 })
 
-test('TC-012 附带：loadGraphInput 只在非 all 分支与有效搜索时附带字段', () => {
-  assert.deepEqual(loadGraphInput({ workspaceId: 'ws', repoKey: '', cursor: 0, limit: 50, branch: 'all' }), {
+test('TC-012 附带：loadGraphInput 分页和搜索无需传递主线引用', () => {
+  assert.deepEqual(loadGraphInput({ workspaceId: 'ws', repoKey: '', cursor: 0, limit: 50 }), {
     workspaceId: 'ws',
     repoKey: '',
     cursor: 0,
@@ -134,7 +134,6 @@ test('TC-012 附带：loadGraphInput 只在非 all 分支与有效搜索时附�
       repoKey: 'sub',
       cursor: 100,
       limit: 50,
-      branch: 'feat',
       search: { text: 'x', caseSensitive: true, fields: ['message'] }
     }),
     {
@@ -142,7 +141,6 @@ test('TC-012 附带：loadGraphInput 只在非 all 分支与有效搜索时附�
       repoKey: 'sub',
       cursor: 100,
       limit: 50,
-      refs: 'feat',
       search: { text: 'x', caseSensitive: true, fields: ['message'] }
     }
   )

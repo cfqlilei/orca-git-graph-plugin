@@ -24,9 +24,10 @@ import { branchNameErrorKey } from '../logic/branch-name.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
 import {
   autofitRowsOf,
-  branchFocusOf,
   branchLookupOf,
+  headShaOf,
   layoutInputOf,
+  mainlineShaOf,
   refsCellOf,
   refsIconPxOf,
   searchParamOf,
@@ -116,11 +117,6 @@ export function createController(ports) {
     tailSeed = null
   }
 
-  /** HEAD sha of the selected repository (the WIP row's parent). */
-  function headShaOf(state) {
-    return state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-  }
-
   /** Whether a flow that captured `gen` was overtaken by a workspace switch. */
   function stale(gen) {
     return gen !== workspaceGen
@@ -134,7 +130,11 @@ export function createController(ports) {
    * @returns {number}
    */
   function rawOf(result, cursor) {
-    return result.nextCursor !== null ? result.nextCursor - cursor : result.commits.length
+    if (result.nextCursor === null) return result.commits.length
+    if (!Number.isSafeInteger(result.nextCursor) || result.nextCursor <= cursor) {
+      throw new Error(strings().ui.historyCursorInvalid)
+    }
+    return result.nextCursor - cursor
   }
 
   /**
@@ -152,18 +152,20 @@ export function createController(ports) {
     return blocks.flatMap((block) => block.commits)
   }
 
-  /**
-   * Seed after laying out one block's rows: append it to the per-block seed chain so the block
-   * after it (and the window that later starts at it) continues every lane and color.
-   * @param {{start: number, commits: Array}} block window block
-   * @param {object | null} seed seed the block's rows are laid out with
-   * @param {boolean} wipVisible whether the WIP row belongs to this block's flow (block 0 only)
-   * @param {string | null} headSha the WIP row's parent
-   * @returns {object} layoutSeed result
-   */
-  function seedAfterBlock(block, seed, wipVisible, headSha) {
+  function seedAfterBlock(block, seed) {
+    const state = getState()
+    const headSha = headShaOf(state)
+    const wipVisible = block.start === 0 && wipVisibleOf(state.wip, headSha)
     const flow = layoutInputOf(block.commits, { wipVisible, headSha })
-    return layoutSeed(layoutLanes(flow, { headSha, upstreamSha: getState().upstreamSha, seed: seed ?? undefined }))
+    return layoutSeed(layoutLanes(flow, {
+      headSha, mainlineSha: mainlineShaOf(state), upstreamSha: state.upstreamSha, seed: seed ?? undefined
+    }))
+  }
+
+  function extendWindow(blocks, block) {
+    seedByStart.set(block.start, tailSeed)
+    tailSeed = seedAfterBlock(block, tailSeed)
+    return appendBlock(blocks, block).blocks
   }
 
   /**
@@ -195,8 +197,7 @@ export function createController(ports) {
     return text === '' ? strings().ui.actionFailedPrefix : text
   }
 
-  /** graph.load input with the current workspace, branch anchor, compiled search and statistics flag. */
-  function graphInput(cursor, branchOverride) {
+  function graphInput(cursor) {
     const state = getState()
     const compiled = compileSearch(state.search)
     return loadGraphInput({
@@ -204,7 +205,6 @@ export function createController(ports) {
       repoKey: state.repoKey,
       cursor,
       limit: BLOCK_ROWS,
-      branch: branchOverride ?? state.branchFilter,
       includeStatistics: state.visibleColumns.changes,
       search: searchParamOf(compiled)
     })
@@ -343,46 +343,53 @@ export function createController(ports) {
     }
   }
 
-  /**
-   * One repository's data plane: branches + first window block + wip, then the default selection.
-   * Every repository/branch anchor restarts the window at the newest row.
-   * @param {string} key repository key
-   * @param {string} branch branch filter
-   * @param {number} [gen] workspace generation the call belongs to
-   */
-  async function loadRepo(key, branch, gen = workspaceGen) {
+  async function loadRepo(key, gen, manual = false) {
     const state = getState()
     const [branchesResult, graphResult, wipResult] = await Promise.all([
       api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
-      api.request('graph.load', graphInput(0, branch)),
+      api.request('graph.load', graphInput(0)),
       api.request('wip.status', { workspaceId: state.workspaceId, repoKey: key })
     ])
-    if (stale(gen)) {
-      return
-    }
+    if (stale(gen)) return
     dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches, upstreamSha: branchesResult.upstreamSha })
     dispatch({ type: 'wipLoaded', wip: wipResult })
+    const latest = getState()
+    const head = headShaOf(latest)
+    const wipVisible = wipVisibleOf(wipResult, head)
+    const named = latest.branchFilter !== 'HEAD'
+    const preferWip = !manual && wipVisible && (!named || latest.selectedSha === 'WIP')
+    const tip = mainlineShaOf(latest)
+    if (!latest.search && !tip && (named || manual)) {
+      dispatch({ type: 'branchSwitch', branch: latest.branchFilter })
+      throw new Error(strings().ui.mainlineMissing)
+    }
+    const target = latest.search ? null : preferWip ? 'WIP' : tip
+    const locate = target !== null && target !== 'WIP'
+    if (locate && latest.selectedSha !== null) dispatch({ type: 'clearSelection' })
+
     resetSeeds()
-    const block = blockOf(graphResult, 0)
-    const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
-    const wipVisible = wipVisibleOf(wipResult, head, branch)
-    const focus = branchFocusOf(branch, branchesResult.branches)
-    seedByStart.set(0, null)
-    tailSeed = seedAfterBlock(block, null, wipVisible, head)
+    let result = graphResult
+    let blocks = extendWindow([], blockOf(result, 0))
+    while (locate && !result.commits.some(commit => commit.sha === tip)) {
+      if (result.nextCursor === null) throw new Error(strings().ui.mainlineMissing)
+      if (result.commits.length === 0) throw new Error(strings().ui.historyCursorInvalid)
+      const cursor = result.nextCursor
+      result = await api.request('graph.load', graphInput(cursor))
+      if (stale(gen)) return
+      blocks = extendWindow(blocks, blockOf(result, cursor))
+    }
     dispatch({
       type: 'windowLoaded',
-      blocks: [block],
-      commits: graphResult.commits,
-      hasMoreOlder: graphResult.nextCursor !== null,
-      windowSeed: windowSeedOf([block]),
-      resetView: true
+      blocks,
+      commits: flatten(blocks),
+      hasMoreOlder: result.nextCursor !== null,
+      windowSeed: windowSeedOf(blocks),
+      resetView: true,
+      revealSha: locate ? target : null
     })
-    if (stale(gen)) {
-      return
-    }
-    const target = focus?.sha ?? (wipVisible ? 'WIP' : (head ?? graphResult.commits[0]?.sha ?? null))
     if (target !== null) {
       await selectRow(target, gen)
+      if (stale(gen)) return
       // A reload that keeps the WIP row selected reuses the selection, so the row press path above
       // does not refetch its files; the fresh status must still rebuild the list (a refresh after
       // work outside the panel is the common case).
@@ -507,7 +514,7 @@ export function createController(ports) {
         cancelSearch()
         dispatch({ type: 'repoSwitch', repoKey: repo.key })
       }
-      await loadRepo(repo.key, getState().branchFilter, gen)
+      await loadRepo(repo.key, gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -521,48 +528,18 @@ export function createController(ports) {
     }
   }
 
-  /** Switch repository: reset filter, search and session state, then load. */
-  async function switchRepo(key) {
-    const gen = workspaceGen
+  async function changeView(action) {
+    const gen = ++workspaceGen
+    clearTimers()
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
-    cancelSearch()
-    dispatch({ type: 'repoSwitch', repoKey: key })
+    dispatch(action)
     try {
-      await loadRepo(key, getState().branchFilter, gen)
+      await loadRepo(getState().repoKey, gen, action.type === 'branchSwitch')
     } catch (error) {
-      if (stale(gen)) {
-        return
-      }
-      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
+      if (!stale(gen)) dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
-      if (!stale(gen)) {
-        dispatch({ type: 'loading', loading: false })
-      }
-    }
-  }
-
-  async function switchBranch(branch) {
-    const state = getState()
-    if (state.repoKey === null) {
-      return
-    }
-    const gen = workspaceGen
-    dispatch({ type: 'loading', loading: true })
-    dispatch({ type: 'clearError' })
-    cancelSearch()
-    dispatch({ type: 'branchSwitch', branch })
-    try {
-      await loadRepo(state.repoKey, branch, gen)
-    } catch (error) {
-      if (stale(gen)) {
-        return
-      }
-      dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
-    } finally {
-      if (!stale(gen)) {
-        dispatch({ type: 'loading', loading: false })
-      }
+      if (!stale(gen)) dispatch({ type: 'loading', loading: false })
     }
   }
 
@@ -816,12 +793,7 @@ export function createController(ports) {
         return
       }
       const block = blockOf(result, cursor)
-      const { blocks } = appendBlock(latest.blocks, block)
-      // The appended block continues the seed chain: record the seed it is laid out with, then
-      // extend the chain with its own rows. Appended blocks never start at 0, so no WIP row.
-      const blockSeed = tailSeed
-      seedByStart.set(block.start, blockSeed)
-      tailSeed = seedAfterBlock(block, blockSeed, false, headShaOf(latest))
+      const blocks = extendWindow(latest.blocks, block)
       dispatch({
         type: 'windowLoaded',
         blocks,
@@ -871,13 +843,13 @@ export function createController(ports) {
         if (lastSeed === undefined) {
           throw new Error('window seed missing for block ' + last.start)
         }
-        tailSeed = seedAfterBlock(last, lastSeed, false, headShaOf(latest))
+        tailSeed = seedAfterBlock(last, lastSeed)
       }
       dispatch({
         type: 'windowLoaded',
         blocks,
         commits: flatten(blocks),
-        hasMoreOlder: latest.hasMoreOlder,
+        hasMoreOlder: dropped.length > 0 || latest.hasMoreOlder,
         windowSeed: windowSeedOf(blocks)
       })
     } catch (error) {
@@ -944,7 +916,7 @@ export function createController(ports) {
     if (state.repoKey === null) {
       return
     }
-    const gen = workspaceGen
+    const gen = ++workspaceGen
     // A search re-fetch returns to the newest block: the window restarts
     dispatch({ type: 'loading', loading: true })
     try {
@@ -954,17 +926,13 @@ export function createController(ports) {
       }
       // A search re-fetch returns to the newest block: the block seed chain restarts at block 0
       resetSeeds()
-      const block = blockOf(result, 0)
-      const latest = getState()
-      const headSha = headShaOf(latest)
-      seedByStart.set(0, null)
-      tailSeed = seedAfterBlock(block, null, wipVisibleOf(latest.wip, headSha, latest.branchFilter), headSha)
+      const blocks = extendWindow([], blockOf(result, 0))
       dispatch({
         type: 'windowLoaded',
-        blocks: [block],
+        blocks,
         commits: result.commits,
         hasMoreOlder: result.nextCursor !== null,
-        windowSeed: windowSeedOf([block]),
+        windowSeed: windowSeedOf(blocks),
         // A new search result set restarts the window: its references leave every view state
         resetView: true
       })
@@ -1028,10 +996,10 @@ export function createController(ports) {
       return
     }
     const vms = rowsOf(state.commits, {
-      headSha: state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null,
+      headSha: headShaOf(state),
       repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
       wip: state.wip,
-      wipVisible: wipVisibleOf(state.wip, state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null, state.branchFilter),
+      wipVisible: windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headShaOf(state)),
       wipLabel: strings().ui.wipRowMessage
     })
     const lookup = branchLookupOf(state.branchList)
@@ -1046,8 +1014,12 @@ export function createController(ports) {
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll,
-    switchRepo,
-    switchBranch,
+    switchRepo(key) {
+      return changeView({ type: 'repoSwitch', repoKey: key })
+    },
+    async switchBranch(branch) {
+      if (getState().repoKey !== null) await changeView({ type: 'branchSwitch', branch })
+    },
     loadOlderBlock,
     loadNewerBlock,
     searchInput,
@@ -1227,24 +1199,7 @@ export function createController(ports) {
       }
       gitTimer = timers.setTimeout(() => {
         gitTimer = null
-        const now = getState()
-        if (now.repoKey === null) {
-          return
-        }
-        const gen = workspaceGen
-        dispatch({ type: 'loading', loading: true })
-        loadRepo(now.repoKey, now.branchFilter, gen)
-          .catch((error) => {
-            if (stale(gen)) {
-              return
-            }
-            dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
-          })
-          .finally(() => {
-            if (!stale(gen)) {
-              dispatch({ type: 'loading', loading: false })
-            }
-          })
+        if (getState().repoKey !== null) void loadAll()
       }, gitChangedDebounceMs)
     },
     /**

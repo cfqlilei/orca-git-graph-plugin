@@ -40,3 +40,25 @@ test('TC-007 提交、摘要和各类文件共用行数展示组件', () => {
     assert.match(view(name), /<LineStats\b/)
   }
 })
+
+test('TC-001 文件统计与状态不受操作数量影响', () => {
+  assert.match(css, /\.file-stat \.removed\s*\{[^}]*text-align:\s*right/)
+  assert.match(css, /\.status\s*\{[^}]*text-align:\s*center/)
+  assert.match(css, /\.status\s*\{[^}]*font-size:\s*12px/)
+  assert.match(css, /\.file-row > \.row-actions\s*\{[^}]*justify-content:\s*flex-end/)
+})
+
+test('TC-003 主线选择器保留 HEAD 和真实分支，移除全部选项', () => {
+  assert.doesNotMatch(view('RepoBar.tsx'), /branchAll/)
+  assert.match(view('RepoBar.tsx'), /value: 'HEAD'/)
+  assert.match(view('App.tsx'), /mainlineReveal/)
+})
+
+test('TC-008 重选同一主线可定位，重复选择仓库不重置主线', () => {
+  assert.doesNotMatch(view('SearchSelect.tsx'), /option\.value !== props\.value/)
+  assert.match(view('RepoBar.tsx'), /key !== props\.repoKey/)
+})
+
+test('TC-003 游离 HEAD 可重新定位，空仓库不触发定位', () => {
+  assert.match(view('RepoBar.tsx'), /props\.branches\.length === 0 && !props\.hasHead/)
+})

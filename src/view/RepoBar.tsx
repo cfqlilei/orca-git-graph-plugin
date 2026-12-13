@@ -9,6 +9,7 @@ export interface RepoBarProps {
   repoKey: string | null
   branches: Array<{ name: string; isHead: boolean }>
   branchFilter: string
+  hasHead: boolean
   loading: boolean
   /** One repository/branch write action in flight: the fetch button disables and spins. */
   actionBusy: boolean
@@ -18,7 +19,6 @@ export interface RepoBarProps {
   labels: {
     repoSelect: string
     branchSelect: string
-    branchAll: string
     branchCurrent: string
     optionSearchPlaceholder: string
     optionNoMatch: string
@@ -39,11 +39,9 @@ export interface RepoBarProps {
   onSearchChange: (value: string) => void
 }
 
-/** Branch picker options: the two fixed scopes first, then every loaded branch (HEAD marked). */
 function branchOptionsOf(branches: Array<{ name: string; isHead: boolean }>, labels: RepoBarProps['labels']) {
   return [
-    { value: 'all', label: labels.branchAll },
-    { value: 'current', label: labels.branchCurrent },
+    { value: 'HEAD', label: labels.branchCurrent },
     ...branches.map((branch) => ({
       value: branch.name,
       label: branch.isHead ? `${branch.name} · HEAD` : branch.name
@@ -67,14 +65,16 @@ export function RepoBar(props: RepoBarProps) {
         disabled={props.loading || props.repos.length === 0}
         options={props.repos.map((repo) => ({ value: repo.key, label: props.repoLabelOf(repo) }))}
         labels={pickerLabels}
-        onChange={(key) => props.onRepoChange(key)}
+        onChange={(key) => {
+          if (key !== props.repoKey) props.onRepoChange(key)
+        }}
       />
       <SearchSelect
         className="branch-picker"
         icon={GitBranch}
         ariaLabel={props.labels.branchSelect}
         value={props.branchFilter}
-        disabled={props.loading || props.branches.length === 0}
+        disabled={props.loading || (props.branches.length === 0 && !props.hasHead)}
         options={branchOptionsOf(props.branches, props.labels)}
         labels={pickerLabels}
         onChange={(branch) => props.onBranchChange(branch)}

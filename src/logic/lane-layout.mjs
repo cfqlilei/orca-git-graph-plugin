@@ -3,8 +3,8 @@ import { LANE_PALETTE_SIZE, REF_COLOR_INDEX, UPSTREAM_COLOR_INDEX } from '../gra
 export const LANE_SLOT_PX = 11
 export const LANE_ROW_PX = 24
 
-export function layoutLanes(commits, { paletteSize = LANE_PALETTE_SIZE, seed, headSha, upstreamSha } = {}) {
-  let active = seed?.active ?? []
+export function layoutLanes(commits, { paletteSize = LANE_PALETTE_SIZE, seed, headSha, upstreamSha, mainlineSha } = {}) {
+  let active = seed?.active ?? (mainlineSha ? [{ reservedFor: mainlineSha }] : [])
   let nextColor = seed?.nextColor ?? 0
   let laneCount = seed?.laneCount ?? 0
 
@@ -22,14 +22,16 @@ export function layoutLanes(commits, { paletteSize = LANE_PALETTE_SIZE, seed, he
 
   const items = commits.map(({ sha, parents }) => {
     const input = active
+    const reservedFor = input[0]?.reservedFor
+    const startsMainline = reservedFor !== undefined && reservedFor === (sha === 'WIP' ? parents[0] : sha)
     const existing = input.findIndex(lane => lane.sha === sha)
-    const laneIndex = existing < 0 ? input.length : existing
-    const incomingColor = input[laneIndex]?.colorIndex
+    const laneIndex = startsMainline ? 0 : existing < 0 ? input.length : existing
+    const incomingColor = input[existing]?.colorIndex
     const colorIndex = parents.length
       ? refColor(sha) ?? incomingColor ?? takeColor()
       : incomingColor ?? REF_COLOR_INDEX
 
-    const output = input.filter(lane => lane.sha !== sha)
+    const output = input.filter((lane, i) => lane.sha !== sha && !(startsMainline && i === 0))
     if (parents.length) {
       output.splice(laneIndex, 0, { sha: parents[0], colorIndex })
       for (let i = 1; i < parents.length; i++) {

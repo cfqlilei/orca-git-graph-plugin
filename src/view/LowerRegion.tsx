@@ -7,7 +7,7 @@
 import { ChevronDown, ChevronRight, List, ListTree, Minus, Plus } from 'lucide-react'
 import { LineStats } from './LineStats'
 import { useMemo } from 'react'
-import type { MouseEvent, ReactElement } from 'react'
+import type { CSSProperties, MouseEvent, ReactElement } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
 import type { statLine } from '../i18n.mjs'
 import { buildFileTree, lineTotals, statusTone } from '../logic/file-tree.mjs'
@@ -159,7 +159,10 @@ export function LowerRegion(props: LowerRegionProps) {
           ) : props.files.status === 'ready' && props.files.files.length === 0 ? (
             <div className="diff-state muted">{props.labels.noFiles}</div>
           ) : (
-            <div className="file-area">
+            <div
+              className="file-area"
+              style={{ '--file-del-width': `${String(totals?.del ?? 0).length + 1}ch` } as CSSProperties}
+            >
               <div className="view-tabs" role="tablist" aria-label={props.labels.fileViewLabel}>
                 <button
                   type="button"

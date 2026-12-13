@@ -188,3 +188,52 @@ test('TC-010 upstream changes the outgoing color only when a first parent exists
   assert.equal(items[1].input[0].colorIndex, -1)
   assert.equal(items[1].output[0].colorIndex, -2)
 })
+
+test('TC-005 mainline reserves the first lane for a later tip and keeps the first-parent chain there', () => {
+  const commits = [c('h', 'a'), c('a', 'base'), c('b', 'p', 's'), c('s', 'base'), c('p', 'base'), c('base')]
+  const { items } = layoutLanes(commits, { mainlineSha: 'b', headSha: 'h' })
+  assert.deepEqual(items.map(item => item.sha), commits.map(commit => commit.sha))
+  assert.deepEqual(items.map(item => item.laneIndex), [1, 1, 0, 2, 0, 0])
+  assert.deepEqual(items.map(item => item.colorIndex), [-1, -1, 0, 1, 0, 0])
+  assert.deepEqual(items.at(-1).input.map(lane => lane.sha), ['base', 'base', 'base'])
+  assert.deepEqual(layoutLanes(commits, { mainlineSha: null }), layoutLanes(commits))
+})
+
+test('TC-005 mainline inherits the incoming branch color when it has already merged', () => {
+  const opts = { mainlineSha: 'b', headSha: 'm', upstreamSha: 'b' }
+  const commits = [c('m', 'a', 'b'), c('a', 'x'), c('b', 'x'), c('x')]
+  const { items } = layoutLanes(commits, opts)
+  assert.deepEqual(items.map(item => item.laneIndex), [1, 1, 0, 0])
+  assert.deepEqual(items.map(item => item.colorIndex), [-1, -1, -2, -2])
+  const { items: roots } = layoutLanes([c('m', 'a', 'b'), c('b'), c('a')], { mainlineSha: 'b', headSha: 'm' })
+  assert.deepEqual(roots.map(item => item.colorIndex), [-1, 0, -1])
+  assert.deepEqual(roots.map(item => item.laneIndex), [1, 0, 0])
+})
+
+test('TC-006 mainline WIP always points at the real HEAD, sharing lane zero only for matching tips', () => {
+  const commits = [c('WIP', 'h'), c('other', 'base'), c('b', 'base'), c('h', 'base'), c('base')]
+  for (const [mainlineSha, expected] of [['h', [0, 1, 2, 0, 0]], ['b', [1, 2, 0, 1, 0]]]) {
+    const opts = { mainlineSha, headSha: 'h', wipSha: 'WIP' }
+    const { lines } = buildGlyphLines(commits, layoutLanes(commits, opts), opts)
+    assert.deepEqual(lines.map(line => line.laneIndex), expected)
+    assert.equal(lines[0].output[expected[0]].sha, 'h')
+    assert.equal(lines[0].colorIndex, lines[3].colorIndex)
+    assert.deepEqual(lines.filter(line => line.isHead).map(line => line.sha), ['h'])
+    assert.equal(lines.filter(line => line.kind === 'wip').length, 1)
+  }
+})
+
+test('TC-009 mainline seeds carry pending reservations and consumed tips across every page break', () => {
+  const commits = [c('WIP', 'm'), c('m', 'a', 'b'), c('a', 'b'), c('b', 'p', 's'), c('s', 'p'), c('p'), c('other')]
+  for (const mainlineSha of ['m', 'b', 'p', 'absent']) {
+    const opts = { mainlineSha, headSha: 'm' }
+    const full = layoutLanes(commits, opts)
+    for (let i = 0; i <= commits.length; i++) {
+      const seed = layoutSeed(layoutLanes(commits.slice(0, i), opts))
+      const empty = layoutLanes([], { seed })
+      const suffix = layoutLanes(commits.slice(i), { headSha: 'm', seed: layoutSeed(empty) })
+      assert.deepEqual(suffix.items, full.items.slice(i))
+      assert.deepEqual(layoutSeed(suffix), layoutSeed(full))
+    }
+  }
+})

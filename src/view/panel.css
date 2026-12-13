@@ -968,7 +968,8 @@ body.rows-resizing * {
 .status {
   font-weight: 600;
   width: 12px;
-  font-size: 11px;
+  font-size: 12px;
+  text-align: center;
   flex: 0 0 auto;
 }
 
@@ -979,7 +980,13 @@ body.rows-resizing * {
   text-overflow: ellipsis;
 }
 
+.file-stat .removed {
+  width: var(--file-del-width);
+  text-align: right;
+}
+
 .file-stat {
+  flex: none;
   color: var(--orca-muted-foreground, #999);
   font-size: 12px;
   white-space: nowrap;
@@ -1078,6 +1085,11 @@ body.rows-resizing * {
 .row-action:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.file-row > .row-actions {
+  width: 56px;
+  justify-content: flex-end;
 }
 
 .row-actions {

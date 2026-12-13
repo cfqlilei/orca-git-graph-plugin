@@ -5,7 +5,8 @@ export interface Strings {
     panelTitle: string
     repoSelectLabel: string
     branchSelectLabel: string
-    branchAll: string
+    mainlineMissing: string
+    historyCursorInvalid: string
     branchCurrent: string
     refreshLabel: string
     searchLabel: string

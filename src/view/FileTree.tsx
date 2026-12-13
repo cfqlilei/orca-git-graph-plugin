@@ -159,7 +159,7 @@ export function FileTree(props: FileTreeProps) {
           )}
           <span className={`status tone-${statusTone(file.status)}`}>{file.status.slice(0, 1)}</span>
         </button>
-        {buttons.length === 0 ? null : <span className="row-actions">{buttons}</span>}
+        {props.actions?.enabled && <span className="row-actions">{buttons}</span>}
       </div>
     )
   }

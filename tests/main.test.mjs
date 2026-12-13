@@ -295,19 +295,14 @@ test('TC-004-1 正常：graph.load 走 git.history，cursor→skip、limit 透�
   assert.equal(page.revision, SHA2)
 })
 
-test('TC-004-1 正常：graph.load 分支过滤解析为完整 ref 名，current 映射为 head', async () => {
+test('TC-004 主线选择不能限制提交历史范围或切换工作区', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'feat', limit: 50 }, ctx)
-  const history = orca.hostCalls.filter((item) => item.method === 'git.history').at(-1)
-  assert.deepEqual(history.params.refs, ['refs/heads/feat'])
-  await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'current', limit: 50 }, ctx)
-  const current = orca.hostCalls.filter((item) => item.method === 'git.history').at(-1)
-  assert.equal(current.params.refs, 'head')
-})
-
-test('TC-004-3 异常：未知分支名报错（不回落为全部分支）', async () => {
-  const orca = await activated({ answers: baseAnswers() })
-  await assert.rejects(() => orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs: 'nope' }, ctx), /nope/)
+  for (const refs of ['feat', 'current', 'all']) {
+    await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '', refs, limit: 50 }, ctx)
+  }
+  const history = orca.hostCalls.filter(item => item.method === 'git.history')
+  assert.deepEqual(history.map(item => item.params.refs), ['all', 'all', 'all'])
+  assert.equal(orca.hostCalls.some(item => item.method === 'git.switchBranch'), false)
 })
 
 test('TC-004-2 边界：搜索在 worker 内本地过滤，hasMore 与 nextCursor 按原始页长推进', async () => {

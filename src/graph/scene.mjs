@@ -38,6 +38,10 @@ function sceneRow(line, y, palette) {
   let target = 0
   for (let i = 0; i < input.length; i++) {
     const lane = input[i]
+    if (lane.reservedFor !== undefined) {
+      if (laneIndex !== 0 || parentCount > 0) target++
+      continue
+    }
     const x = laneX(i)
     if (lane.sha === line.sha) {
       if (i !== laneIndex) {
@@ -62,7 +66,7 @@ function sceneRow(line, y, palette) {
     draw(output[index], `M ${cx} ${cy} H ${x - LANE_SLOT_PX} ${turn} ${x} ${bottom}`)
   }
 
-  if (laneIndex < input.length) draw(input[laneIndex], `M ${cx} ${y} V ${cy}`)
+  if (input[laneIndex]?.sha === line.sha) draw(input[laneIndex], `M ${cx} ${y} V ${cy}`)
   if (parentCount) {
     const start = line.kind === 'wip' ? cy + SCENE_GEOMETRY.nodeRadius : cy
     draw(line, `M ${cx} ${start} V ${bottom}`)

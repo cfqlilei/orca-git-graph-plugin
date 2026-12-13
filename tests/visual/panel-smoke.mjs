@@ -93,6 +93,7 @@ async function makeFixture() {
     await git(dir, 'checkout', 'main')
     await git(dir, 'branch', '-D', `extra-tip-${index}`)
   }
+  await git(dir, 'branch', 'review/isolated', 'v2.9.0')
   await writeFile(join(dir, 'a.txt'), 'hello\ndirty\n')
   // One untracked file: the changes group then holds a modified and an untracked row, which the
   // staging checks need to tell the row actions apart.
@@ -233,11 +234,184 @@ async function serveArtifact(page, scheme) {
   await page.goto(url)
 }
 
-async function showAllBranches(page) {
-  await page.click('[aria-label="Branch"]')
-  await page.fill('.search-select-input', 'All branches')
+async function chooseMainline(page, label, sha) {
+  await page.click('[aria-label="Mainline"]')
+  await page.fill('.search-select-input', label)
+  await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1)
   await page.keyboard.press('Enter')
-  await page.locator('.message-cell', { hasText: 'Tagged release commit' }).waitFor({ timeout: 5000 })
+  await waitForTip(page, sha)
+}
+
+async function waitForTip(page, sha) {
+  await page.waitForFunction(target => {
+    const row = document.querySelector('.table-row.selected')
+    if (row?.dataset.rowSha !== target || document.querySelector('.selected-commit code')?.textContent !== target.slice(0, 7)) return false
+    const visible = row.getBoundingClientRect()
+    return visible.top >= document.querySelector('.table-head').getBoundingClientRect().bottom - 1 &&
+      visible.bottom <= document.querySelector('.upper-body').getBoundingClientRect().bottom + 1
+  }, sha, { timeout: 10000 })
+  await page.waitForSelector('.file-area .file-row', { timeout: 5000 })
+}
+
+async function makePagedFixture(parent) {
+  const dir = join(parent, '.git', 'mainline-fixture')
+  const nested = 'deep/tree/' + 'long-name-'.repeat(14) + '.txt'
+  await mkdir(join(dir, 'deep', 'tree'), { recursive: true })
+  await git(dir, 'init', '-b', 'main')
+  await writeFile(join(dir, nested), 'before\n'.repeat(127))
+  await writeFile(join(dir, 'removed.txt'), 'discard\n'.repeat(12))
+  await writeFile(join(dir, 'short.txt'), 'old\n')
+  await git(dir, 'add', '.')
+  await gitDated(dir, '2026-09-01T10:00:00+08:00', 'commit', '-m', 'Common base')
+  await git(dir, 'checkout', '-b', 'review/older')
+  await writeFile(join(dir, nested), 'after\n')
+  await git(dir, 'rm', 'removed.txt')
+  await writeFile(join(dir, 'added.txt'), 'new\n'.repeat(105))
+  await git(dir, 'add', '.')
+  await gitDated(dir, '2026-10-01T10:00:00+08:00', 'commit', '-m', 'Separate review tip')
+  const tip = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  await git(dir, 'checkout', 'main')
+  const base = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  const history = Array.from({ length: 207 }, (_, index) => {
+    const subject = `History ${index}`
+    return `commit refs/heads/main\ncommitter ${GIT_ENV.GIT_COMMITTER_NAME} <${GIT_ENV.GIT_COMMITTER_EMAIL}> ${1793500000 + index} +0800\ndata ${subject.length}\n${subject}\n${index ? '' : 'from ' + base + '\n'}\n`
+  })
+  const imports = exec('git', ['fast-import', '--quiet'], { cwd: dir, env: { ...process.env, ...GIT_ENV } })
+  imports.child.stdin.end(history.join(''))
+  await imports
+  await writeFile(join(dir, 'head.txt'), 'tip\n')
+  await git(dir, 'add', 'head.txt')
+  await git(dir, 'commit', '-m', 'Actual checked out tip')
+  const head = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  await writeFile(join(dir, nested), 'staged\n')
+  await writeFile(join(dir, 'staged.txt'), 'new\n'.repeat(105))
+  await git(dir, 'add', nested, 'staged.txt')
+  await writeFile(join(dir, 'short.txt'), 'changed\n'.repeat(13))
+  await rm(join(dir, 'removed.txt'))
+  return { dir, tip, head }
+}
+
+async function verifyChangeAlignment(page, scheme, checks, outDir, mode) {
+  for (const view of ['Tree', 'List']) {
+    await page.getByRole('tab', { name: view }).click()
+    await page.waitForSelector(`.view-tabs [aria-label="${view}"][aria-selected="true"]`)
+    const measure = () => page.locator('.file-area .file-row').evaluateAll(rows => rows.map(row => {
+      const textBox = el => {
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        return range.getBoundingClientRect()
+      }
+      const plus = row.querySelector('.added')
+      const minus = row.querySelector('.removed')
+      const status = row.querySelector('.status')
+      const letter = textBox(status)
+      const path = row.querySelector('.file-path')
+      const buttons = [...row.querySelectorAll('.row-action')]
+      return {
+        group: row.closest('.change-group')?.querySelector('.group-head strong').textContent ?? 'history',
+        values: [plus.textContent, minus.textContent, status.textContent],
+        plus: textBox(plus).right,
+        minus: textBox(minus).right,
+        status: status.getBoundingClientRect().right,
+        letterCenter: letter.left + letter.width / 2,
+        sameSize: [plus, minus, status].every(el => getComputedStyle(el).fontSize === '12px'),
+        middle: [plus, minus, status].every(el => {
+          const rect = textBox(el)
+          const bounds = row.getBoundingClientRect()
+          return Math.abs(rect.top + rect.height / 2 - bounds.top - bounds.height / 2) <= 1
+        }),
+        count: buttons.length,
+        actionEdge: buttons.at(-1)?.getBoundingClientRect().right,
+        truncated: path.scrollWidth > path.clientWidth,
+        overflow: row.scrollWidth - row.clientWidth
+      }
+    }))
+    await page.mouse.move(1, 1)
+    const rows = await measure()
+    const same = key => Math.max(...rows.map(row => row[key])) - Math.min(...rows.map(row => row[key])) <= 0.5
+    const wip = mode === 'wip'
+    const expected = wip ? ['+1/-127/M', '+105/-0/A', '+13/-1/M', '+0/-12/D'] : ['+1/-127/M', '+105/-0/A', '+0/-12/D']
+    const stable = []
+    for (const target of wip ? ['Staged changes', 'Changes'] : ['history']) {
+      const index = rows.findIndex(row => row.group === target)
+      if (index < 0) continue
+      const item = page.locator('.file-area .file-row').nth(index)
+      await item.hover()
+      const visibleActions = await item.locator('.row-action').evaluateAll(buttons => buttons.every(button => getComputedStyle(button).opacity === '1'))
+      stable.push(visibleActions && JSON.stringify(await measure()) === JSON.stringify(rows))
+    }
+    checks.push({
+      name: `${scheme} ${mode} ${view} file columns align and stay fixed on hover`,
+      ok: rows.length === expected.length && expected.every(value => rows.some(row => row.values.join('/') === value)) &&
+        same('plus') && same('minus') && same('status') && same('letterCenter') &&
+        rows.some(row => row.truncated) && rows.every(row => row.sameSize && row.middle && row.overflow <= 1) &&
+        (wip ? same('actionEdge') && rows.every(row => row.count === (row.group === 'Staged changes' ? 1 : 2)) :
+          rows.every(row => row.count === 0)) && stable.length === (wip ? 2 : 1) && stable.every(Boolean),
+      detail: { rows, stable }
+    })
+    await page.locator('.lower-region').screenshot({ path: join(outDir, `aligned-${mode}-${view.toLowerCase()}-${scheme}.png`) })
+  }
+}
+
+async function checkPagedMainline(browser, fixture, scheme, checks, outDir) {
+  const { dir, tip, head } = fixture
+  const { createWorkerRouter } = await import(join(repoRoot, 'tests', 'panel-support.mjs'))
+  const router = createWorkerRouter(dir)
+  const page = await browser.newPage({ viewport: { width: 760, height: 1120 }, colorScheme: scheme })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.exposeFunction('__request', (name, input) => router.handler(name, input))
+  await page.addInitScript(() => { window.__seedStorage = { 'layout.regionSplit': 0.55 } })
+  await page.addInitScript(frameStubScript())
+  await serveArtifact(page, scheme)
+  await page.waitForSelector('.table-row.wip.selected')
+  await page.waitForSelector('.change-group .file-row')
+  await verifyChangeAlignment(page, scheme, checks, outDir, 'wip')
+  const outside = await page.locator(`[data-row-sha="${tip}"]`).count()
+  await page.fill('input.search', 'Actual checked out tip')
+  await page.waitForFunction(() => document.querySelectorAll('.table-row').length === 1)
+  const start = router.hostCalls.length
+  await chooseMainline(page, 'review/older', tip)
+  const history = router.hostCalls.slice(start).filter(call => call.method === 'git.history').map(call => call.params)
+  const reveal = await page.evaluate(({ head, tip }) => {
+    const rows = [...document.querySelectorAll('.table-row')]
+    const lane = sha => Number(rows.find(row => row.dataset.rowSha === sha)?.querySelector('.graph-cell circle')?.getAttribute('cx'))
+    return {
+      selected: document.querySelector('.table-row.selected')?.dataset.rowSha,
+      wip: rows.filter(row => row.classList.contains('wip')).length,
+      targetLane: lane(tip),
+      wipLane: lane('WIP'),
+      headLane: lane(head),
+      index: rows.findIndex(row => row.dataset.rowSha === tip),
+      top: document.querySelector('.upper-body').scrollTop,
+      search: document.querySelector('input.search').value
+    }
+  }, { head, tip })
+  checks.push({
+    name: `${scheme} selecting an older unmerged mainline loads the next page and reveals its actual tip`,
+    ok: !outside && reveal.selected === tip && reveal.index > 200 && reveal.top > 0 && reveal.search === '' &&
+      reveal.wip === 1 && reveal.targetLane === 11 && reveal.wipLane === reveal.headLane && reveal.headLane > 11 &&
+      history.length >= 2 && history.every(query => query.refs === 'all') && history.some(query => query.skip === 200),
+    detail: { reveal, history: history.map(({ skip, limit, refs }) => ({ skip, limit, refs })) }
+  })
+  await page.screenshot({ path: join(outDir, `paged-mainline-${scheme}.png`) })
+  await verifyChangeAlignment(page, scheme, checks, outDir, 'history')
+  await page.locator('.table-row.wip .message-cell').click()
+  await page.waitForSelector('.table-row.wip.selected')
+  await page.waitForSelector('.change-group .file-row')
+  await chooseMainline(page, 'Current branch (HEAD)', head)
+  const main = await page.evaluate(() => ({
+    lane: document.querySelector('.table-row.selected .graph-cell circle').getAttribute('cx'),
+    path: document.querySelector('.file-open')?.title,
+    mainline: document.querySelector('[aria-label="Mainline"] .search-select-value').textContent
+  }))
+  checks.push({
+    name: `${scheme} switch back to actual HEAD selects the commit and does not checkout`,
+    ok: main.lane === '11' && main.path === 'head.txt' && main.mainline === 'Current branch (HEAD)' && !errors.length &&
+      (await git(dir, 'rev-parse', 'HEAD')).trim() === head && (await git(dir, 'branch', '--show-current')).trim() === 'main',
+    detail: { main, errors }
+  })
+  await page.close()
 }
 
 /**
@@ -278,6 +452,7 @@ await mkdir(outDir, { recursive: true })
 const fixture = await makeFixture()
 try {
   const request = await makeRouter(fixture)
+  const pagedFixture = await makePagedFixture(fixture)
   const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true })
   const results = []
   const checks = []
@@ -352,6 +527,7 @@ try {
     })
     const initial = await page.evaluate(() => ({
       branch: document.querySelector('.branch-picker .search-select-value')?.textContent,
+      selected: document.querySelector('.table-row.selected')?.dataset.rowSha,
       graph: document.querySelector('.graph-cell').clientWidth,
       max: Number(document.querySelectorAll('.col-resize')[1].getAttribute('aria-valuemax')),
       extraTools: document.querySelectorAll('.toolbar .toggle, .toolbar select, .toolbar .search-field ~ *').length,
@@ -370,18 +546,22 @@ try {
         }
       })
     }))
-    const [wip, head, merge, feature, fork, root] = initial.rows
+    const [wip, head, merge, feature, fork, root] = [
+      'WIP', 'Release [ready]', 'Merge feature branch', 'Feature work on a long branch', 'Mainline second commit', 'Initial commit'
+    ].map(message => initial.rows.find(row => row.message === message))
     const mainColor = scheme === 'dark' ? 'rgb(55, 148, 255)' : 'rgb(0, 122, 204)'
     checks.push({
-      name: `${scheme} current branch shows only HEAD history with WIP, native nodes and a left-aligned first parent`,
+      name: `${scheme} default mainline shows complete history with WIP, native nodes and a left-aligned first parent`,
       ok: initial.branch === 'Current branch (HEAD)' && !initial.extraTools && !initial.dimmed &&
-        initial.graph === 132 && initial.max === 132 && initial.rows.length === 6 && initial.rows.every(row => row.height === 24) &&
+        initial.graph === 132 && initial.max > 132 && initial.selected === 'WIP' &&
+        initial.rows.length === 24 && initial.rows.every(row => row.height === 24) &&
+        ['Extra tip 9', 'Tagged release commit', 'Remote tracking commit'].every(message => initial.rows.some(row => row.message === message)) &&
         [wip, head, merge, fork, root].every(row => row.x === 11) &&
         wip.message === 'WIP' && wip.fills[0] === 'none' && wip.stroke === mainColor &&
         head.message === 'Release [ready]' && head.radii === '6.5,1.5' && head.fills[0] === mainColor &&
         merge.message === 'Merge feature branch' && merge.radii === '4.5,2' && merge.fills[0] === mainColor &&
         [head, merge].every(row => row.fills[1] !== row.fills[0] && row.fills[1] !== 'none') &&
-        feature.message === 'Feature work on a long branch' && feature.x === 22 &&
+        feature.message === 'Feature work on a long branch' && feature.x > 11 && feature.x % 11 === 0 &&
         fork.message === 'Mainline second commit' && root.message === 'Initial commit' &&
         [feature, fork, root].every(row => row.radii === '3.5' && row.fills[0] !== 'none'),
       detail: initial
@@ -397,7 +577,7 @@ try {
     })
     await page.fill('input.search', '')
     await page.waitForSelector('.table-row.wip')
-    await showAllBranches(page)
+    await page.locator('.message-cell', { hasText: 'Tagged release commit' }).waitFor({ timeout: 5000 })
     // Footer location strip (DP-20261201-01): the path row carries the focused workspace root and a
     // copy button; the remote toggle opens the address row. The copy button follows the text
     // instead of being pinned to the row's right edge — measured on the remote row, whose short
@@ -762,7 +942,7 @@ try {
     })
     checks.push({
       name: `${scheme} all branches retain native node sizes and 24px rows`,
-      ok: connector.rows.length > initial.rows.length && connector.rows.every(row =>
+      ok: connector.rows.length === initial.rows.length && connector.rows.every(row =>
         Math.abs(row.rowHeight - 24) <= 0.5 &&
         row.circle?.diameter === (row.isHead ? 13 : row.message === 'Merge feature branch' ? 9 : 7) &&
         row.circle.ring === row.hasWipBadge && (!row.hasWipBadge || row.circle.stroke === 1.5)),
@@ -2049,7 +2229,7 @@ try {
     })
     const repoSwitchState = await page.evaluate(() => ({
       repoValue: document.querySelector('[aria-label="Repository"] .search-select-value')?.textContent ?? '',
-      branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? '',
+      branchValue: document.querySelector('[aria-label="Mainline"] .search-select-value')?.textContent ?? '',
       messages: [...document.querySelectorAll('.message-cell')].map((cell) => cell.textContent)
     }))
     await page.click('[aria-label="Repository"]')
@@ -2071,9 +2251,10 @@ try {
         !repoSwitchState.messages.includes('Merge feature branch'),
       detail: repoSwitchState
     })
-    await page.click('[aria-label="Branch"]')
+    await page.click('[aria-label="Mainline"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
-    const branchOptionCount = await page.locator('.search-select-option').count()
+    const options = await page.locator('.search-select-option').allTextContents()
+    const reviewSha = (await git(fixture, 'rev-parse', 'review/isolated')).trim()
     // Branch picker width (toolbar width token): 250px on trigger and panel.
     const branchPickerWidths = await page.evaluate(() => {
       const picker = document.querySelector('.search-select.branch-picker')
@@ -2089,31 +2270,38 @@ try {
       ok: branchPickerWidths.trigger === 250 && branchPickerWidths.panel === 250,
       detail: branchPickerWidths
     })
-    await page.fill('.search-select-input', 'main')
-    await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
-    const filteredBranch = (await page.locator('.search-select-option').allTextContents())[0] ?? ''
+    await page.fill('.search-select-input', 'review/isolated')
+    await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1)
+    const filteredBranch = await page.locator('.search-select-option').textContent()
     await page.keyboard.press('Enter')
-    await page.waitForFunction(() => document.querySelector('.branch-picker .search-select-value')?.textContent.includes('main') &&
-      document.querySelectorAll('.table-row').length === 5 && !document.querySelector('.table-row.wip'))
-    const focusState = await page.evaluate(() => ({
-      highlighted: [...document.querySelectorAll('.table-row.highlighted')].map((row) => row.dataset.rowSha),
-      dimmed: [...document.querySelectorAll('.table-row.dimmed')].map((row) => row.dataset.rowSha),
-      wipRows: [...document.querySelectorAll('.refs-cell .badge')].filter((badge) => badge.textContent === 'WIP').length,
-      readFailed: [...document.querySelectorAll('.notice.danger')].some((notice) => notice.textContent.includes('Read failed')),
-      branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? ''
-    }))
+    await waitForTip(page, reviewSha)
+    const focusState = await page.evaluate(({ headSha, reviewSha }) => {
+      const rows = [...document.querySelectorAll('.table-row')]
+      const x = sha => Number(rows.find(row => row.dataset.rowSha === sha)?.querySelector('.graph-cell circle')?.getAttribute('cx'))
+      return {
+        marked: document.querySelectorAll('.table-row.highlighted, .table-row.dimmed').length,
+        wipRows: document.querySelectorAll('.table-row.wip').length,
+        messages: rows.map(row => row.classList.contains('wip') ? 'WIP' : row.querySelector('.message-cell').textContent),
+        head: x(headSha),
+        wip: x('WIP'),
+        tip: x(reviewSha),
+        root: Number(rows.at(-1).querySelector('.graph-cell circle').getAttribute('cx')),
+        readFailed: [...document.querySelectorAll('.notice.danger')].some(notice => notice.textContent.includes('Read failed')),
+        branchValue: document.querySelector('[aria-label="Mainline"] .search-select-value').textContent,
+        detailPath: document.querySelector('.file-open')?.title
+      }
+    }, { headSha, reviewSha })
     checks.push({
-      name: `${scheme} branch picker filters and loads a concrete branch`,
-      ok:
-        branchOptionCount === 4 &&
-        filteredBranch.includes('main') &&
-        focusState.highlighted.length === 0 &&
-        focusState.dimmed.length === 0 &&
-        focusState.wipRows === 0 &&
-        focusState.readFailed === false &&
-        focusState.branchValue.includes('main'),
-      detail: { branchOptionCount, filteredBranch, ...focusState }
+      name: `${scheme} mainline picker pins a local branch without filtering or moving WIP off HEAD`,
+      ok: options.length === 4 && options[0] === 'Current branch (HEAD)' && !options.includes('All branches') &&
+        ['main', 'feature/very-long-branch-name-for-refs-cell', 'review/isolated'].every(name => options.some(label => label.startsWith(name))) &&
+        filteredBranch.includes('review/isolated') && focusState.branchValue === 'review/isolated' &&
+        focusState.tip === 11 && focusState.root === 11 && focusState.head > 11 && focusState.wip === focusState.head &&
+        focusState.wipRows === 1 && !focusState.marked && !focusState.readFailed && focusState.detailPath === 'extra-9.txt' &&
+        JSON.stringify(focusState.messages) === JSON.stringify(initial.rows.map(row => row.message)),
+      detail: { options, filteredBranch, ...focusState }
     })
+    await page.screenshot({ path: join(outDir, `selected-mainline-${scheme}.png`) })
     const focusOpacity = await page.evaluate(() => {
       const effectiveOpacity = (el) => {
         let value = 1
@@ -2150,7 +2338,7 @@ try {
     })
     checks.push({
       name: `${scheme} selected branch keeps every lane and message fully visible`,
-      ok: focusOpacity.length === 5 &&
+      ok: focusOpacity.length === initial.rows.length &&
         focusOpacity.every(row => row.graph.length && row.graph.every(path => path.effective === 1 && path.own === 1)) &&
         focusOpacity.every(row => row.text.length && row.text.every(cell => cell.effective === 1)) &&
         focusOpacity.some(row => row.connector.bridge !== null) &&
@@ -2440,6 +2628,7 @@ try {
     checks.push({ name: `${scheme} panel console`, ok: consoleErrors.length === 0, detail: consoleErrors })
     results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, ...stats, consoleErrors })
     await page.close()
+    await checkPagedMainline(browser, pagedFixture, scheme, checks, outDir)
   }
   await browser.close()
   // Scrollbar checks (DP-20261202-02, TC-002): a dedicated instance without Playwright's default
@@ -2464,7 +2653,7 @@ try {
       page.on('pageerror', (error) => consoleErrors.push(String(error)))
       await serveArtifact(page, scheme)
       await page.waitForSelector('.table-row', { timeout: 15000 })
-      await showAllBranches(page)
+      await page.locator('.message-cell', { hasText: 'Tagged release commit' }).waitFor({ timeout: 5000 })
       // Park the pointer on the page padding before anything else: the resting screenshot must be
       // taken before any pointer interaction over the scroll body, otherwise a hover paint left by
       // an earlier gesture sticks (headless Chromium only repaints the scrollbar on forced state).

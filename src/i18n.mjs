@@ -6,8 +6,9 @@ const EN = {
   ui: {
     panelTitle: 'Git Graph',
     repoSelectLabel: 'Repository',
-    branchSelectLabel: 'Branch',
-    branchAll: 'All branches',
+    branchSelectLabel: 'Mainline',
+    mainlineMissing: 'The selected mainline commit is unavailable.',
+    historyCursorInvalid: 'The history cursor did not advance.',
     branchCurrent: 'Current branch (HEAD)',
     refreshLabel: 'Refresh',
     searchLabel: 'Search',
@@ -144,8 +145,9 @@ const ZH = {
   ui: {
     panelTitle: 'Git 分支图',
     repoSelectLabel: '仓库',
-    branchSelectLabel: '分支',
-    branchAll: '全部分支',
+    branchSelectLabel: '主线分支',
+    mainlineMissing: '主线不可用，无法定位提交。',
+    historyCursorInvalid: '历史分页游标未前进。',
     branchCurrent: '当前分支（HEAD）',
     refreshLabel: '刷新',
     searchLabel: '搜索',

@@ -25,7 +25,9 @@ import {
   branchLookupOf,
   filterRowsBySearch,
   graphWidthOf,
+  headShaOf,
   layoutInputOf,
+  mainlineShaOf,
   refsCellOf,
   refsLinkOf,
   wipVisibleOf
@@ -96,14 +98,13 @@ export function App(props: AppProps) {
   }, [state.selectedSha])
   const theme = useMemo(() => paletteFor(state.theme), [state.theme])
   const compiled = useMemo(() => compileSearch(state.search), [state.search])
-  const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-  // The WIP row only rides a window that still contains the newest page (REQ-008); a concrete
-  // branch window is anchored at that branch's tip, so the working tree has no row there.
-  const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha, state.branchFilter)
+  const headSha = headShaOf(state)
+  const mainlineSha = mainlineShaOf(state)
+  const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
   const layout = useMemo(
-    () => layoutLanes(flow, { headSha, upstreamSha: state.upstreamSha, seed: state.windowSeed ?? undefined }),
-    [flow, headSha, state.upstreamSha, state.windowSeed]
+    () => layoutLanes(flow, { headSha, mainlineSha, upstreamSha: state.upstreamSha, seed: state.windowSeed ?? undefined }),
+    [flow, headSha, mainlineSha, state.upstreamSha, state.windowSeed]
   )
   const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP', headSha }), [flow, layout, headSha])
   // Lane color of one rendered line: the node circle color of that row — every row's connector and
@@ -384,6 +385,19 @@ export function App(props: AppProps) {
     }
   }
 
+  const revealedMainline = useRef<PanelState['mainlineReveal']>(null)
+  useLayoutEffect(() => {
+    const request = state.mainlineReveal
+    const el = upperBodyRef.current
+    if (!el || state.loading || !request || request === revealedMainline.current || request.sha !== state.selectedSha) return
+    const row = el.querySelector<HTMLElement>(`[data-row-sha="${CSS.escape(request.sha)}"]`)
+    if (!row) return
+    revealedMainline.current = request
+    anchorRef.current = null
+    const bounds = row.getBoundingClientRect()
+    el.scrollTop += bounds.top - el.getBoundingClientRect().top - (el.clientHeight - bounds.height) / 2
+  }, [state.mainlineReveal, state.selectedSha, state.loading, state.upperCollapsed])
+
   useLayoutEffect(() => {
     const el = upperBodyRef.current
     if (el === null) {
@@ -447,6 +461,7 @@ export function App(props: AppProps) {
         repos={state.repos}
         repoKey={state.repoKey}
         branches={state.branchList}
+        hasHead={headSha !== null}
         branchFilter={state.branchFilter}
         loading={state.loading}
         actionBusy={state.actionBusy}
@@ -454,7 +469,6 @@ export function App(props: AppProps) {
         labels={{
           repoSelect: t.ui.repoSelectLabel,
           branchSelect: t.ui.branchSelectLabel,
-          branchAll: t.ui.branchAll,
           branchCurrent: t.ui.branchCurrent,
           optionSearchPlaceholder: t.ui.optionSearchPlaceholder,
           optionNoMatch: t.ui.optionNoMatch,

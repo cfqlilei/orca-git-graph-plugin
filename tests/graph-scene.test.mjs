@@ -120,3 +120,45 @@ test('TC-005-1 正常：源码与类型声明零 continuesBelow / ARM_LEFT / ARM
   }
   assert.deepEqual(offenders, [], `仍有残留：${offenders.join('; ')}`)
 })
+
+function pinnedScene(commits, mainlineSha, headSha = 'h') {
+  const layout = layoutLanes(commits, { headSha, mainlineSha })
+  const { lines } = buildGlyphLines(commits, layout, { wipSha: 'WIP', headSha })
+  return sceneOf(lines, palette)
+}
+
+test('TC-005 mainline reservation is invisible before the tip and never produces incoming ink', () => {
+  const commits = [c('h', 'x'), c('x', 'root'), c('b', 'root'), c('root')]
+  const { rows } = pinnedScene(commits, 'b')
+  assert.deepEqual(rows.map(row => row.circles[0].cx), [22, 22, 11, 11])
+  assert.deepEqual(rows[0].paths.map(path => path.d), ['M 22 12 V 24'])
+  assert.ok(rows[1].paths.every(path => path.d.startsWith('M 22 ')))
+  assert.deepEqual(rows[2].paths.map(path => path.d), ['M 22 48 V 72', 'M 11 60 V 72'])
+  const missing = pinnedScene([c('h'), c('x')], 'absent')
+  assert.deepEqual(missing.rows.map(row => row.paths), [[], []])
+  assert.deepEqual(missing.rows.map(row => row.circles[0].cx), [22, 22])
+})
+
+test('TC-005 mainline duplicate incoming paths bend to the one selected node without a fake vertical', () => {
+  const { rows } = pinnedScene([c('h', 'a', 'b'), c('a', 'b'), c('b', 'r'), c('r')], 'b')
+  assert.deepEqual(rows[2].circles.map(node => node.cx), [11])
+  assert.deepEqual(rows[2].paths.map(path => path.d), [
+    'M 22 48 A 11 11 0 0 1 11 60 H 11',
+    'M 33 48 A 11 11 0 0 1 22 60 H 11',
+    'M 11 60 V 72'
+  ])
+  assert.deepEqual(rows[2].paths.slice(0, 2).map(path => path.color), [palette.ref, palette.lane[0]])
+  assert.equal(rows[3].circles[0].cx, 11)
+})
+
+test('TC-006 mainline WIP and HEAD render at the same x even if an unrelated commit intervenes', () => {
+  const commits = [c('WIP', 'h'), c('b', 'r'), c('h', 'r'), c('r')]
+  for (const [target, x] of [['h', 11], ['b', 22]]) {
+    const { rows } = pinnedScene(commits, target)
+    assert.deepEqual(rows[0].paths.map(path => path.d), [`M ${x} 15.5 V 24`])
+    assert.ok(rows[1].paths.some(path => path.d === `M ${x} 24 V 48`))
+    assert.equal(rows[2].circles[0].cx, x)
+    assert.equal(rows[2].circles[0].r, 6.5)
+    assert.equal(rows[3].circles[0].cx, 11)
+  }
+})

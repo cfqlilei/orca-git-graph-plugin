@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   autofitRowsOf,
-  branchFocusOf,
+  mainlineShaOf,
   branchLookupOf,
   filterRowsBySearch,
   graphContentWidth,
@@ -117,35 +117,24 @@ test('TC-009 附带：layoutInputOf 在 WIP 可见时置顶虚拟提交，wipVis
     commits[0]
   ])
   assert.deepEqual(layoutInputOf(commits, { wipVisible: false, headSha: 'h1' }), commits)
-  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, 'h1', 'all'), true)
-  assert.equal(wipVisibleOf({ files: [], summary: { add: 0, mod: 0, del: 0 } }, 'h1', 'all'), false)
-  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, null, 'all'), false)
-  assert.equal(wipVisibleOf(null, 'h1', 'all'), false)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, 'h1'), true)
+  assert.equal(wipVisibleOf({ files: [], summary: { add: 0, mod: 0, del: 0 } }, 'h1'), false)
+  assert.equal(wipVisibleOf({ files: [{}], summary: { add: 0, mod: 0, del: 0 } }, null), false)
+  assert.equal(wipVisibleOf(null, 'h1'), false)
 })
 
-// ---- DP-20261201-03 (REQ-002 / REQ-004): the branch filter is the one focus source ----
-
-test('TC-014-1 正常：branchFocusOf 只为命中列表的具体分支返回 tip', () => {
-  const branches = [
-    { name: 'main', sha: 'h1' },
-    { name: 'feature', sha: 'f1' }
-  ]
-  assert.deepEqual(branchFocusOf('feature', branches), { name: 'feature', sha: 'f1' })
-  assert.equal(branchFocusOf('main', branches).sha, 'h1', 'HEAD 分支同样是具体分支聚焦')
-  assert.equal(branchFocusOf('all', branches), null, '全部分支档不聚焦')
-  assert.equal(branchFocusOf('current', branches), null, '当前分支档不聚焦')
-  assert.equal(branchFocusOf('missing', branches), null, '列表未命中的分支不聚焦')
-  assert.equal(branchFocusOf('feature', []), null, '空列表不聚焦')
-  assert.equal(branchFocusOf('feature', [{ name: 'feature' }]), null, '缺 sha 不兜底')
-})
-
-test('TC-014-2 边界：wipVisibleOf 只在 all/current 档显示 WIP', () => {
-  const wip = { files: [{}], summary: { add: 0, mod: 0, del: 0 } }
-  assert.equal(wipVisibleOf(wip, 'h1', 'all'), true)
-  assert.equal(wipVisibleOf(wip, 'h1', 'current'), true)
-  assert.equal(wipVisibleOf(wip, 'h1', 'feature'), false, '具体分支档隐藏 WIP')
-  assert.equal(wipVisibleOf(wip, 'h1', 'main'), false, '命中 HEAD 的具体分支同样隐藏 WIP')
-  assert.equal(wipVisibleOf({ files: [] }, 'h1', 'feature'), false)
+test('TC-003 主线选择区分真实分支名、游离 HEAD 和无效名称', () => {
+  const state = {
+    repos: [{ key: '', head: 'h1' }, { key: 'sub', head: 'sub-h' }],
+    repoKey: 'sub',
+    search: '',
+    branchList: [{ name: 'all', sha: 'aa' }, { name: 'current', sha: 'cc' }, { name: 'f/b', sha: 'fb' }]
+  }
+  for (const [branchFilter, expected] of [['HEAD', 'sub-h'], ['all', 'aa'], ['current', 'cc'], ['f/b', 'fb'], ['gone', null]]) {
+    assert.equal(mainlineShaOf({ ...state, branchFilter }), expected)
+    assert.equal(mainlineShaOf({ ...state, branchFilter, search: 'fix' }), null)
+  }
+  assert.equal(mainlineShaOf({ ...state, repoKey: null, branchFilter: 'HEAD' }), null)
 })
 
 test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，grow 模式按字符上限省略', () => {

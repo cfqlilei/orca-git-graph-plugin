@@ -18,7 +18,7 @@ export const PERSIST_KEYS = [
 
 /** Column ids the visibility toggle knows; every other id is ignored. */
 const TOGGLEABLE_COLUMNS = new Set(['changes'])
-const DEFAULT_BRANCH_FILTER = 'current'
+const DEFAULT_BRANCH_FILTER = 'HEAD'
 
 /** Allowed file-area views. */
 const FILE_VIEWS = new Set(['tree', 'list'])
@@ -31,32 +31,38 @@ function idleFiles() {
   return { status: 'idle', files: [], summary: null, error: null }
 }
 
-function sessionResetFields() {
+function historyResetFields() {
   return {
-    repos: [],
-    repoKey: null,
-    branchList: [],
-    upstreamSha: null,
-    branchFilter: DEFAULT_BRANCH_FILTER,
     commits: [],
     blocks: [],
     windowSeed: null,
     hasMoreOlder: false,
     loadingKind: null,
-    wip: null,
-    loading: false,
-    error: null,
-    // A write action and its notice belong to the workspace session, not to the panel.
-    actionBusy: false,
-    actionNotice: null,
     search: '',
     selectedSha: null,
+    mainlineReveal: null,
     expandedRefsSha: null,
     revealedSha: null,
     files: idleFiles(),
     selectedFile: null,
     openError: null,
-    collapsedDirs: new Set(),
+    collapsedDirs: new Set()
+  }
+}
+
+function sessionResetFields() {
+  return {
+    ...historyResetFields(),
+    repos: [],
+    repoKey: null,
+    branchList: [],
+    upstreamSha: null,
+    branchFilter: DEFAULT_BRANCH_FILTER,
+    wip: null,
+    loading: false,
+    error: null,
+    actionBusy: false,
+    actionNotice: null,
     folderWorkspace: false,
     workspacePath: null,
     remoteUrl: null,
@@ -132,16 +138,12 @@ export function reduce(state, action) {
     case 'repoSwitch':
       return {
         ...state,
+        ...historyResetFields(),
         repoKey: action.repoKey,
+        branchList: [],
         upstreamSha: null,
         branchFilter: DEFAULT_BRANCH_FILTER,
-        search: '',
-        selectedSha: null,
-        expandedRefsSha: null,
-        files: idleFiles(),
-        selectedFile: null,
-        openError: null,
-        collapsedDirs: new Set()
+        wip: null
       }
     case 'repoLoaded':
       return { ...state, repoKey: action.repoKey, branchList: action.branchList, upstreamSha: action.upstreamSha ?? null }
@@ -149,6 +151,7 @@ export function reduce(state, action) {
       return {
         ...state,
         selectedSha: null,
+        mainlineReveal: null,
         files: idleFiles(),
         selectedFile: null,
         openError: null,
@@ -166,6 +169,7 @@ export function reduce(state, action) {
         commits: action.commits,
         hasMoreOlder: action.hasMoreOlder === true,
         windowSeed: action.windowSeed ?? null,
+        mainlineReveal: action.resetView && action.revealSha ? { sha: action.revealSha } : null,
         loadingKind: null
       }
       if (action.resetView === true) {
@@ -178,21 +182,7 @@ export function reduce(state, action) {
     case 'wipLoaded':
       return { ...state, wip: action.wip }
     case 'branchSwitch':
-      // A branch anchor restarts the session: the previous filter's search, selection, lower
-      // region and expanded refs row do not belong to the new branch's window. The repository,
-      // its branch list and the layout memory stay (the pickers still need them).
-      return {
-        ...state,
-        branchFilter: action.branch,
-        search: '',
-        selectedSha: null,
-        expandedRefsSha: null,
-        revealedSha: null,
-        files: idleFiles(),
-        selectedFile: null,
-        openError: null,
-        collapsedDirs: new Set()
-      }
+      return { ...state, ...historyResetFields(), branchFilter: action.branch }
     case 'loading':
       return { ...state, loading: action.loading }
     case 'error':
@@ -226,6 +216,7 @@ export function reduce(state, action) {
       return {
         ...state,
         selectedSha: action.sha,
+        mainlineReveal: state.mainlineReveal?.sha === action.sha ? state.mainlineReveal : null,
         selectSeq: state.selectSeq + 1,
         revealedSha: null,
         files: { status: 'loading', files: [], summary: null, error: null },
@@ -243,7 +234,7 @@ export function reduce(state, action) {
       return { ...state, expandedRefsSha: state.expandedRefsSha === action.sha ? null : action.sha }
     // ---- search ----
     case 'searchInput':
-      return { ...state, search: action.value }
+      return { ...state, search: action.value, mainlineReveal: null }
     // ---- lower region ----
     case 'filesLoading':
       return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, openError: null }

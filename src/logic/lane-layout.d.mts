@@ -12,16 +12,18 @@ interface Lane {
   colorIndex: number
 }
 
+type LaneSlot = Lane | { reservedFor: string }
+
 export interface LaneSeed {
-  active: Lane[]
+  active: LaneSlot[]
   nextColor: number
   laneCount: number
 }
 
 export interface LaneItem extends Lane {
   laneIndex: number
-  input: Lane[]
-  output: Lane[]
+  input: LaneSlot[]
+  output: LaneSlot[]
 }
 
 export interface LaneLayout {
@@ -39,7 +41,7 @@ export interface GlyphLine extends LaneItem {
 
 export declare function layoutLanes(
   commits: LaneCommit[],
-  opts?: { paletteSize?: number, seed?: LaneSeed, headSha?: string | null, upstreamSha?: string | null }
+  opts?: { paletteSize?: number, seed?: LaneSeed, headSha?: string | null, upstreamSha?: string | null, mainlineSha?: string | null }
 ): LaneLayout
 
 export declare function layoutSeed(layout: LaneLayout): LaneSeed

@@ -105,15 +105,12 @@ export function SearchSelect(props: SearchSelectProps) {
     setOpen(true)
   }
 
-  /** Commit one option through the caller's value callback; a repeat press just closes. */
   function choose(option: SearchSelectOption | undefined): void {
     if (option === undefined) {
       return
     }
     setOpen(false)
-    if (option.value !== props.value) {
-      props.onChange(option.value)
-    }
+    props.onChange(option.value)
   }
 
   /** Filter input change: the filtered list restarts with no active option. */

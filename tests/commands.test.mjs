@@ -256,20 +256,17 @@ test('TC-006-3 异常：坏 SHA 报错（宿主拒绝，不兜底）', async () 
   await assert.rejects(() => call('commit.files', { repoKey: '', sha: bad }))
 })
 
-test('正常：refs 限定（all / current / 指定分支）', async () => {
+test('TC-004 未合并分支与主线共同显示且保持拓扑顺序', async () => {
   const { repo, shas } = await buildForkMerge()
+  await git(repo, 'checkout', '-b', 'isolated', shas.c1)
+  const isolated = await commitFile(repo, 'isolated.txt', 'new', 'isolated')
+  await git(repo, 'checkout', 'main')
   const { call } = await handlersFor(repo)
-  // refs 'feat': newest is c2
-  const featPage = await call('graph.load', { repoKey: '', refs: 'feat', limit: 100 })
-  assert.equal(featPage.commits[0].sha, shas.c2)
-  assert.equal(featPage.commits.length, 2)
-  // current (HEAD=main): newest is the merge
-  const curPage = await call('graph.load', { repoKey: '', refs: 'current', limit: 100 })
-  assert.equal(curPage.commits[0].sha, shas.merge)
-  assert.equal(curPage.commits.length, 4)
-  // all (default): every ref
-  const allPage = await call('graph.load', { repoKey: '', limit: 100 })
-  assert.equal(allPage.commits.length, 4)
+  const page = await call('graph.load', { repoKey: '', limit: 100 })
+  const order = page.commits.map(commit => commit.sha)
+  assert.deepEqual(order, (await git(repo, 'log', '--topo-order', '--all', '--format=%H')).trim().split('\n'))
+  assert.ok(order.includes(isolated) && order.includes(shas.merge))
+  assert.equal((await git(repo, 'rev-parse', 'HEAD')).trim(), shas.merge)
 })
 
 test('正常：搜索 message/author 字段组合、大小写开关', async () => {

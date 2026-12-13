@@ -1,4 +1,5 @@
 // TS-side declarations for state/select.mjs (panel selectors, REQ-005 / REQ-007 / REQ-009).
+import type { PanelState } from './store.mjs'
 import type { CompiledSearch } from '../logic/search-matcher.mjs'
 import type { BadgeFlags, BranchMeta, RefEntry } from '../logic/refs-cell.mjs'
 
@@ -66,15 +67,10 @@ export declare function layoutInputOf(
   ctx: { wipVisible: boolean; headSha: string | null }
 ): Array<{ sha: string; parents: string[]; refs: string[] }>
 
-export declare function branchFocusOf(
-  branchFilter: string,
-  branchList: Array<{ name: string; sha?: string | null }>
-): { name: string; sha: string } | null
+export declare function headShaOf(state: PanelState): string | null
 
-export declare function wipVisibleOf(
-  wip: { files: unknown[] } | null,
-  headSha: string | null,
-  branchFilter: string
-): boolean
+export declare function mainlineShaOf(state: PanelState): string | null
+
+export declare function wipVisibleOf(wip: { files: unknown[] } | null, headSha: string | null): boolean
 
 export declare function messageTextOf(message: string, opts: { fitWidth: number | null }): string

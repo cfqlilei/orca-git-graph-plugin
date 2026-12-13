@@ -42,6 +42,6 @@ export declare function loadGraphInput(params: {
   repoKey: string
   cursor: number
   limit: number
-  branch: string
+  includeStatistics?: boolean
   search?: { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> }
 }): Record<string, unknown>
