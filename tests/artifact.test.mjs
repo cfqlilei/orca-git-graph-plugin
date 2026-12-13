@@ -205,3 +205,8 @@ test('TC-001：顶部工具栏静止与悬停使用宿主输入色的 45% 和 80
   assert.match(css, /\.toolbar>:is\(button,input,select\),\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
   assert.match(css, /:enabled:hover:not\(\.active\)\{background:color-mix\(in srgb,var\(--orca-input\) 80%,transparent\)/)
 })
+
+test('TC-001：仓库与分支选择器箭头靠右对齐', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  assert.match(html, /\.search-select-caret\{[^}]*margin-left:auto[;}]/, '选择器箭头应使用自动左外边距')
+})

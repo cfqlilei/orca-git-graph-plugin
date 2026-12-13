@@ -1863,16 +1863,41 @@ try {
     await page.waitForFunction(() => document.querySelector('.commit-box button.commit-submit')?.disabled === true, undefined, { timeout: 5000 })
     await page.mouse.move(1, 1)
     const caretGeometry = await page.evaluate(() =>
-      [...document.querySelectorAll('.search-select-caret')].map((caret) => ({
-        fontSize: getComputedStyle(caret).fontSize,
-        ariaHidden: caret.getAttribute('aria-hidden')
-      }))
+      [...document.querySelectorAll('.search-select-trigger')].map((trigger) => {
+        const caret = trigger.querySelector('.search-select-caret')
+        const label = trigger.querySelector('.search-select-value')
+        const original = label.textContent
+        const measure = (text) => {
+          label.textContent = text
+          const left = trigger.getBoundingClientRect().left + trigger.clientLeft
+          const arrow = caret.getBoundingClientRect()
+          const value = label.getBoundingClientRect()
+          return {
+            start: value.left - left,
+            end: left + trigger.clientWidth - arrow.right,
+            gap: arrow.left - value.right,
+            width: arrow.width,
+            clipped: label.scrollWidth > label.clientWidth
+          }
+        }
+        const short = measure('main')
+        const long = measure('feature/' + 'long-name-'.repeat(10))
+        label.textContent = original
+        return {
+          fontSize: getComputedStyle(caret).fontSize,
+          ariaHidden: caret.getAttribute('aria-hidden'),
+          overflow: getComputedStyle(label).textOverflow,
+          short, long
+        }
+      })
     )
     checks.push({
-      name: `${scheme} repository and branch dropdown carets render at 14px`,
-      ok:
-        caretGeometry.length === 2 &&
-        caretGeometry.every((caret) => caret.fontSize === '14px' && caret.ariaHidden === 'true'),
+      name: `${scheme} repository and branch carets stay right-aligned at 14px`,
+      ok: caretGeometry.length === 2 && caretGeometry.every(({ fontSize, ariaHidden, overflow, short, long }) =>
+        fontSize === '14px' && ariaHidden === 'true' && overflow === 'ellipsis' &&
+        !short.clipped && long.clipped && short.width === long.width && short.width > 0 &&
+        [short, long].every(({ start, end, gap }) => start === 6 && end === 6 && gap >= 4)
+      ),
       detail: caretGeometry
     })
     const rowGeometry = await page.evaluate(() => {
