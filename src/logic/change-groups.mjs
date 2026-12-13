@@ -11,16 +11,10 @@ const UNSTAGED = 'unstaged'
 /** An untracked working-tree file (it only has a working-tree side). */
 const UNTRACKED = 'untracked'
 
-/**
- * One row's view model: the status letter of its side, the empty line-stat fields the commit rows
- * also carry (a working-tree row has no per-file stat), and the side the row belongs to.
- * @param {{path: string, staged?: string|null, unstaged?: string|null, untracked?: boolean, conflicted?: boolean}} file wip.status file row
- * @param {'staged'|'unstaged'|'untracked'} area side the row renders
- * @returns {{path: string, status: string, add: null, del: null, noStat: true, area: 'staged'|'unstaged'|'untracked', conflicted: boolean}}
- */
 export function rowKindOf(file, area) {
   const status = area === STAGED ? (file.staged ?? 'M') : area === UNTRACKED ? 'A' : (file.unstaged ?? 'M')
-  return { path: file.path, status, add: null, del: null, noStat: true, area, conflicted: file.conflicted === true }
+  const counts = file.stats?.[area] ?? { add: null, del: null, noStat: true }
+  return { path: file.path, status, ...counts, area, conflicted: file.conflicted === true }
 }
 
 /**

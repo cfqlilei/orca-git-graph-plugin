@@ -3,7 +3,7 @@
 // index-compatible so a colorIndex means the same lane in light and dark.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { LANE_PALETTE, LANE_PALETTE_SIZE, laneColorOf, paletteFor, WIP_NODE_COLOR } from '../src/graph/palette.mjs'
+import { LANE_PALETTE, LANE_PALETTE_SIZE, laneColorOf, paletteFor } from '../src/graph/palette.mjs'
 
 /** Strict #rrggbb literal. */
 const HEX = /^#[0-9a-f]{6}$/
@@ -35,15 +35,7 @@ test('TC-011-3 异常：colorIndex 取 5/6 取模回到 0/1', () => {
   assert.equal(laneColorOf(palette, 0), LANE_PALETTE.dark[0])
 })
 
-test('TC-003-1 正常：WIP 红常量明暗两套 hex，且均在五泳道色之外', () => {
-  assert.deepEqual(WIP_NODE_COLOR, { light: '#e40014', dark: '#ff6568' })
-  for (const scheme of ['light', 'dark']) {
-    assert.match(WIP_NODE_COLOR[scheme], HEX, `${scheme} WIP 色应为 #rrggbb：${WIP_NODE_COLOR[scheme]}`)
-    assert.equal(LANE_PALETTE[scheme].includes(WIP_NODE_COLOR[scheme]), false, `${scheme} WIP 色不得与泳道色重复`)
-  }
-})
-
-test('TC-003-2 边界：paletteFor 返回 lane 与 wip，未知主题回退深色', () => {
+test('TC-003-2 边界：paletteFor 返回 lane，未知主题回退深色', () => {
   for (const [scheme, key] of [
     ['light', 'light'],
     ['dark', 'dark'],
@@ -51,6 +43,6 @@ test('TC-003-2 边界：paletteFor 返回 lane 与 wip，未知主题回退深�
   ]) {
     const palette = paletteFor(scheme)
     assert.deepEqual(palette.lane, LANE_PALETTE[key])
-    assert.equal(palette.wip, WIP_NODE_COLOR[key], `${scheme} 应取 ${key} 的 WIP 色`)
+    assert.equal('wip' in palette, false)
   }
 })

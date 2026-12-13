@@ -18,21 +18,21 @@ const lines = [
   { kind: 'commit', sha: 'a', slots: [{ char: '●', colorIndex: 1, mask: 1 }] }
 ]
 
-test('TC-014-1 正常：每行的 viewBox 按该行 y 偏移，行高 24', async () => {
+test('TC-014-1 正常：每行的 viewBox 按该行 y 偏移，行高 26', async () => {
   const { rowViewBox } = await import('../src/graph/scene.mjs')
-  const scene = sceneOf(lines, { slotPx: 11 }, paletteFor('light'))
-  assert.equal(rowViewBox(scene.rows[0], 41), '0 0 41 24')
+  const scene = sceneOf(lines, { slotPx: 14 }, paletteFor('light'))
+  assert.equal(rowViewBox(scene.rows[0], 41), '0 0 41 26')
   assert.equal(
     rowViewBox(scene.rows[1], 41),
-    `0 ${SCENE_GEOMETRY.rowPx} 41 24`,
-    'the second row must start its viewBox at 24, or the whole row is clipped'
+    `0 ${SCENE_GEOMETRY.rowPx} 41 26`,
+    'the second row must start its viewBox at 26, or the whole row is clipped'
   )
-  assert.equal(rowViewBox(scene.rows[2], 41), `0 ${SCENE_GEOMETRY.rowPx * 2} 41 24`)
+  assert.equal(rowViewBox(scene.rows[2], 41), `0 ${SCENE_GEOMETRY.rowPx * 2} 41 26`)
 })
 
 test('TC-014-2 边界：每行至少有一个元素落在自己的 viewBox 内', async () => {
   const { rowViewBox } = await import('../src/graph/scene.mjs')
-  const scene = sceneOf(lines, { slotPx: 11 }, paletteFor('dark'))
+  const scene = sceneOf(lines, { slotPx: 14 }, paletteFor('dark'))
   for (const row of scene.rows) {
     const [minY, height] = [row.y, SCENE_GEOMETRY.rowPx]
     const ys = row.paths.flatMap((path) => pathYs(path.d)).concat(row.circles.map((c) => c.cy))
@@ -46,7 +46,7 @@ test('TC-014-2 边界：每行至少有一个元素落在自己的 viewBox 内',
 test('TC-014-3 异常：源码里 GraphCell 不得再把 viewBox 写死为 0 0', () => {
   const source = readFileSync(join(repoRoot, 'src/view/GraphCell.tsx'), 'utf8')
   assert.equal(
-    /viewBox=\{`0 0 \$\{props\.width\} 24`\}/.test(source),
+    /viewBox=\{`0 0 \$\{props\.width\} \d+`\}/.test(source),
     false,
     'GraphCell must call rowViewBox(row, width) instead of hard-coding an origin'
   )

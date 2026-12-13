@@ -14,6 +14,8 @@ export declare const GRAPH_MIN_PX: number
 /** Graph column floor at a content width: never above the content width itself. */
 export declare function graphWidthFloorOf(contentWidth: number): number
 export declare const BASE_WIDTHS: Record<Exclude<MetricColId, 'message'>, number>
+type TableWidths = { refs: number; graph: number; message: number | null; author?: number; datetime?: number; sha?: number; changes?: number }
+export declare function fitTableWidths(available: number, widths: TableWidths, dragging?: keyof TableWidths): TableWidths
 export declare const WIDTH_PRESETS: Record<WidthPreset, number>
 /** Handle-slot width (px): first-class grid cell shared by all three row skeletons. */
 export declare const HANDLE_SLOT_PX: number

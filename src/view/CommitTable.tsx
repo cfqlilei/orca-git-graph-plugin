@@ -14,7 +14,7 @@
 // node is clipped out of the graph column, an ease-out animation moves the same scroll state until
 // the node sits in the column center, and manual thumb/wheel/keyboard input cancels it
 // (DP-20261201-10, DP-20261206-02).
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -22,6 +22,8 @@ import type {
   RefObject
 } from 'react'
 import type { GlyphLine } from '../logic/lane-layout.mjs'
+import { LineStats } from './LineStats'
+import { SCENE_GEOMETRY } from '../graph/scene.mjs'
 import type { Scene, SceneRow } from '../graph/scene.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import type { BadgeFlags, RefEntry, RefsLinkStyle } from '../logic/refs-cell.mjs'
@@ -41,7 +43,7 @@ import {
   graphThumbWidth
 } from '../logic/graph-scroll.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
-import { graphWidthFloorOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
+import { fitTableWidths, graphWidthFloorOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
@@ -63,7 +65,7 @@ export interface CommitTableProps {
   scene: Scene
   rowsBySha: Map<string, TableRowVM>
   /** Effective column widths (px); message is the fitted width or null while it grows. */
-  widths: Record<ColId, number | null>
+  widths: Record<Exclude<ColId, 'message'>, number> & { message: number | null }
   /** Rendered graph column width (lane content width or a finite drag override, floored at 24px). */
   graphWidth: number
   /** Lane content width of the graph column: the scroll range and centering reference. */
@@ -193,18 +195,26 @@ export function CommitTable(props: CommitTableProps) {
   /** Floor of one column: the graph column narrows to its content-width floor, the rest to theirs. */
   const minWidthOf = (colId: HeadColId): number =>
     colId === 'graph' ? graphWidthFloorOf(props.graphContentWidth) : MIN_WIDTHS[colId]
-  /** Rendered graph width: the drag preview wins while its handle is being dragged. */
-  const graphWidth = preview !== null && preview.colId === 'graph' ? preview.width : props.graphWidth
-  /** Rendered width of one column: the drag preview wins while a gesture is active. */
-  const widthOf = (colId: HeadColId): number | null => {
-    if (colId === 'graph') {
-      return graphWidth
-    }
-    return preview !== null && preview.colId === colId ? preview.width : props.widths[colId]
-  }
-  /** Rendered columns: the fixed set minus every hidden toggleable column. */
-  const visibleCols: ReadonlyArray<HeadColId> = HEAD_COLS.filter((col) => col !== 'changes' || props.visibleColumns.changes)
-  const template = { gridTemplateColumns: gridTemplate(visibleCols, widthOf) }
+  const [available, setAvailable] = useState(Infinity)
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    const measure = () => setAvailable(root.clientWidth)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [props.loading, props.empty])
+  const { changes, ...fixed } = props.widths
+  const widths = fitTableWidths(available, {
+    ...fixed,
+    graph: props.graphWidth,
+    ...(props.visibleColumns.changes ? { changes } : {}),
+    ...(preview && { [preview.colId]: preview.width })
+  }, preview?.colId)
+  const graphWidth = widths.graph
+  const visibleCols = HEAD_COLS.filter((col) => col in widths)
+  const template = { gridTemplateColumns: gridTemplate(visibleCols, (col) => widths[col] ?? null) }
   /** Horizontal scroll range of the graph content inside the rendered column (0 while it fits). */
   const graphMaxScroll = graphScrollMax(props.graphContentWidth, graphWidth)
   /** Clamped scroll position: a narrower content width shrinks the range and pulls the value in. */
@@ -296,7 +306,7 @@ export function CommitTable(props: CommitTableProps) {
     if (circle === undefined) {
       return
     }
-    if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, circle.r)) {
+    if (graphNodeVisible(circle.cx, graphScrollRef.current, currentGraphWidth, SCENE_GEOMETRY.nodeRadius)) {
       // The new anchor node already fits: an animation started for another row would keep moving
       // toward that row's center and clip this node, so it is dropped; the same row's animation
       // may run on and settle at the column center.
@@ -540,9 +550,6 @@ export function CommitTable(props: CommitTableProps) {
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
-        // Row connector state: every row with a primary badge paints its connector and badge border
-        // in its own node's lane color (the refs-cell pure function decides the per-row variables:
-        // the checked-out row draws 2px, the WIP row uses the host accent dashed, the rest 1px).
         const link = props.refsLinkOfRow(row)
         const rowStyle: CSSProperties =
           link === null
@@ -630,7 +637,8 @@ export function CommitTable(props: CommitTableProps) {
                 }
                 return (
                   <span key={col} className="changes-cell" title={changesTitle === '' ? undefined : changesTitle}>
-                    {changesText}
+                    <span>{changesText}</span>
+                    {changesText !== '' && <LineStats add={row.insertions} del={row.deletions} />}
                   </span>
                 )
               })}

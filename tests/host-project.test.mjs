@@ -224,6 +224,10 @@ test('TC-005-1 正常：status 投影对全部 entry 的 added/removed 求和为
     branch: 'main',
     upstream: null
   })
+  assert.deepEqual(status.files.find(file => file.path === 'a.txt').stats, {
+    staged: { add: 3, del: 1 },
+    unstaged: { add: 2, del: 4 }
+  })
   assert.deepEqual(status.lineStats, { insertions: 5, deletions: 5 }, 'staged 与 unstaged 两条 entry 都求和')
 })
 

@@ -42,7 +42,7 @@ function declarations(selector) {
   return block
 }
 
-test('TC-001-1 正常：WIP 主徽章边框与连接线为虚线，连接线段取 accent token 渐变', () => {
+test('TC-001-1 正常：WIP 主徽章边框与连接线为虚线，连接线段取泳道色渐变', () => {
   assert.match(declarations('.table-row.wip .badge-primary'), /border-style:\s*dashed/, 'WIP 主徽章边框应为 dashed')
   assert.match(declarations('.table-row.wip .refs-bridge'), /stroke-dasharray:\s*3\s+2/, 'WIP bridge 应为 3 2 虚线（与 1px dashed 边框的主流节奏一致）')
   assert.match(

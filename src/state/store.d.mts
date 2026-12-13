@@ -1,4 +1,5 @@
 // TS-side declarations for state/store.mjs (panel state reducer, REQ-008 / REQ-010 / REQ-011).
+import type { WipFileRow } from '../logic/change-groups.mjs'
 import type { LaneSeed } from '../logic/lane-layout.mjs'
 import type { WindowBlock } from '../logic/window.mjs'
 
@@ -80,7 +81,8 @@ export interface PanelState {
   /** Kind of the block load in flight ('older' | 'newer' | 'statistics'); null while idle. */
   loadingKind: 'older' | 'newer' | 'statistics' | null
   wip: {
-    files: Array<{ path: string; staged: string | null; unstaged: string | null; untracked: boolean; conflicted?: boolean }>
+    files: WipFileRow[]
+    lineStats: { insertions: number; deletions: number } | null
     summary: { add: number; mod: number; del: number }
   } | null
   loading: boolean

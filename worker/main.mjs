@@ -220,8 +220,8 @@ export default async function activate(orca) {
         files: status.files.map((file) => ({
           path: file.path,
           status: file.untracked ? 'A' : (file.staged ?? file.unstaged ?? 'M'),
-          add: null,
-          del: null,
+          add: file.stats ? Object.values(file.stats).reduce((sum, side) => sum + side.add, 0) : null,
+          del: file.stats ? Object.values(file.stats).reduce((sum, side) => sum + side.del, 0) : null,
           conflicted: file.conflicted === true
         })),
         summary: status.summary

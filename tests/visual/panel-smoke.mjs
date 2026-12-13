@@ -99,7 +99,7 @@ async function makeFixture() {
     await git(dir, 'checkout', 'main')
     await git(dir, 'branch', '-D', `extra-tip-${index}`)
   }
-  await writeFile(join(dir, 'a.txt'), 'hello\nworld\ndirty\n')
+  await writeFile(join(dir, 'a.txt'), 'hello\ndirty\n')
   // One untracked file: the changes group then holds a modified and an untracked row, which the
   // staging checks need to tell the row actions apart.
   await writeFile(join(dir, 'new.txt'), 'brand new\n')
@@ -293,19 +293,22 @@ try {
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
     await page.setViewportSize({ width: 360, height: 900 })
+    const backgrounds = { dark: 'rgb(23, 23, 23)', light: 'color(srgb 0.980392 0.980392 0.980392)' }
     const narrow = await page.evaluate(() => ({
       width: document.getElementById('root').clientWidth,
+      message: document.querySelector('.message-cell').clientWidth,
+      overflow: document.querySelector('.table-row').scrollWidth - document.querySelector('.table-row').clientWidth,
       padding: getComputedStyle(document.body).padding,
       background: getComputedStyle(document.body).backgroundColor
     }))
     checks.push({
       name: `${scheme} narrow panel theme and spacing`,
-      ok: narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === themeTokens[scheme].muted,
+      ok: narrow.message >= 72 && narrow.overflow <= 1 && narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === backgrounds[scheme],
       detail: narrow
     })
     await page.setViewportSize({ width: 900, height: 1355 })
     const toolbar = await page.evaluate(() => {
-      const controls = document.querySelectorAll('.toolbar > :is(input, select, button), .toolbar .search-select-trigger')
+      const controls = document.querySelectorAll('.toolbar input.search, .toolbar > :is(select, button), .toolbar .search-select-trigger')
       const colors = Array.from(controls, el => getComputedStyle(el).backgroundColor)
       const probe = document.createElement('span')
       document.body.append(probe)
@@ -318,7 +321,7 @@ try {
         hover: resolve('color-mix(in srgb, var(--orca-input) 80%, transparent)'),
         active: resolve('var(--orca-primary)'),
         error: resolve('var(--orca-destructive)'),
-        card: resolve('var(--orca-card)')
+        field: resolve('var(--panel-input-bg)')
       }
       probe.remove()
       return { colors, expected }
@@ -522,11 +525,6 @@ try {
       }
     })
     checks.push({ name: `${scheme} refs cell carries badges only`, ok: refsStructure.ok, detail: refsStructure })
-    // Refs connector (DP-20261201-05, TC-002~TC-005): every primary badge row carries exactly one
-    // `.refs-link` after its badge cluster; every row draws it in its own node's lane color, the
-    // same source as the badge border, the checked-out rows (HEAD commit + WIP) draw it 2px and the
-    // rest 1px, and the retired head-row inset line is gone. The WIP row's node ring keeps the fixed
-    // WIP red (C-006), so the WIP connector is compared with its badge border, never the ring.
     const headSha = (await git(fixture, 'rev-parse', 'HEAD')).trim()
     const connector = await page.evaluate((head) => {
       const styleOf = (el) => (el === null ? null : getComputedStyle(el))
@@ -553,7 +551,6 @@ try {
           hasMore: row.querySelector('.refs-cell .badge-more') !== null,
           hasPrimary: primary !== null,
           toneClass: [...row.classList].find((name) => name.startsWith('refs-tone-')) ?? null,
-          linkWidthVar: row.style.getPropertyValue('--refs-link-w') || null,
           linkCount: row.querySelectorAll('.refs-cell > .refs-link').length,
           iconCount: row.querySelectorAll('.refs-cell .badge-primary .refs-status-icon').length,
           linkIsLast: cell !== null && cell.lastElementChild !== null && cell.lastElementChild.classList.contains('refs-link'),
@@ -569,6 +566,7 @@ try {
             right: bridgeRect === null ? null : bridgeRect.right
           },
           circle: circleStyle === null ? null : {
+            diameter: circleRect.width + (circleStyle.stroke === 'none' ? 0 : parseFloat(circleStyle.strokeWidth)),
             color: circleStyle.fill !== 'none' ? circleStyle.fill : circleStyle.stroke,
             left: circleRect === null ? null : circleRect.left
           },
@@ -581,12 +579,9 @@ try {
     }, headSha)
     const headRow = connector.rows.find((row) => row.isHead)
     const wipRow = connector.rows.find((row) => row.hasWipBadge)
-    const currentRows = connector.rows.filter((row) => row.linkWidthVar === '2px')
-    const otherRows = connector.rows.filter((row) => row.hasPrimary && row.linkWidthVar === '1px')
-    const onePxRows = otherRows
+    const currentRows = connector.rows.filter((row) => row.isHead || row.hasWipBadge)
+    const otherRows = connector.rows.filter((row) => row.hasPrimary && !row.isHead && !row.hasWipBadge)
     const badgeRows = connector.rows.filter((row) => row.hasPrimary)
-    // Rows whose node ring is the plain lane circle (the WIP ring is the dedicated red, C-006).
-    const laneColorRows = badgeRows.filter((row) => !row.hasWipBadge)
     const tagRows = connector.rows.filter((row) => row.primaryTone.includes('badge-success'))
     const remoteRows = connector.rows.filter((row) => row.primaryTone.includes('badge-neutral'))
     checks.push({
@@ -606,12 +601,12 @@ try {
     checks.push({
       name: `${scheme} refs connector takes its row's lane color`,
       ok:
-        laneColorRows.length > 0 &&
-        laneColorRows.every((row) => row.link !== null && row.primary !== null && row.link.color === row.primary.color) &&
-        laneColorRows.length > 0 &&
-        laneColorRows.every((row) => row.circle !== null && row.link.color === row.circle.color) &&
+        badgeRows.length > 0 &&
+        badgeRows.every(({ link, primary, circle }) =>
+          link && primary && circle && primary.color === circle.color &&
+          (link.image === 'none' ? link.color === circle.color : link.image.includes(circle.color))) &&
         otherRows.length > 0 &&
-        otherRows.every((row) => row.link !== null && row.link.height === '1px' && row.primary !== null && row.primary.width === '1px') &&
+        otherRows.every((row) => row.link !== null && row.link.height === '2px' && row.primary !== null && row.primary.width === '1px') &&
         tagRows.length > 0 &&
         tagRows.every((row) => row.link !== null && row.circle !== null && row.link.color === row.circle.color) &&
         remoteRows.length > 0 &&
@@ -623,19 +618,15 @@ try {
         wip: badgeRows.filter((row) => row.hasWipBadge).map((row) => ({ sha: row.sha, link: row.link, primary: row.primary }))
       }
     })
-    // WIP row marker (DP-20261203-01 v2 REQ-001 / REQ-002): the WIP row's primary badge and its
-    // connector are dashed in the host accent colour instead of the lane colour, the connector is
-    // pinned to 1px, and the row carries no full-row outline. The WIP node ring stays the fixed
-    // red solid ring (REQ-003), so only the badge and the connector change.
     checks.push({
-      name: `${scheme} WIP row draws a dashed accent badge and connector`,
+      name: `${scheme} WIP row draws a dashed lane badge and connector`,
       ok:
         wipRow !== undefined &&
         wipRow.primary !== null &&
         wipRow.primary.style === 'dashed' &&
         wipRow.primary.width === '1px' &&
         wipRow.link !== null &&
-        wipRow.link.height === '1px' &&
+        wipRow.link.height === '2px' &&
         wipRow.link.image.includes('repeating-linear-gradient') &&
         wipRow.bridge !== null &&
         wipRow.bridge.dash === '3px, 2px' &&
@@ -648,7 +639,7 @@ try {
       ok:
         headRow !== undefined &&
         headRow.primary !== null &&
-        headRow.primary.width === '2px' &&
+        headRow.primary.width === '1px' &&
         headRow.link !== null &&
         headRow.link.height === '2px' &&
         headRow.bridge !== null &&
@@ -659,26 +650,22 @@ try {
         headRow.link.color === headRow.circle.color,
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
     })
-    // Whole-pixel baseline (DP-20261201-05 half-pixel fix): a 1px connector must land on one device
-    // row on both sides of the grid gap. The cell segment carries an explicit 0.5px shift, so its
-    // border-box top is an integer; the bridge shares the same shift variable, so the two geometric
-    // tops agree within the shift tolerance. A missing shift leaves the cell segment at a half
-    // pixel (fractional top) and the two segments off by half a pixel.
     checks.push({
-      name: `${scheme} 1px connectors sit on whole pixels`,
+      name: `${scheme} 2px connectors sit on whole pixels`,
       ok:
-        onePxRows.length > 0 &&
-        onePxRows.every(
+        badgeRows.length > 0 &&
+        badgeRows.every(
           (row) =>
             row.link !== null &&
             row.link.top !== null &&
             row.bridge !== null &&
             row.bridge.top !== null &&
+            row.bridge.width === '2px' && row.link.height === '2px' &&
             Number.isInteger(row.link.top) &&
-            Math.abs(row.link.top - row.bridge.top) <= 0.5
+            Math.abs(row.link.top + 1 - row.bridge.top) <= 0.5
         ),
       detail: {
-        rows: onePxRows.map((row) => ({
+        rows: badgeRows.map((row) => ({
           sha: row.sha,
           linkTop: row.link?.top ?? null,
           bridgeTop: row.bridge?.top ?? null,
@@ -687,10 +674,6 @@ try {
         }))
       }
     })
-    // Coexistence (DP-20261201-05 connector + DP-20261201-06 badge status icons): the checked-out
-    // rows keep the branch badge's status icons and the connector at once. The HEAD row keeps the
-    // 2px lane colour, the WIP row carries its dashed accent badge (DP-20261203-01 v2), so each row
-    // is checked against its own width rule.
     checks.push({
       name: `${scheme} checked-out rows keep status icons beside the connector`,
       ok:
@@ -699,7 +682,7 @@ try {
         headRow.iconCount === 3 &&
         headRow.linkCount === 1 &&
         headRow.primary !== null &&
-        headRow.primary.width === '2px' &&
+        headRow.primary.width === '1px' &&
         headRow.link !== null &&
         headRow.link.color === headRow.primary.color &&
         wipRow.iconCount === 3 &&
@@ -735,10 +718,10 @@ try {
       ok: connector.headRowCount === 0 && headRow !== undefined && headRow.boxShadow === 'none',
       detail: { headRowCount: connector.headRowCount, boxShadow: headRow?.boxShadow ?? null }
     })
-    // The connector and the 2px border stay inside the fixed 24px row (TC-006-2).
+    // The connector and the 2px border stay inside the fixed 26px row (TC-006-2).
     checks.push({
-      name: `${scheme} connector keeps the 24px row height`,
-      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 24) <= 0.5),
+      name: `${scheme} connector keeps the 26px row height`,
+      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 26) <= 0.5 && row.circle?.diameter === 10),
       detail: connector.rows.map((row) => ({ sha: row.sha, height: row.rowHeight }))
     })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
@@ -1608,7 +1591,7 @@ try {
     // press neither scrolls the list nor lands on the header.
     const pressRow = rerenderGeometry.rows.find((row) => {
       const atAnchorTop = row.topOffset - (rerenderPick?.scrollTop ?? 0)
-      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 24 <= rerenderGeometry.clientHeight - 6
+      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 26 <= rerenderGeometry.clientHeight - 6
     })
     if (rerenderPick === undefined || pressRow === undefined) {
       throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
@@ -1660,9 +1643,14 @@ try {
       page.evaluate(() => [...document.querySelectorAll('.change-group')].map((group) => ({
         title: group.querySelector('.group-head strong')?.textContent ?? '',
         count: group.querySelector('.group-count')?.textContent ?? '',
-        bulk: group.querySelector('.group-action')?.textContent ?? '',
+        bulk: group.querySelector('.group-action')?.getAttribute('aria-label') ?? '',
         actions: group.querySelectorAll('.row-action').length
       })))
+    const fileStats = await page.locator('.change-group .file-row', { hasText: 'a.txt' }).first().evaluate(row => ({
+      added: row.querySelector('.added')?.textContent,
+      removed: row.querySelector('.removed')?.textContent
+    }))
+    checks.push({ name: `${scheme} worktree line counts`, ok: fileStats.added === '+1' && fileStats.removed === '-1', detail: fileStats })
     const groupsBefore = await groupText()
     checks.push({
       name: `${scheme} WIP change groups render with counts and row actions`,
@@ -1674,7 +1662,7 @@ try {
         groupsBefore[0].actions === 0 &&
         groupsBefore[1].title === 'Changes' &&
         groupsBefore[1].count === '3' &&
-        groupsBefore[1].bulk === '+' &&
+        groupsBefore[1].bulk === 'Stage all changes' &&
         groupsBefore[1].actions >= 3,
       detail: groupsBefore
     })
@@ -1734,7 +1722,7 @@ try {
       name: `${scheme} stage moves one row into the staged group`,
       ok:
         groupsStaged[0].count === '1' &&
-        groupsStaged[0].bulk === '−' &&
+        groupsStaged[0].bulk === 'Unstage all changes' &&
         groupsStaged[0].actions === 1 &&
         groupsStaged[1].count === '2',
       detail: groupsStaged
@@ -1884,7 +1872,6 @@ try {
         const long = measure('feature/' + 'long-name-'.repeat(10))
         label.textContent = original
         return {
-          fontSize: getComputedStyle(caret).fontSize,
           ariaHidden: caret.getAttribute('aria-hidden'),
           overflow: getComputedStyle(label).textOverflow,
           short, long
@@ -1893,10 +1880,10 @@ try {
     )
     checks.push({
       name: `${scheme} repository and branch carets stay right-aligned at 14px`,
-      ok: caretGeometry.length === 2 && caretGeometry.every(({ fontSize, ariaHidden, overflow, short, long }) =>
-        fontSize === '14px' && ariaHidden === 'true' && overflow === 'ellipsis' &&
+      ok: caretGeometry.length === 2 && caretGeometry.every(({ ariaHidden, overflow, short, long }) =>
+        short.width === 14 && ariaHidden === 'true' && overflow === 'ellipsis' &&
         !short.clipped && long.clipped && short.width === long.width && short.width > 0 &&
-        [short, long].every(({ start, end, gap }) => start === 6 && end === 6 && gap >= 4)
+        [short, long].every(({ start, end, gap }) => start === 24 && end === 6 && gap >= 4)
       ),
       detail: caretGeometry
     })
@@ -1911,7 +1898,7 @@ try {
       const sizeOf = (button) => {
         const rect = button.getBoundingClientRect()
         const style = getComputedStyle(button)
-        return { width: rect.width, height: rect.height, fontSize: style.fontSize, opacity: style.opacity }
+        return { width: rect.width, height: rect.height, icon: button.querySelector('svg')?.getBoundingClientRect().width, opacity: style.opacity }
       }
       const fileRow = [...changes.querySelectorAll('.file-row')].find((row) => row.innerText.includes('a.txt')) ?? null
       const buttons = fileRow === null ? [] : [...fileRow.querySelectorAll('.row-action')]
@@ -1945,20 +1932,20 @@ try {
             ? stage.getBoundingClientRect().left - discard.getBoundingClientRect().right
             : null,
         dirProbe,
-        bulk: bulk === null ? null : { text: bulk.textContent, ...sizeOf(bulk) },
+        bulk: bulk === null ? null : { text: bulk.getAttribute('aria-label'), ...sizeOf(bulk) },
         stagedBulkCount: staged === null ? null : staged.querySelectorAll('.group-action').length
       }
     })
-    const is20px = (size) => Math.abs(size.width - 20) <= 0.5 && Math.abs(size.height - 20) <= 0.5
+    const is24px = (size) => Math.abs(size.width - 24) <= 0.5 && Math.abs(size.height - 24) <= 0.5
     checks.push({
-      name: `${scheme} changes row actions are 20px buttons with 15px glyphs`,
+      name: `${scheme} changes row actions are 24px buttons with 14px icons`,
       ok:
         rowGeometry !== null &&
         rowGeometry.fileCount === 2 &&
-        rowGeometry.fileSizes.every((size) => is20px(size) && size.fontSize === '15px' && size.opacity === '0') &&
+        rowGeometry.fileSizes.every((size) => is24px(size) && size.icon === 14 && size.opacity === '0') &&
         rowGeometry.dirProbe !== null &&
         rowGeometry.dirProbe.count === 1 &&
-        rowGeometry.dirProbe.sizes.every((size) => is20px(size) && size.fontSize === '15px'),
+        rowGeometry.dirProbe.sizes.every((size) => is24px(size) && size.icon === 14),
       detail: rowGeometry
     })
     checks.push({
@@ -1967,13 +1954,13 @@ try {
       detail: rowGeometry
     })
     checks.push({
-      name: `${scheme} changes group bulk action is a 20px button and an empty staged group omits it`,
+      name: `${scheme} changes group bulk action is a 24px button and an empty staged group omits it`,
       ok:
         rowGeometry !== null &&
         rowGeometry.bulk !== null &&
-        rowGeometry.bulk.text === '+' &&
-        is20px(rowGeometry.bulk) &&
-        rowGeometry.bulk.fontSize === '15px' &&
+        rowGeometry.bulk.text === 'Stage all changes' &&
+        is24px(rowGeometry.bulk) &&
+        rowGeometry.bulk.icon === 14 &&
         rowGeometry.stagedBulkCount === 0,
       detail: rowGeometry
     })
@@ -2033,7 +2020,7 @@ try {
     // the button sits in its own wrap beside the textarea instead of the head row, and its icon is the
     // 24-viewBox stroke wand with sparkles rather than the old single filled star.
     const commitSurface = await page.locator('.commit-box textarea.commit-input').evaluate(el => getComputedStyle(el).backgroundColor)
-    checks.push({ name: `${scheme} commit box retains card surface`, ok: commitSurface === expected.card, detail: commitSurface })
+    checks.push({ name: `${scheme} commit box uses input surface`, ok: commitSurface === expected.field, detail: commitSurface })
     const generatePlacement = await page.evaluate(() => {
       const button = document.querySelector('.commit-box button.commit-generate')
       const input = document.querySelector('.commit-box textarea.commit-input')
@@ -2084,7 +2071,7 @@ try {
       detail: generatePlacement
     })
     // Change-region overflow layout (WIP file list overlap): the lower body is the single scroll
-    // viewport, so a height-limited list keeps 22px rows, the staged group sits entirely above the
+    // viewport, so a height-limited list keeps 24px rows, the staged group sits entirely above the
     // changes group, and the body stays scrollable. The check clones rows into the real artifact
     // trees, pins the region height for the measurement and removes everything again.
     const measurePinnedLayout = (treeCount, rowsPerTree) =>
@@ -2134,20 +2121,20 @@ try {
       )
     const wipLayout = await measurePinnedLayout(2, 24)
     checks.push({
-      name: `${scheme} height-limited WIP groups keep 22px rows and do not overlap`,
+      name: `${scheme} height-limited WIP groups keep 24px rows and do not overlap`,
       ok:
         wipLayout.rows.length === 2 &&
         wipLayout.rows.every((count) => count >= 24) &&
         wipLayout.groups.length === 2 &&
         wipLayout.groups.every((height) => height > 0) &&
-        wipLayout.rowHeights.every((height) => height >= 21.5 && height <= 22.5) &&
+        wipLayout.rowHeights.every((height) => height >= 23.5 && height <= 24.5) &&
         wipLayout.firstLastBottom !== null &&
         wipLayout.secondFirstTop !== null &&
         wipLayout.firstLastBottom <= wipLayout.secondFirstTop + 0.5 &&
         wipLayout.scrollHeight > wipLayout.clientHeight,
       detail: wipLayout
     })
-    // A commit row keeps one tree and no commit box: the same height limit must keep 22px rows and
+    // A commit row keeps one tree and no commit box: the same height limit must keep 24px rows and
     // a scrollable body, while the default small list stays free of a scrollbar.
     const commitRowSha = await page.evaluate(() => {
       const row = [...document.querySelectorAll('.table-row')].find((item) =>
@@ -2163,10 +2150,10 @@ try {
     await page.waitForSelector('.file-area .file-tree .file-row', { timeout: 5000 })
     const commitLayout = await measurePinnedLayout(1, 40)
     checks.push({
-      name: `${scheme} height-limited commit file list keeps 22px rows and scrolls`,
+      name: `${scheme} height-limited commit file list keeps 24px rows and scrolls`,
       ok:
         commitLayout.rows[0] >= 40 &&
-        commitLayout.rowHeights.every((height) => height >= 21.5 && height <= 22.5) &&
+        commitLayout.rowHeights.every((height) => height >= 23.5 && height <= 24.5) &&
         commitLayout.scrollHeight > commitLayout.clientHeight &&
         commitLayout.restScrollable === false,
       detail: commitLayout
@@ -2254,6 +2241,7 @@ try {
       })
       const read = () => ({
         state: snapshot(),
+        lane: getComputedStyle(document.querySelector('.table-row.wip .graph-cell svg circle')).stroke,
         bg: getComputedStyle(document.body).backgroundColor,
         input: getComputedStyle(document.querySelector('input.search')).backgroundColor,
         head: getComputedStyle(document.querySelector('.table-head')).backgroundColor,
@@ -2262,6 +2250,7 @@ try {
       const apply = async (theme) => {
         root.className = theme.scheme
         root.style.cssText = theme.style
+        window.__dispatch('theme', { colorScheme: theme.scheme })
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         return read()
       }
@@ -2276,8 +2265,8 @@ try {
       name: `${scheme} live theme change retains selection, expanded refs and scroll`,
       ok: before.state.top > 0 && !!before.state.selected && !!before.state.expanded &&
         JSON.stringify(before.state) === JSON.stringify(after.state) && JSON.stringify(before) === JSON.stringify(reverted) &&
-        before.bg === themeTokens[scheme].muted &&
-        after.bg === themeTokens[other].muted && before.row !== after.row && before.head !== after.head && before.input !== after.input &&
+        before.bg === backgrounds[scheme] &&
+        after.bg === backgrounds[other] && before.lane !== after.lane && before.row !== after.row && before.head !== after.head && before.input !== after.input &&
         new Set([before.bg, before.head, before.input, before.row]).size === 4,
       detail: themeChange
     })
@@ -2320,7 +2309,14 @@ try {
     await rightClickHeader()
     await page.click('.col-menu-item')
     await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 7)
+    await page.waitForSelector('.changes-cell .line-stats .added', { timeout: 5000 })
     const shownColumns = await page.evaluate(() => ({
+      counts: [...document.querySelectorAll('.changes-cell .line-stats')].map(stats => ({
+        files: stats.previousElementSibling?.textContent,
+        plus: stats.querySelector('.added')?.textContent,
+        minus: stats.querySelector('.removed')?.textContent,
+        colors: [...stats.children].map(el => getComputedStyle(el).color)
+      })),
       handles: document.querySelectorAll('.col-resize').length,
       changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].map((cell) => cell.textContent)
     }))
@@ -2340,7 +2336,12 @@ try {
     checks.push({ name: `${scheme} header menu opens`, ok: menuCopy.includes('Show changes column'), detail: menuCopy })
     checks.push({ name: `${scheme} header menu closes on Escape`, ok: menuClosedByEscape, detail: menuClosedByEscape })
     checks.push({ name: `${scheme} showing changes column adds its handle`, ok: shownColumns.handles === 7 && shownColumns.changesTexts.length > 0, detail: shownColumns })
-    checks.push({ name: `${scheme} changes text is a bare file count`, ok: shownColumns.changesTexts.every((text) => /^\d*$/.test(text)), detail: shownColumns.changesTexts })
+    checks.push({
+      name: `${scheme} file count and colored line counts`,
+      ok: shownColumns.counts.length > 0 && shownColumns.counts.every(({ files, plus, minus, colors }) =>
+        /^\d+$/.test(files) && /^\+\d+$/.test(plus) && /^-\d+$/.test(minus) && new Set(colors).size === 2),
+      detail: shownColumns.counts
+    })
     checks.push({ name: `${scheme} hiding changes column removes it`, ok: hiddenColumns.handles === 6 && hiddenColumns.changesTexts === 0, detail: hiddenColumns })
     // Showing the column re-fetches the page for statistics, but it keeps the selected row (and so
     // the loaded file list) — the shot below must still show a selected row and its files.
@@ -2360,7 +2361,7 @@ try {
     await page.click('[aria-label="Repository"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     const pickerSurface = await page.locator('.search-select-input').evaluate(el => getComputedStyle(el).backgroundColor)
-    checks.push({ name: `${scheme} picker search retains card surface`, ok: pickerSurface === expected.card, detail: pickerSurface })
+    checks.push({ name: `${scheme} picker search uses input surface`, ok: pickerSurface === expected.field, detail: pickerSurface })
     const repoOptions = await page.locator('.search-select-option').allTextContents()
     // Picker widths (toolbar width tokens): the repository (worktree name) picker and the branch
     // picker below both keep 250px, trigger and dropdown panel alike.

@@ -2,6 +2,7 @@
 // for both triggers — the table header context menu and the toolbar button — anchored at the
 // trigger's viewport position. The floating shell (positioning, clamp, outside press, Escape)
 // comes from PopupMenu (DP-20261201-11 D-005); this file only holds the one checkbox item.
+import { Check } from 'lucide-react'
 import { PopupMenu } from './PopupMenu'
 
 /** ColumnsMenu props. */
@@ -36,7 +37,7 @@ export function ColumnsMenu(props: ColumnsMenuProps) {
         onClick={props.onToggleChanges}
       >
         <span className="col-menu-check" aria-hidden="true">
-          {props.changesVisible ? '✓' : ''}
+          {props.changesVisible ? <Check /> : null}
         </span>
         {props.labels.showChanges}
       </button>

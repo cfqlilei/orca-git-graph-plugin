@@ -9,23 +9,18 @@
 // one per-row link (source lane → target lane, colored by the target lane) that the scene draws
 // as a single path, so the row count always equals the commit count.
 
-/** Arm direction bitmasks: vertical up/down only (the scene mirrors the same bits locally). */
+/** Arm direction bitmasks: vertical up/down only. */
 export const ARM_UP = 1
 export const ARM_DOWN = 2
-
-// ---- Lane glyph geometry, single source (REQ-014 / D-002): the lane density tiers change the
-// slot width only (11 ↔ 16); the stroke stays the host-spec 1px, so the table carries no
-// line-width field. The panel stores the tier (layout.laneTier) and the SVG scene derives every
-// segment from slotPx. ----
 
 /**
  * Lane density tiers: slot width (px). Index = the persisted laneTier; the double press on the
  * graph column header cycles through them.
  */
-export const LANE_TIERS = [{ slotPx: 11 }, { slotPx: 16 }]
+export const LANE_TIERS = [{ slotPx: 14 }, { slotPx: 18 }]
 
 /** Row height (px; mirrors the table's fixed row height). */
-export const LANE_ROW_PX = 24
+export const LANE_ROW_PX = 26
 
 /**
  * Geometry of one lane density tier; the tier index wraps modulo the table length so a stale,
@@ -41,18 +36,6 @@ export function laneTierGeometry(tier) {
     halfSlotPx: entry.slotPx / 2
   }
 }
-
-// ---- Node-row geometry (REQ-003, DP-07; DP-08 D-203; DP-20261129-11): the node slot is arm Box
-// + Text glyph + arm Box. The glyph keeps the solid Text tone (F-203), but its 16px text-xs line
-// box must not push the arms apart: the glyph sits in a fixed NODE_DOT_BOX_PX band and overflows it
-// symmetrically, so the arms reach into the ink and the vertical reads as one continuous line.
-// NODE_ARM_PX*2 + NODE_DOT_BOX_PX === LANE_ROW_PX keeps the 24px row exact. ----
-
-/** Node upper/lower vertical arm height (px); a missing arm renders its segment transparent. */
-export const NODE_ARM_PX = 9
-
-/** Glyph band height (px) occupied in the row layout; the Text line box overflows it by design. */
-export const NODE_DOT_BOX_PX = 6
 
 /**
  * Cross-page layout seed: what the previous page still expects. `active` holds, per slot, the sha

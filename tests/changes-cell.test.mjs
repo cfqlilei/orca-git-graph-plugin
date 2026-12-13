@@ -1,5 +1,3 @@
-// TC-003 changes-cell text (REQ-003): the cell shows only the file count; the full statistics live
-// in the tooltip built by changesTitleOf. Target: src/logic/changes-cell.mjs
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { changesTextOf, changesTitleOf } from '../src/logic/changes-cell.mjs'
@@ -7,8 +5,8 @@ import { changesTextOf, changesTitleOf } from '../src/logic/changes-cell.mjs'
 /** Localized title words the view layer passes (see i18n filesChangedUnit / changesTitleGap). */
 const WORDS = { unit: 'files changed', gap: ', ' }
 
-test('TC-003-1 正常：有统计时只返回文件数，title 含增删行', () => {
-  assert.equal(changesTextOf({ files: 5, insertions: 120, deletions: 34 }), '5', '变更列只显示文件数')
+test('TC-003-1 正常：有统计时单独返回文件数，title 含增删行', () => {
+  assert.equal(changesTextOf({ files: 5, insertions: 120, deletions: 34 }), '5', '行统计分开渲染，文件数单独显示')
   assert.equal(
     changesTitleOf({ files: 5, insertions: 120, deletions: 34 }, WORDS),
     '5 files changed, +120 -34',

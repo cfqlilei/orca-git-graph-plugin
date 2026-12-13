@@ -4,10 +4,12 @@
 // a file opens its diff in an editor tab; a failed click shows one error line. While the WIP row is
 // selected the list renders the commit box above two change groups (staged / changes) with group-head
 // bulk buttons (plans DP-20261208-01 §6.2.2, DP-20261208-02 §6.2.2); a commit row keeps the single list.
+import { ChevronDown, ChevronRight, List, ListTree, Minus, Plus } from 'lucide-react'
+import { LineStats } from './LineStats'
 import { useMemo } from 'react'
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactElement } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
-import { buildFileTree } from '../logic/file-tree.mjs'
+import { buildFileTree, lineTotals } from '../logic/file-tree.mjs'
 import { groupPaths } from '../logic/change-groups.mjs'
 import { FileTree } from './FileTree'
 import type { FileTreeActions } from './FileTree'
@@ -74,6 +76,7 @@ export interface LowerRegionProps {
  */
 export function LowerRegion(props: LowerRegionProps) {
   const selectedCode = props.selectedSha === null ? null : props.selectedSha === 'WIP' ? props.labels.wipRow : props.selectedSha.slice(0, 7)
+  const totals = useMemo(() => lineTotals(props.files.files), [props.files.files])
   const wipMode = props.selectedSha === 'WIP'
   // The WIP list splits on the row area: the staged side first, every other side under changes.
   const stagedFiles = useMemo(() => props.files.files.filter((file) => file.area === 'staged'), [props.files.files])
@@ -93,7 +96,7 @@ export function LowerRegion(props: LowerRegionProps) {
       }
     : null
   /** Group head: title, row count and the bulk action of that group (hidden while empty). */
-  const groupHead = (title: string, count: number, bulk: { label: string; symbol: string; run: () => void } | null) => (
+  const groupHead = (title: string, count: number, bulk: { label: string; symbol: ReactElement; run: () => void } | null) => (
     <header className="group-head">
       <strong>{title}</strong>
       <span className="group-count">{count}</span>
@@ -114,16 +117,17 @@ export function LowerRegion(props: LowerRegionProps) {
     </header>
   )
   /** Whether a group renders its bulk button: staging enabled and the group non-empty. */
-  const bulkOf = (files: FileEntryVM[], label: string, symbol: string, run: (paths: string[]) => void) =>
+  const bulkOf = (files: FileEntryVM[], label: string, symbol: ReactElement, run: (paths: string[]) => void) =>
     props.stageSupported && files.length > 0 ? { label, symbol, run: () => run(groupPaths(files)) } : null
   return (
     <section className={props.collapsed ? 'lower-region collapsed' : 'lower-region'}>
       <header className="region-head">
         <button type="button" className="icon-button" title={props.collapsed ? props.labels.expand : props.labels.collapse} aria-label={props.collapsed ? props.labels.expand : props.labels.collapse} aria-expanded={!props.collapsed} onClick={props.onToggleCollapsed}>
-          {props.collapsed ? '▸' : '▾'}
+          {props.collapsed ? <ChevronRight /> : <ChevronDown />}
         </button>
         <strong>{props.labels.title}</strong>
-        {props.statLine !== '' ? <span className="muted">{props.statLine}</span> : null}
+        {props.statLine !== '' ? <span className="muted" title={props.statLine}>{props.statLine}</span> : null}
+        {props.files.status === 'ready' && totals && <LineStats {...totals} />}
       </header>
       {props.collapsed ? null : (
         <div className="lower-body">
@@ -153,25 +157,29 @@ export function LowerRegion(props: LowerRegionProps) {
                   role="tab"
                   className={props.fileView === 'tree' ? 'toggle active' : 'toggle'}
                   aria-selected={props.fileView === 'tree'}
+                  aria-label={props.labels.fileViewTree}
+                  title={props.labels.fileViewTree}
                   onClick={() => props.onViewChange('tree')}
                 >
-                  {props.labels.fileViewTree}
+                  <ListTree />
                 </button>
                 <button
                   type="button"
                   role="tab"
                   className={props.fileView === 'list' ? 'toggle active' : 'toggle'}
                   aria-selected={props.fileView === 'list'}
+                  aria-label={props.labels.fileViewList}
+                  title={props.labels.fileViewList}
                   onClick={() => props.onViewChange('list')}
                 >
-                  {props.labels.fileViewList}
+                  <List />
                 </button>
               </div>
               {wipMode ? (
                 <div className="change-groups">
                   <CommitBox {...props.commitBox} />
                   <section className="change-group">
-                    {groupHead(props.labels.groupStaged, stagedFiles.length, bulkOf(stagedFiles, props.labels.unstageAll, '−', props.onUnstage))}
+                    {groupHead(props.labels.groupStaged, stagedFiles.length, bulkOf(stagedFiles, props.labels.unstageAll, <Minus />, props.onUnstage))}
                     <FileTree
                       nodes={stagedNodes}
                       viewMode={props.fileView}
@@ -185,7 +193,7 @@ export function LowerRegion(props: LowerRegionProps) {
                     />
                   </section>
                   <section className="change-group">
-                    {groupHead(props.labels.groupChanges, changeFiles.length, bulkOf(changeFiles, props.labels.stageAll, '+', props.onStage))}
+                    {groupHead(props.labels.groupChanges, changeFiles.length, bulkOf(changeFiles, props.labels.stageAll, <Plus />, props.onStage))}
                     <FileTree
                       nodes={changeNodes}
                       viewMode={props.fileView}

@@ -13,7 +13,7 @@ import {
   scalePx
 } from '../logic/table-metrics.mjs'
 import { badgeFlagsOf, clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
-import { changesTextOf } from '../logic/changes-cell.mjs'
+import { changesTitleOf } from '../logic/changes-cell.mjs'
 import { workerSearchFields } from '../logic/search-matcher.mjs'
 
 /**
@@ -141,7 +141,7 @@ export function autofitRowsOf(rows, lookup) {
     author: row.author,
     datetime: row.datetime,
     sha: row.kind === 'wip' ? 'WIP' : row.sha.slice(0, 7),
-    changes: changesTextOf(row)
+    changes: changesTitleOf(row)
   }))
 }
 

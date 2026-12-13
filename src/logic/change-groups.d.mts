@@ -11,15 +11,16 @@ export interface WipFileRow {
   unstaged?: string | null
   untracked?: boolean
   conflicted?: boolean
+  stats?: Partial<Record<ChangeArea, { add: number; del: number }>>
 }
 
 /** One side-expanded change row (the view model both groups render). */
 export interface ChangeRowVM {
   path: string
   status: string
-  add: null
-  del: null
-  noStat: true
+  add: number | null
+  del: number | null
+  noStat?: boolean
   area: ChangeArea
   conflicted: boolean
 }

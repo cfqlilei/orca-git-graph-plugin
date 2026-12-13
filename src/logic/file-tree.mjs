@@ -142,3 +142,15 @@ export function fileStatText(file, binaryLabel) {
   }
   return `+${file.add} -${file.del}`
 }
+
+export function lineTotals(files) {
+  let total = null
+  for (const { add, del } of files) {
+    if (Number.isFinite(add) && Number.isFinite(del)) {
+      total ??= { add: 0, del: 0 }
+      total.add += add
+      total.del += del
+    }
+  }
+  return total
+}

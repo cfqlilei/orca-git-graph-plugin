@@ -1,14 +1,22 @@
-/* Panel styles for the html carrier. Only the --orca-* frame variables are guaranteed inside a
-   panel frame, so every color goes through them (the lane palette is applied inline by SVG).
-   Layout mirrors the components panel: toolbar / notices / upper table / lower change region with
-   the two regions sharing the main area vertically. */
 :root {
-  --panel-bg: var(--orca-muted);
-  --panel-input-bg: var(--orca-card);
+  --panel-bg: var(--orca-card);
+  --panel-input-bg: var(--orca-muted);
   --panel-popup-bg: var(--orca-popover);
-  --panel-header-bg: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-bg));
-  --panel-hover-bg: color-mix(in srgb, var(--orca-foreground) 10%, var(--panel-bg));
+  --panel-header-bg: color-mix(in srgb, var(--orca-foreground) 8.3%, var(--panel-bg));
+  --panel-hover-bg: var(--orca-accent);
   --panel-selected-bg: color-mix(in srgb, var(--orca-primary) 18%, var(--panel-bg));
+  --added: #5dcf9a;
+  --removed: #ff8787;
+  --modified: #e6ae55;
+}
+
+:root.light {
+  --panel-bg: color-mix(in srgb, var(--orca-muted) 50%, var(--orca-card));
+  --panel-input-bg: var(--orca-card);
+  --panel-header-bg: var(--orca-muted);
+  --added: #177747;
+  --removed: #bd3939;
+  --modified: #965609;
 }
 
 * {
@@ -72,9 +80,24 @@ input {
   max-width: 220px;
 }
 
-input.search {
+.search-field {
+  position: relative;
   flex: 1 1 160px;
   min-width: 120px;
+}
+
+.search-field .lucide {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  pointer-events: none;
+  color: var(--orca-muted-foreground);
+}
+
+input.search {
+  width: 100%;
+  height: 100%;
+  padding-left: 28px;
   max-width: none;
 }
 
@@ -92,6 +115,9 @@ input.search.invalid {
 }
 
 .toolbar {
+  background: var(--panel-header-bg);
+  padding: 6px;
+  border-radius: 6px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -99,32 +125,43 @@ input.search.invalid {
   flex: 0 0 auto;
 }
 
-/* One integer height for every control: the inherited 1.4 line-height resolves to a fractional
-   16.8px, and a wrapped toolbar row would carry that fraction down the column, leaving the 1px
-   connectors on half device pixels. */
 .toolbar > * {
-  height: 21px;
+  height: 30px;
 }
 
-.toolbar > :is(button, input, select),
+.toolbar > :is(button, select),
+.toolbar input.search,
 .toolbar .search-select-trigger {
   background: color-mix(in srgb, var(--orca-input) 45%, transparent);
+  border-radius: 6px;
 
   &:enabled:hover:not(.active) {
     background: color-mix(in srgb, var(--orca-input) 80%, transparent);
   }
 }
 
-.icon-button {
-  padding: 0 5px;
-  line-height: 18px;
+.lucide {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  stroke-width: 1.75;
 }
 
-/* Toolbar fetch button: inline SVG glyph, spinning while the fetch request runs. */
-.fetch-button svg {
-  display: block;
-  width: 12px;
-  height: 12px;
+.icon-button,
+.view-tabs .toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+}
+
+.toolbar .icon-button {
+  width: 30px;
 }
 
 .fetch-button.spinning svg {
@@ -266,13 +303,14 @@ main.main {
 }
 
 .region-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 3px 6px;
   border-bottom: 1px solid var(--orca-border, #444);
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .upper-body,
@@ -317,7 +355,7 @@ main.main {
   display: grid;
   align-items: center;
   gap: 6px;
-  min-height: 24px;
+  min-height: 26px;
   min-width: 0;
 }
 
@@ -332,7 +370,7 @@ main.main {
 .col-name {
   border: none;
   text-align: left;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -487,9 +525,8 @@ body.rows-resizing * {
 }
 
 .col-menu-check {
-  width: 10px;
+  width: 14px;
   flex: 0 0 auto;
-  font-size: 10px;
 }
 
 /* Branch-name dialog (CMP-015): centered card over a dimming overlay. */
@@ -540,25 +577,13 @@ body.rows-resizing * {
   min-width: 0;
 }
 
-/* Fixed picker widths: the branch picker and the repository (worktree name) picker both keep
-   250px. The trigger fills its picker, so the dropdown panel — sized from the trigger — inherits
-   the same width; over-long names ellipsize inside the trigger and the option rows. */
-.search-select.repo-picker {
-  width: 250px;
-  max-width: 250px;
-}
-
+.search-select.repo-picker,
 .search-select.branch-picker {
-  width: 250px;
-  max-width: 250px;
-}
-
-.search-select.repo-picker .search-select-trigger,
-.search-select.branch-picker .search-select-trigger {
-  width: 100%;
+  width: min(250px, (100% - 6px) / 2);
 }
 
 .search-select-trigger {
+  width: 100%;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -573,10 +598,8 @@ body.rows-resizing * {
 }
 
 .search-select-caret {
-  flex: 0 0 auto;
   margin-left: auto;
-  font-size: 14px;
-  color: var(--orca-muted-foreground, #999);
+  color: var(--orca-muted-foreground);
 }
 
 .search-select-panel {
@@ -667,10 +690,8 @@ body.rows-resizing * {
    across the grid gap. */
 .refs-bridge {
   stroke: var(--refs-link, currentColor);
-  stroke-width: var(--refs-link-w, 1px);
-  /* A 1px stroke at the row's half-height would straddle two device rows at 50% each while the HTML
-     segment snaps to one; the shared shift moves both segments onto whole pixels. */
-  transform: translateY(var(--refs-link-shift, 0.5px));
+  stroke-width: var(--refs-link-w);
+  transform: translateY(var(--refs-link-shift));
 }
 
 /* The bridge continues the refs cell's connector, so it takes the row dim (0.4) the text cells
@@ -803,23 +824,20 @@ body.graph-scrolling {
   flex: 1 1 auto;
   min-width: 0;
   align-self: center;
-  height: var(--refs-link-w, 1px);
+  height: var(--refs-link-w);
   background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
-  /* A relative offset paints the 1px box on one whole device row. A transform cannot do this: the
-     compositor snaps the shifted layer, so a 1px box at a half pixel stays anti-aliased across two
-     rows even though its rect reads whole. The bridge uses a transform because SVG strokes paint in
-     user space; both end up on the same row. */
   position: relative;
-  top: var(--refs-link-shift, 0.5px);
+  top: var(--refs-link-shift);
 }
 
 .badge {
-  border-radius: 8px;
+  font-weight: 500;
+  border-radius: 4px;
   padding: 0 6px;
-  font-size: 10px;
-  line-height: 16px;
+  font-size: 12px;
+  line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -837,21 +855,14 @@ body.graph-scrolling {
   align-items: center;
   gap: 3px;
   border-color: var(--refs-link, currentColor);
-  border-width: var(--refs-link-w, 1px);
+  background: color-mix(in srgb, var(--refs-link) 12%, transparent);
+  color: color-mix(in srgb, var(--refs-link) 70%, var(--orca-foreground));
 }
 
-/* WIP row: the primary badge border, the cell segment and the bridge turn dashed in the host
-   accent colour, so the working-changes row reads apart from a commit row without a whole-row
-   outline (DP-20261203-01 v2 REQ-001 / REQ-002). The row overrides --refs-link inline, so all
-   three share one colour; the standalone WIP text badge is not a primary badge and stays solid. */
 .table-row.wip .badge-primary {
   border-style: dashed;
 }
 
-/* The cell segment paints with background, not border: a repeating gradient is the dashed
-   equivalent that keeps the 1px line on whole device rows (DP-20261203-01 v2 REQ-002). The 3/2
-   rhythm matches what Chromium derives for the badge's own 1px dashed border, so the segment and
-   the badge edge read as one dashed line. */
 .table-row.wip .refs-link {
   background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 3px, transparent 3px 5px);
 }
@@ -875,35 +886,20 @@ body.graph-scrolling {
   flex: 0 0 auto;
 }
 
-/* Icon size mirrors REFS_ICON_PX in table-metrics.mjs (the autofit icon budget) */
-.refs-status-icon svg {
-  display: block;
+.refs-status-icon svg,
+.twisty svg,
+.location-copy svg {
   width: 12px;
   height: 12px;
 }
 
-.badge-accent {
-  color: var(--orca-primary, #888);
-}
-
-.badge-success {
-  color: var(--orca-muted-foreground, #6a6);
-}
-
-/* Warning/danger keep their color on the standalone WIP badge; a primary badge always reads its
-   border from the per-row lane color variable, so the detector must not win on it (D-006). */
-.badge-warning:not(.badge-primary),
-.badge-danger:not(.badge-primary) {
-  border-color: var(--orca-destructive, #e40014);
-  color: var(--orca-destructive, #e40014);
-}
-
-.badge-neutral {
-  color: var(--orca-muted-foreground, #999);
+.badge-warning:not(.badge-primary) {
+  color: var(--modified);
+  background: color-mix(in srgb, var(--modified) 12%, transparent);
 }
 
 .badge-more {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .message-cell,
@@ -918,6 +914,7 @@ body.graph-scrolling {
 }
 
 .message-cell {
+  font-size: 13px;
   border: none;
   text-align: left;
   padding: 0 2px;
@@ -928,6 +925,26 @@ body.graph-scrolling {
 .changes-cell {
   text-align: center;
   color: var(--orca-muted-foreground, #999);
+}
+
+.changes-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 18px;
+  line-height: 18px;
+}
+
+.line-stats {
+  display: inline-flex;
+  gap: 6px;
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .sha-cell {
@@ -960,16 +977,18 @@ body.graph-scrolling {
   font-size: 8px;
 }
 
-.tone-success {
-  color: #2a8f86;
+.tone-success,
+.line-stats .added {
+  color: var(--added);
 }
 
 .tone-warning {
-  color: #bf8803;
+  color: var(--modified);
 }
 
-.tone-danger {
-  color: var(--orca-destructive, #e40014);
+.tone-danger,
+.line-stats .removed {
+  color: var(--removed);
 }
 
 .tone-accent {
@@ -1028,19 +1047,21 @@ body.graph-scrolling {
 
 .dir-row,
 .file-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
   border: none;
   text-align: left;
-  height: 22px;
+  height: 24px;
   padding: 0 4px;
   border-radius: 3px;
 }
 
 .status {
+  font-weight: 600;
   width: 12px;
-  font-size: 10px;
+  font-size: 11px;
   flex: 0 0 auto;
 }
 
@@ -1053,16 +1074,25 @@ body.graph-scrolling {
 
 .file-stat {
   color: var(--orca-muted-foreground, #999);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 .twisty {
-  width: 10px;
-  font-size: 10px;
+  display: inline-flex;
+  flex: none;
+  color: var(--orca-muted-foreground);
+}
+
+.file-open > .lucide,
+.dir-toggle > .lucide {
+  color: var(--orca-muted-foreground);
 }
 
 .dir-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 500;
 }
 
@@ -1085,17 +1115,18 @@ body.graph-scrolling {
 }
 
 .group-head {
+  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 2px 4px;
-  font-size: 11px;
+  font-size: 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--orca-border, #444) 50%, transparent);
 }
 
 .group-count {
   color: var(--orca-muted-foreground, #999);
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .group-actions {
@@ -1110,14 +1141,13 @@ body.graph-scrolling {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 3px;
   background: transparent;
   color: var(--orca-muted-foreground, #999);
-  font-size: 15px;
   line-height: 1;
   cursor: pointer;
 }
@@ -1200,7 +1230,7 @@ body.graph-scrolling {
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--orca-muted-foreground, #999);
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -1211,8 +1241,8 @@ body.graph-scrolling {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   border-radius: 3px;
@@ -1240,9 +1270,9 @@ body.graph-scrolling {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 4px 30px 26px 6px;
+  padding: 6px 32px 28px 8px;
   border: 1px solid var(--orca-border, #444);
-  border-radius: 3px;
+  border-radius: 6px;
   background: var(--panel-input-bg);
   color: inherit;
   font: inherit;
@@ -1270,6 +1300,11 @@ body.graph-scrolling {
 /* The submit button pins to the action row's right edge at its minimum width; the hint and the
    status line take the left side (DP-20261213-01). */
 .commit-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
   flex: 0 0 auto;
   margin-left: auto;
   min-width: 96px;
@@ -1308,7 +1343,7 @@ body.graph-scrolling {
 
 .status-line {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* Footer identity strip (DP-20261201-01): the path row keeps the last segment pinned while the
@@ -1346,21 +1381,10 @@ body.graph-scrolling {
   flex: 0 0 auto;
 }
 
-.location-copy,
-.location-toggle {
-  display: inline-flex;
-  align-items: center;
-}
-
 /* The expand toggle stays on the row's right edge whichever path length precedes it; the copy
    button still follows the text itself. */
 .location-toggle {
   margin-left: auto;
-}
-
-.location-copy svg {
-  width: 12px;
-  height: 12px;
 }
 
 .location-feedback {

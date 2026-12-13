@@ -38,3 +38,5 @@ export declare function flattenFiles(nodes: FileTreeNode[]): FileEntryVM[]
 export declare function statusTone(status: string): 'success' | 'warning' | 'danger' | 'accent' | 'neutral'
 
 export declare function fileStatText(file: FileEntryVM, binaryLabel: string): string
+
+export declare function lineTotals(files: FileEntryVM[]): { add: number; del: number } | null

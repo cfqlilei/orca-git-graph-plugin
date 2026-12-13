@@ -175,7 +175,7 @@ test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 并聚合文
   // Staged: modify a.txt then add; unstaged: modify again; untracked: a new file
   await writeFile(join(repo, 'a.txt'), 'hello\nstaged\n')
   await git(repo, 'add', 'a.txt')
-  await writeFile(join(repo, 'a.txt'), 'hello\nstaged\nunstaged\n')
+  await writeFile(join(repo, 'a.txt'), 'hello\nunstaged\nsecond\n')
   await writeFile(join(repo, 'new.txt'), 'x\n')
   const { call } = await handlersFor(repo)
   const status = await call('wip.status', { repoKey: '' })
@@ -191,7 +191,9 @@ test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 并聚合文
   assert.equal(summary.add, 1)
   assert.equal(summary.mod, 1)
   assert.equal(summary.del, 0)
-  assert.equal(status.lineStats, null, '工作区状态不带行统计')
+  assert.deepEqual(aRow.stats, { staged: { add: 1, del: 0 }, unstaged: { add: 2, del: 1 } })
+  assert.equal(newRow.stats, undefined)
+  assert.deepEqual(status.lineStats, { insertions: 3, deletions: 1 })
 })
 
 test('TC-006-1 正常：branches.list 返回分支/tag，分支项含 pushed 与 worktree', async () => {
@@ -315,8 +317,8 @@ test('正常：WIP 文件列表（sha="WIP" 走工作区）', async () => {
   const { files, summary } = await call('commit.files', { repoKey: '', sha: 'WIP' })
   assert.equal(files.length, 1)
   assert.equal(files[0].path, 'a.txt')
-  // The working-tree status carries no line stats: the row keeps null instead of a faked count
-  assert.equal(files[0].add, null)
+  assert.equal(files[0].add, 1)
+  assert.equal(files[0].del, 0)
   assert.deepEqual(summary, { add: 0, mod: 1, del: 0 })
 })
 

@@ -931,7 +931,7 @@ test('TC-009-3 异常：切换泳道档位清除 graph 覆盖并同时持久化�
   const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { graph: 140, refs: 200 } } })
   await h.controller.loadAll()
   await h.controller.cycleLaneTier(2)
-  assert.equal(h.getState().laneTier, 1)
+  assert.equal(h.getState().laneTier, 0)
   assert.equal('graph' in h.getState().colWidths, false, '档位是 graph 列唯一几何来源，覆盖被清除')
   assert.equal(h.getState().colWidths.refs, 200, '其他列的覆盖不受影响')
   const writes = h.api.storageWrites ?? []

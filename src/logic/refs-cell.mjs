@@ -12,6 +12,8 @@
 // and badgeFlagsOf derives the status icon facts a branch badge carries (REQ-001..003, REQ-006).
 // DP-20261203-01 v2: the connector's inline variables are one pure function (REQ-002).
 
+import { SCENE_GEOMETRY } from '../graph/scene.mjs'
+
 /** 'HEAD -> ' arrow prefix length. */
 const ARROW = 'HEAD -> '
 
@@ -122,22 +124,15 @@ export function badgeFlagsOf(entry, meta) {
 }
 
 /**
- * Inline connector style variables of one row (the row's --refs-link family). The WIP row swaps the
- * lane colour for the host accent token and stays thin so the dashed stroke reads; a current commit
- * row keeps the lane colour at 2px; every other row is 1px and shifts half a pixel onto one device
- * row. The caller only asks for a style when the row carries a primary badge.
  * @param {{kind: 'commit' | 'wip', isHead?: boolean}} row table row view model
  * @param {string} laneColor lane colour of the row's node
  * @returns {{'--refs-link': string, '--refs-link-w': string, '--refs-link-shift': string}}
  */
 export function refsLinkStyleOf(row, laneColor) {
-  const isWip = row.kind === 'wip'
-  const current = row.isHead === true || isWip
-  const thin = isWip || !current
   return {
-    '--refs-link': isWip ? 'var(--orca-primary, #888)' : laneColor,
-    '--refs-link-w': thin ? '1px' : '2px',
-    '--refs-link-shift': thin ? '0.5px' : '0px'
+    '--refs-link': laneColor,
+    '--refs-link-w': `${SCENE_GEOMETRY.strokeWidth}px`,
+    '--refs-link-shift': '0px'
   }
 }
 

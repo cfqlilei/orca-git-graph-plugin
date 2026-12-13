@@ -4,6 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { groupPaths, groupsOf, pathsUnder, rowKindOf } from '../src/logic/change-groups.mjs'
+import { projectStatus } from '../worker/host-project.mjs'
 import { buildFileTree } from '../src/logic/file-tree.mjs'
 
 /** One wip.status file row: the sides a real answer carries, overridable per case. */
@@ -115,4 +116,17 @@ test('组头批量路径：groupPaths 按行序取路径，空组返回空数组
   ])
   assert.deepEqual(groupPaths(groups.changes), ['a.txt', 'b.txt'])
   assert.deepEqual(groupPaths([]), [])
+})
+
+test('TC-006 保留同路径两侧独立统计，零与缺失不混淆', () => {
+  const result = projectStatus({ entries: [
+    { path: 'a', status: 'modified', area: 'staged', added: 4, removed: 0 },
+    { path: 'a', status: 'modified', area: 'unstaged', added: 0, removed: 3 },
+    { path: 'b', status: 'added', area: 'untracked', added: null, removed: null }
+  ] })
+  const { staged, changes } = groupsOf(result.files)
+  assert.deepEqual(staged.map(({ add, del }) => [add, del]), [[4, 0]])
+  assert.deepEqual(changes.map(({ add, del }) => [add, del]), [[0, 3], [null, null]])
+  assert.ok(!staged[0].noStat && !changes[0].noStat && changes[1].noStat)
+  assert.deepEqual(result.lineStats, { insertions: 4, deletions: 3 })
 })

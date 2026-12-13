@@ -77,10 +77,10 @@ test('TC-001-3 异常：预置档之外的极端 scale 也被地板 clamp', () =
   assert.equal(scalePx(BASE_WIDTHS.sha, 0.5, MIN_WIDTHS.sha), 48)
 })
 
-test('TC-001-2 边界：changes 基准宽 64 与地板 40 容纳纯文件数文本', () => {
-  assert.equal(BASE_WIDTHS.changes, 64, '变更列只显示文件数，基准宽随之收窄')
+test('TC-001-2 边界：changes 基准宽 120 容纳文件数与增删行数，地板 40', () => {
+  assert.equal(BASE_WIDTHS.changes, 120, '基准宽保留行统计空间')
   assert.equal(MIN_WIDTHS.changes, 40)
-  assert.ok(BASE_WIDTHS.changes >= 4 * CHAR_PX, '基准宽容纳四位文件数（如 1234）')
+  assert.ok(BASE_WIDTHS.changes >= '1234 +1234 -123'.length * CHAR_PX, '基准宽容纳文件数和行数')
   assert.ok(MIN_WIDTHS.changes >= 3 * CHAR_PX, '地板容纳三位文件数 + 省略空间')
 })
 
@@ -135,4 +135,26 @@ test('TC-004-1 正常：grow 模式消息按钮保守字符上限常量为 64', 
 test('DP-09-2 边界：badgeCharBudget 为单位数预算（8px/单位，与 autofit unitsOf 同口径）', () => {
   assert.equal(badgeCharBudget(200), 25)
   assert.equal(badgeCharBudget(48), 6)
+})
+
+test('TC-008 窄面板优先保留分支、图、提交和文件数，恢复宽度不改变用户设置', async () => {
+  const { fitTableWidths } = await import('../src/logic/table-metrics.mjs')
+  const widths = Object.freeze({ refs: 150, graph: 62, message: null, author: 96, datetime: 118, sha: 72, changes: 120 })
+  assert.deepEqual(fitTableWidths(960, widths), widths)
+  const narrow = fitTableWidths(360, widths)
+  assert.deepEqual(Object.keys(narrow).sort(), ['changes', 'graph', 'message', 'refs'])
+  assert.equal(narrow.message, null)
+  assert.equal(narrow.changes, 40)
+  const { changes, ...hidden } = widths
+  assert.equal('changes' in fitTableWidths(360, hidden), false)
+  assert.equal('changes' in fitTableWidths(960, hidden), false)
+  for (const input of [widths, hidden, { ...widths, refs: 500, graph: 430, message: 560 }]) {
+    const fitted = fitTableWidths(360, input)
+    const values = Object.values(fitted)
+    const occupied = values.reduce((sum, width) => sum + (width ?? 72), 0) + 6 * (values.length - 1)
+    assert.ok(occupied <= 360, JSON.stringify(fitted))
+    assert.ok(fitted.refs >= 48 && fitted.graph >= 24)
+    assert.ok(fitted.message === null || fitted.message >= 72)
+  }
+  assert.deepEqual(fitTableWidths(960, widths), widths)
 })

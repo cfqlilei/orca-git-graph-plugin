@@ -2,6 +2,7 @@
 // lower change region. Every async flow goes through the controller; this file only wires props and
 // computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
 // anchor: both triggers (header context menu, toolbar button) open this one menu.
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent as ReactUIEvent } from 'react'
 import type { PanelController } from './controller.mjs'
@@ -643,7 +644,7 @@ export function App(props: AppProps) {
               aria-expanded={!state.upperCollapsed}
               onClick={() => void controller.toggleUpperCollapsed()}
             >
-              {state.upperCollapsed ? '▸' : '▾'}
+              {state.upperCollapsed ? <ChevronRight /> : <ChevronDown />}
             </button>
             <strong>{t.ui.upperRegionTitle.replace('{repo}', state.repos.find((repo) => repo.key === state.repoKey)?.name ?? '–')}</strong>
             {state.loadingKind === 'newer' ? <span className="muted">{t.ui.loading}</span> : null}

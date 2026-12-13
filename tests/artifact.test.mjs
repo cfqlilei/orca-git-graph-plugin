@@ -130,14 +130,13 @@ test('TC-004-1 边界：面板左右留白缩至 4px，下区间距保持不变'
   assert.match(html, /(^|\})body\{margin:0;padding:12px 4px;/, '面板外层内边距应为上下 12px、左右 4px')
 })
 
-// ---- DP-20261201-03 (REQ-003 / TC-003-3): the rebuilt artifact carries the arc geometry and no
-// drawing-only elbow row ----
-
-test('TC-003-3 异常：产物含圆弧几何常量且不再残留肘线行', () => {
+test('TC-003-3 异常：产物含三次贝塞尔曲线和节点几何且不残留肘线行', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   assert.equal(html.includes('elbow'), false, '产物不得残留 elbow 符号')
   assert.equal(html.includes('table-row elbow'), false, '产物不得残留肘线行类名')
-  assert.match(html, /bendRadius:4/, '产物应含 4px 圆弧半径常量')
+  assert.match(html, /strokeWidth:2,nodeRadius:5/, '泳道线宽应为 2px，节点外半径为 5px')
+  assert.match(html, /d:`M \$\{[^}]+\} \$\{[^}]+\} C \$\{/, '跨道边应使用三次贝塞尔曲线')
+  assert.equal(html.includes('bendRadius'), false, '产物不得残留旧圆弧半径常量')
   assert.equal(/elbowY:/.test(html), false, '产物不得残留旧肘线高度常量')
 })
 
@@ -183,8 +182,8 @@ test('TC-001：面板及控件复用宿主主题', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   const root = html.match(/:root\{([^}]*)\}/)?.[1] ?? ''
   assert.match(html, /\.notice\.warning\{[^}]*background:var\(--panel-header-bg\)/, '警告提示与面板底色应有层次')
-  assert.match(root, /--panel-bg:\s*var\(--orca-muted\)/)
-  assert.match(root, /--panel-input-bg:\s*var\(--orca-card\)/)
+  assert.match(root, /--panel-bg:\s*var\(--orca-card\)/)
+  assert.match(root, /--panel-input-bg:\s*var\(--orca-muted\)/)
   assert.match(root, /--panel-popup-bg:\s*var\(--orca-popover\)/)
   assert.match(html, /body\{[^}]*background:var\(--panel-bg\)/)
   assert.match(html, /\.commit-input\{[^}]*background:var\(--panel-input-bg\)/)
@@ -194,15 +193,15 @@ test('TC-001：面板及控件复用宿主主题', () => {
 test('TC-002：交互状态层次一致', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   const root = html.match(/:root\{([^}]*)\}/)?.[1].replace(/\s/g, '') ?? ''
-  assert.ok(root.includes('--panel-header-bg:color-mix(insrgb,var(--orca-foreground)6%,var(--panel-bg))'))
-  assert.ok(root.includes('--panel-hover-bg:color-mix(insrgb,var(--orca-foreground)10%,var(--panel-bg))'))
+  assert.ok(root.includes('--panel-header-bg:color-mix(insrgb,var(--orca-foreground)8.3%,var(--panel-bg))'))
+  assert.ok(root.includes('--panel-hover-bg:var(--orca-accent)'))
   assert.ok(root.includes('--panel-selected-bg:color-mix(insrgb,var(--orca-primary)18%,var(--panel-bg))'))
 })
 
 test('TC-001：顶部工具栏静止与悬停使用宿主输入色的 45% 和 80%', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  assert.match(css, /\.toolbar>:is\(button,input,select\),\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
+  assert.match(css, /\.toolbar>:is\(button,select\),\.toolbar input\.search,\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
   assert.match(css, /:enabled:hover:not\(\.active\)\{background:color-mix\(in srgb,var\(--orca-input\) 80%,transparent\)/)
 })
 

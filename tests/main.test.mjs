@@ -337,7 +337,7 @@ test('TC-005-2 边界：wip.status 走 git.status，返回结构不含 branchInf
   const status = await orca.handlers.get('wip.status')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
   assert.deepEqual(orca.hostCalls, [{ method: 'git.status', params: { workspaceId: 'ws-1', repo: '' } }])
   assert.deepEqual(status, {
-    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false }],
+    files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false, conflicted: false, stats: { unstaged: { add: 1, del: 0 } } }],
     summary: { add: 0, mod: 1, del: 0 },
     lineStats: { insertions: 1, deletions: 0 }
   })
@@ -448,7 +448,7 @@ test('TC-004-1 正常：commit.files 走 git.commitFiles；WIP 走 git.status', 
   assert.deepEqual(files.files, [{ path: 'a.txt', status: 'M', add: 1, del: 0 }])
   const wip = await orca.handlers.get('commit.files')({ workspaceId: 'ws-1', repoKey: '', sha: 'WIP' }, ctx)
   assert.equal(orca.hostCalls.at(-1).method, 'git.status')
-  assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: null, del: null, conflicted: false }])
+  assert.deepEqual(wip.files, [{ path: 'a.txt', status: 'M', add: 1, del: 0, conflicted: false }])
 })
 
 test('TC-004-3 异常：host 返回 unavailable 原样抛给面板（不本地重试）', async () => {

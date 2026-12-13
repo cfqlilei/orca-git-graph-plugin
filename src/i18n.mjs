@@ -312,7 +312,6 @@ export function stringsFor(locale) {
 }
 
 /**
- * Change-stat line: `N files changed, +A ~M -D` (ZH: `N 个文件变更　+A ~M -D`).
  * @param {string | undefined} locale host UI language
  * @param {number} files file count
  * @param {number} add added files
@@ -322,7 +321,7 @@ export function stringsFor(locale) {
 export function statLine(locale, files, add, mod, del) {
   const t = stringsFor(locale)
   const gap = t === ZH ? '　' : ', '
-  return `${files} ${t.ui.filesChangedUnit}${gap}+${add} ~${mod} -${del}`
+  return `${files} ${t.ui.filesChangedUnit}${gap}A ${add} M ${mod} D ${del}`
 }
 
 /**

@@ -20,6 +20,7 @@ export const PERSIST_KEYS = [
 
 /** Column ids the visibility toggle knows; every other id is ignored. */
 const TOGGLEABLE_COLUMNS = new Set(['changes'])
+const DEFAULT_LANE_TIER = 1
 
 /** Allowed column-width presets. */
 const WIDTH_PRESETS = new Set(['compact', 'normal', 'wide'])
@@ -137,7 +138,7 @@ export function initialPanelState(persisted = {}) {
     upperCollapsed: persisted.upperCollapsed ?? false,
     lowerCollapsed: persisted.lowerCollapsed ?? false,
     fileView: persisted.fileView ?? 'tree',
-    laneTier: persisted.laneTier ?? 0,
+    laneTier: persisted.laneTier ?? DEFAULT_LANE_TIER,
     visibleColumns: persisted.visibleColumns ?? { changes: false },
     // Lower region's share of the two stacked regions (DP-20261209-02); restore validates/clamps.
     regionShare: persisted.regionShare ?? DEFAULT_LOWER_SHARE,
@@ -405,7 +406,7 @@ export function restorePanelState(values) {
     upperCollapsed: upperCollapsed === true,
     lowerCollapsed: values['layout.lowerCollapsed'] === true,
     fileView: typeof fileView === 'string' && FILE_VIEWS.has(fileView) ? fileView : 'tree',
-    laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : 0,
+    laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : DEFAULT_LANE_TIER,
     visibleColumns: {
       changes: visibleColumns !== null && typeof visibleColumns === 'object' && visibleColumns.changes === true
     },

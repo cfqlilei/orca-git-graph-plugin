@@ -393,11 +393,8 @@ test('TC-005-3 异常：sha 不在 layout 中返回 null；空布局返回 null'
   assert.equal(laneOfSha(layoutLanes([]), 'c1'), null)
 })
 
-// ---- Lane-density tiers (REQ-014, plan §6.2.3 D-002): the tier only changes the slot width
-// (11 ↔ 16); the stroke is always the host-spec 1px, so the table carries no line-width field ----
-
-test('TC-010-1 正常：两档泳道几何 槽宽 11/16，线宽恒为 1', () => {
-  assert.deepEqual(LANE_TIERS, [{ slotPx: 11 }, { slotPx: 16 }])
+test('TC-010-1 正常：两档泳道几何 槽宽 14/18，线宽恒为 2', () => {
+  assert.deepEqual(LANE_TIERS, [{ slotPx: 14 }, { slotPx: 18 }])
   for (let tier = 0; tier < LANE_TIERS.length; tier++) {
     const geo = laneTierGeometry(tier)
     assert.equal(geo.slotPx, LANE_TIERS[tier].slotPx)
@@ -405,15 +402,15 @@ test('TC-010-1 正常：两档泳道几何 槽宽 11/16，线宽恒为 1', () =>
   }
 })
 
-test('TC-010-2 边界：几何只含槽宽与半槽宽，行高恒 24', () => {
-  assert.equal(LANE_ROW_PX, 24)
+test('TC-010-2 边界：几何只含槽宽与半槽宽，行高恒 26', () => {
+  assert.equal(LANE_ROW_PX, 26)
   for (const tier of [0, 1]) {
     const geo = laneTierGeometry(tier)
     assert.deepEqual(Object.keys(geo).sort(), ['halfSlotPx', 'slotPx'])
     assert.equal(geo.halfSlotPx, geo.slotPx / 2)
   }
-  assert.equal(laneTierGeometry(0).slotPx, 11)
-  assert.equal(laneTierGeometry(1).slotPx, 16)
+  assert.equal(laneTierGeometry(0).slotPx, 14)
+  assert.equal(laneTierGeometry(1).slotPx, 18)
 })
 
 test('TC-010-3 异常：档位索引取模归一化，NaN 落回档位 0', () => {
@@ -460,7 +457,7 @@ test('TC-006-3 异常：WIP 虚拟节点优先分级为 ○（有父也不改环
 // (REQ-004); the SVG carrier draws nodes as circles, so only the class char and the arm mask
 // remain in the line data ----
 
-test('TC-003-1 正常：节点字形保留分类字符，节点几何由 SVG 场景按行高 24 派生', () => {
+test('TC-003-1 正常：节点字形保留分类字符，节点几何由 SVG 场景按行高 26 派生', () => {
   const commits = [c('m', 'a2', 'b1'), c('a2', 'a1'), c('b1', 'a1'), c('a1')]
   const { lines } = buildGlyphLines(commits, layoutLanes(commits))
   const NODE = new Set(['●', '◎', '○'])
@@ -468,7 +465,7 @@ test('TC-003-1 正常：节点字形保留分类字符，节点几何由 SVG 场
     .filter((line) => line.kind === 'commit')
     .map((line) => line.slots.find((slot) => slot !== null && NODE.has(slot.char)).char)
   assert.deepEqual(nodeChars, ['◎', '●', '●', '◎'])
-  assert.equal(LANE_ROW_PX, 24)
+  assert.equal(LANE_ROW_PX, 26)
 })
 
 test('TC-003-2 边界：跨道转向由 links 承担，槽位 mask 只保留竖向臂', () => {

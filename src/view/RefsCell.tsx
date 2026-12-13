@@ -4,6 +4,7 @@
 // status icons before the label (REQ-004); only the label clips, so a long branch name still
 // ellipsizes inside the badge. The connector paints from the badge cluster to the cell's right
 // edge; the graph column's own bridge continues it to the node circle.
+import { Check, Cloud, Folder } from 'lucide-react'
 import type { BadgeFlags, RefEntry } from '../logic/refs-cell.mjs'
 
 /** RefsCell props. */
@@ -27,34 +28,6 @@ export interface RefsCellProps {
   onMorePress: () => void
 }
 
-/** Cloud icon: a remote-tracking ref carries the branch tip (pushed). */
-function CloudIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4.5 13a3.5 3.5 0 0 1-.44-6.97 4.5 4.5 0 0 1 8.74 1.2A2.9 2.9 0 0 1 12.6 13H4.5z" />
-    </svg>
-  )
-}
-
-/** Check icon: the branch is checked out here (isHead). */
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-    </svg>
-  )
-}
-
-/** Folder icon: some worktree checks the branch out. */
-function FolderIcon() {
-  return (
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h3l1.5 1.5H12.5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5V4.5z" />
-    </svg>
-  )
-}
-
-/**
 /**
  * Status icon group in the fixed order cloud → check → folder (REQ-004); a fact that is off
  * renders no icon. Every icon is an inline stroke SVG with no text node and aria-hidden, so the
@@ -65,17 +38,17 @@ function StatusIcons(props: { flags: BadgeFlags; labels: { head: string; pushed:
     <>
       {props.flags.pushed ? (
         <span className="refs-status-icon" title={props.labels.pushed}>
-          <CloudIcon />
+          <Cloud />
         </span>
       ) : null}
       {props.flags.head ? (
         <span className="refs-status-icon" title={props.labels.head}>
-          <CheckIcon />
+          <Check />
         </span>
       ) : null}
       {props.flags.worktree ? (
         <span className="refs-status-icon" title={props.labels.worktree}>
-          <FolderIcon />
+          <Folder />
         </span>
       ) : null}
     </>

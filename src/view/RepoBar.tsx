@@ -2,6 +2,7 @@
 // search with the Aa/.* toggles, the column-width preset and the columns-menu trigger (the
 // components toolbar's control set). The trigger opens the same menu as the table header context
 // menu, so the column toggle also has a keyboard path (DP-20261130-03 REQ-004).
+import { CloudDownload, Columns3, FolderGit2, GitBranch, RefreshCw, RotateCcw, Search } from 'lucide-react'
 import type { ChangeEvent } from 'react'
 import { SearchSelect } from './SearchSelect'
 
@@ -62,24 +63,6 @@ export interface RepoBarProps {
   onColumnsMenu: (x: number, y: number) => void
 }
 
-/** Fetch glyph: a download arrow onto a baseline, independent of the system font. */
-function FetchIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path d="M8 2v8" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-      <path
-        d="M4.5 7.5 8 11l3.5-3.5"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path d="M2.5 13.5h11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 /** Branch picker options: the two fixed scopes first, then every loaded branch (HEAD marked). */
 function branchOptionsOf(branches: Array<{ name: string; isHead: boolean }>, labels: RepoBarProps['labels']) {
   return [
@@ -106,6 +89,7 @@ export function RepoBar(props: RepoBarProps) {
     <div className="toolbar">
       <SearchSelect
         className="repo-picker"
+        icon={FolderGit2}
         ariaLabel={props.labels.repoSelect}
         value={props.repoKey}
         disabled={props.loading || props.repos.length === 0}
@@ -115,6 +99,7 @@ export function RepoBar(props: RepoBarProps) {
       />
       <SearchSelect
         className="branch-picker"
+        icon={GitBranch}
         ariaLabel={props.labels.branchSelect}
         value={props.branchFilter}
         disabled={props.loading || props.branches.length === 0}
@@ -138,19 +123,22 @@ export function RepoBar(props: RepoBarProps) {
         disabled={props.loading || props.actionBusy || props.repoKey !== '' || !props.fetchEnabled}
         onClick={props.onFetch}
       >
-        <FetchIcon />
+        <CloudDownload />
       </button>
       <button type="button" className="icon-button" title={props.labels.refresh} aria-label={props.labels.refresh} disabled={props.loading} onClick={props.onRefresh}>
-        ↻
+        <RefreshCw />
       </button>
-      <input
-        type="search"
-        className={props.searchInvalid ? 'search invalid' : 'search'}
-        aria-label={props.labels.searchLabel}
-        placeholder={props.labels.searchPlaceholder}
-        value={props.search}
-        onChange={(event: ChangeEvent<HTMLInputElement>) => props.onSearchChange(event.target.value)}
-      />
+      <label className="search-field">
+        <Search />
+        <input
+          type="search"
+          className={props.searchInvalid ? 'search invalid' : 'search'}
+          aria-label={props.labels.searchLabel}
+          placeholder={props.labels.searchPlaceholder}
+          value={props.search}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => props.onSearchChange(event.target.value)}
+        />
+      </label>
       <button
         type="button"
         className={props.caseSensitive ? 'toggle active' : 'toggle'}
@@ -185,11 +173,12 @@ export function RepoBar(props: RepoBarProps) {
         aria-label={props.labels.resetWidths}
         onClick={props.onResetWidths}
       >
-        ⟲
+        <RotateCcw />
       </button>
       {/* Keyboard-reachable twin of the header context menu (the same menu component) */}
       <button
         type="button"
+        className="icon-button"
         title={props.labels.columnsMenu}
         aria-label={props.labels.columnsMenu}
         onClick={(event) => {
@@ -197,7 +186,7 @@ export function RepoBar(props: RepoBarProps) {
           props.onColumnsMenu(rect.left, rect.bottom + 4)
         }}
       >
-        {props.labels.columnsMenu}
+        <Columns3 />
       </button>
     </div>
   )

@@ -15,4 +15,4 @@ export interface ChangesTitleWords {
 
 export declare function changesTextOf(row: ChangesRow): string
 
-export declare function changesTitleOf(row: ChangesRow, words: ChangesTitleWords): string
+export declare function changesTitleOf(row: ChangesRow, words?: ChangesTitleWords): string

@@ -1,12 +1,12 @@
 // TS-side declarations for graph/scene.mjs (SVG scene builder, REQ-002 / REQ-003).
 
+import type { ScenePalette } from './palette.mjs'
+
 /** Fixed scene geometry (single source for the renderer and tests). */
 export interface SceneGeometry {
   rowPx: number
   strokeWidth: number
   nodeRadius: number
-  /** Quarter-arc radius of a cross-lane bend (px). */
-  bendRadius: number
   dimOpacity: number
 }
 
@@ -52,12 +52,6 @@ export interface SceneLine {
   slots: Array<{ char: string; colorIndex: number; mask?: number } | null>
   /** Cross-lane edges leaving this row, longest first; one single-color path each. */
   links?: Array<{ fromLane: number; toLane: number; colorIndex: number }>
-}
-
-/** Scene palette (lane colors plus the WIP ring color). */
-export interface ScenePalette {
-  lane: string[]
-  wip: string
 }
 
 /** One row's SVG viewBox: the row's own rowPx band of the scene's y space. */

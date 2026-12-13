@@ -5,6 +5,8 @@
 // beside the open button (the visual smoke counts the .file-row/.dir-row classes, so they stay).
 // Grouping/sorting comes from the pure file-tree module, the directory path aggregation from
 // logic/change-groups.
+import { ChevronDown, ChevronRight, FileCode2, Folder, FolderOpen, Minus, Plus, Undo2 } from 'lucide-react'
+import { LineStats } from './LineStats'
 import type { MouseEvent, ReactElement } from 'react'
 import type { FileEntryVM, FileTreeNode } from '../logic/file-tree.mjs'
 import { fileStatText, flattenFiles, flattenVisible, statusTone } from '../logic/file-tree.mjs'
@@ -88,7 +90,7 @@ export function FileTree(props: FileTreeProps) {
           disabled={actions.busy}
           onClick={() => actions.onUnstage(paths)}
         >
-          −
+          <Minus />
         </button>
       ]
     }
@@ -105,7 +107,7 @@ export function FileTree(props: FileTreeProps) {
               disabled={actions.busy}
               onClick={() => actions.onDiscard(file)}
             >
-              ↩
+              <Undo2 />
             </button>
           ]
     buttons.push(
@@ -118,7 +120,7 @@ export function FileTree(props: FileTreeProps) {
         disabled={actions.busy}
         onClick={() => actions.onStage(paths)}
       >
-        +
+        <Plus />
       </button>
     )
     return buttons
@@ -137,28 +139,33 @@ export function FileTree(props: FileTreeProps) {
     actions.onContextMenu(event, file)
   }
 
-  if (props.viewMode === 'list') {
+  function fileRow(file: FileEntryVM, label: string, depth?: number) {
+    const buttons = buttonsOf([file.path], file)
+    const stats = fileStatText(file, props.binaryLabel)
     return (
-      <div className="file-tree">
-        {flattenFiles(props.nodes).map((file) => {
-          const buttons = buttonsOf([file.path], file)
-          return (
-            <div
-              key={`list-${file.path}`}
-              className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
-              onContextMenu={(event) => onFileContextMenu(event, file)}
-            >
-              <button type="button" className="file-open" onClick={() => props.onOpenFile(file)}>
-                <span className={`status tone-${statusTone(file.status)}`}>{file.status.slice(0, 1)}</span>
-                <span className="file-path">{file.path}</span>
-                <span className="file-stat">{fileStatText(file, props.binaryLabel)}</span>
-              </button>
-              {buttons.length === 0 ? null : <span className="row-actions">{buttons}</span>}
-            </div>
-          )
-        })}
+      <div
+        key={`file-${file.path}`}
+        className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
+        style={depth === undefined ? undefined : { paddingLeft: depth * 16 + 16 }}
+        onContextMenu={(event) => onFileContextMenu(event, file)}
+      >
+        <button type="button" className="file-open" title={file.path} onClick={() => props.onOpenFile(file)}>
+          <FileCode2 />
+          <span className="file-path">{label}</span>
+          {stats !== '' && (
+            <span className="file-stat" title={stats}>
+              {file.add === null || file.del === null ? stats : <LineStats add={file.add} del={file.del} />}
+            </span>
+          )}
+          <span className={`status tone-${statusTone(file.status)}`}>{file.status.slice(0, 1)}</span>
+        </button>
+        {buttons.length === 0 ? null : <span className="row-actions">{buttons}</span>}
       </div>
     )
+  }
+
+  if (props.viewMode === 'list') {
+    return <div className="file-tree">{flattenFiles(props.nodes).map((file) => fileRow(file, file.path))}</div>
   }
   return (
     <div className="file-tree">
@@ -168,9 +175,10 @@ export function FileTree(props: FileTreeProps) {
           const isCollapsed = props.collapsed.has(node.path)
           const buttons = buttonsOf(pathsUnder(node), null)
           return (
-            <div key={`dir-${node.path}`} className="dir-row" style={{ paddingLeft: row.depth * 14 }}>
+            <div key={`dir-${node.path}`} className="dir-row" style={{ paddingLeft: row.depth * 16 }}>
               <button type="button" className="dir-toggle" aria-expanded={!isCollapsed} onClick={() => props.onToggleDir(node.path)}>
-                <span className="twisty">{isCollapsed ? '▸' : '▾'}</span>
+                <span className="twisty">{isCollapsed ? <ChevronRight /> : <ChevronDown />}</span>
+                {isCollapsed ? <Folder /> : <FolderOpen />}
                 <span className="dir-name">{`${node.name}/`}</span>
                 <span className="muted">{node.children.length}</span>
               </button>
@@ -178,23 +186,7 @@ export function FileTree(props: FileTreeProps) {
             </div>
           )
         }
-        const file = node.file as FileEntryVM
-        const buttons = buttonsOf([file.path], file)
-        return (
-          <div
-            key={`file-${node.path}`}
-            className={props.selectedFile === rowKeyOf(file) ? 'file-row selected' : 'file-row'}
-            style={{ paddingLeft: row.depth * 14 + 16 }}
-            onContextMenu={(event) => onFileContextMenu(event, file)}
-          >
-            <button type="button" className="file-open" onClick={() => props.onOpenFile(file)}>
-              <span className={`status tone-${statusTone(file.status)}`}>{file.status.slice(0, 1)}</span>
-              <span className="file-path">{node.name}</span>
-              <span className="file-stat">{fileStatText(file, props.binaryLabel)}</span>
-            </button>
-            {buttons.length === 0 ? null : <span className="row-actions">{buttons}</span>}
-          </div>
-        )
+        return fileRow(node.file as FileEntryVM, node.name, row.depth)
       })}
     </div>
   )

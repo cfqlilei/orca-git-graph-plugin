@@ -205,10 +205,10 @@ test('TC-101-2 fallback: unknown/empty locales and case/separator variants stay 
 })
 
 test('TC-101-2 assembly functions take the locale first and fall back to EN', () => {
-  assert.equal(statLine('zh-CN', 3, 1, 1, 1), '3 个文件变更　+1 ~1 -1', 'ZH stat line format')
-  assert.equal(statLine('en', 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'EN stat line format')
-  assert.equal(statLine('fr', 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'unknown locale uses EN format')
-  assert.equal(statLine(undefined, 3, 1, 1, 1), '3 files changed, +1 ~1 -1', 'undefined locale uses EN format')
+  assert.equal(statLine('zh-CN', 3, 1, 1, 1), '3 个文件变更　A 1 M 1 D 1', 'ZH stat line format')
+  assert.equal(statLine('en', 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'EN stat line format')
+  assert.equal(statLine('fr', 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'unknown locale uses EN format')
+  assert.equal(statLine(undefined, 3, 1, 1, 1), '3 files changed, A 1 M 1 D 1', 'undefined locale uses EN format')
   assert.equal(rowsShownLine('zh-CN', 10, 20), '已展示前 10 行（共 20 行）', 'ZH rows-shown format')
   assert.equal(rowsShownLine('en', 10, 20), 'Showing first 10 of 20 rows', 'EN rows-shown format')
   assert.equal(rowsShownLine('fr', 10, 20), 'Showing first 10 of 20 rows', 'unknown locale uses EN format')

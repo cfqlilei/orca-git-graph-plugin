@@ -3,6 +3,7 @@
 // (the pure option-filter module), so both toolbar pickers share one implementation. Keyboard:
 // ArrowUp/Down cycle the active option, Enter picks it (or the first match when none is active),
 // Escape or a pointer press outside closes the panel.
+import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { filterOptions } from '../logic/option-filter.mjs'
@@ -15,6 +16,7 @@ export interface SearchSelectOption {
 
 /** SearchSelect props. */
 export interface SearchSelectProps {
+  icon: LucideIcon
   /** Accessible name of the trigger and the option list (the toolbar field label). */
   ariaLabel: string
   /** Current value; null while no selection exists (repository picker before the first load). */
@@ -155,10 +157,9 @@ export function SearchSelect(props: SearchSelectProps) {
         disabled={props.disabled || props.options.length === 0}
         onClick={() => (open ? setOpen(false) : openPanel())}
       >
+        <props.icon />
         <span className="search-select-value">{currentLabel}</span>
-        <span className="search-select-caret" aria-hidden="true">
-          ▾
-        </span>
+        <ChevronDown className="search-select-caret" />
       </button>
       {open ? (
         <div

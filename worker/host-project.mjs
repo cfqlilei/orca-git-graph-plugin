@@ -205,7 +205,7 @@ export function projectRefs(refsAnswer, branch) {
  * wip.status projection: host status entries → one row per path with its staged/unstaged sides,
  * plus the line statistics summed over every entry (staged and unstaged each carry one).
  * @param {{entries: Array, head: string|null, branch: string|null, upstream: {ahead: number, behind: number}|null}} answer
- * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean, conflicted: boolean}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null}}
+ * @returns {{files: Array<{path: string, staged: string|null, unstaged: string|null, untracked: boolean, conflicted: boolean, stats?: Record<string, {add: number, del: number}>}>, summary: {add: number, mod: number, del: number}, lineStats: {insertions: number, deletions: number}|null}}
  */
 export function projectStatus(answer) {
   const byPath = new Map()
@@ -214,14 +214,6 @@ export function projectStatus(answer) {
   let deletions = 0
   let hasLineStats = false
   for (const entry of answer.entries) {
-    if (typeof entry.added === 'number' && Number.isFinite(entry.added)) {
-      insertions += entry.added
-      hasLineStats = true
-    }
-    if (typeof entry.removed === 'number' && Number.isFinite(entry.removed)) {
-      deletions += entry.removed
-      hasLineStats = true
-    }
     let row = byPath.get(entry.path)
     if (!row) {
       // `conflicted` is an additive host field (older hosts omit it, which reads as false); a
@@ -242,6 +234,14 @@ export function projectStatus(answer) {
     } else if (entry.conflicted === true) {
       // Either side of a conflicted path may arrive second; the flag wins once it is true.
       row.conflicted = true
+    }
+    const knownArea = entry.area === 'staged' || entry.area === 'unstaged' || entry.area === 'untracked'
+    if (knownArea && Number.isFinite(entry.added) && Number.isFinite(entry.removed)) {
+      row.stats ??= {}
+      row.stats[entry.area] = { add: entry.added, del: entry.removed }
+      insertions += entry.added
+      deletions += entry.removed
+      hasLineStats = true
     }
     const letter = STATUS_LETTER[entry.status] ?? 'M'
     if (entry.area === 'staged') {

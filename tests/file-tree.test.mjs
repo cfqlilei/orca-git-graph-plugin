@@ -6,6 +6,7 @@ import {
   buildFileTree,
   countTreeRows,
   fileStatText,
+  lineTotals,
   flattenFiles,
   flattenVisible,
   statusTone
@@ -60,4 +61,11 @@ test('TC-009-6 边界：状态里的折叠未跟踪目录（路径以 / 结尾�
   assert.deepEqual(flattenFiles(nodes).map((file) => file.path), ['new.txt', 'sub/'])
   const collapsed = nodes.find((node) => node.kind === 'file' && node.path === 'sub/')
   assert.equal(collapsed?.name, 'sub/')
+})
+
+test('TC-007 汇总完整的增删行对，保留真实零值', () => {
+  assert.deepEqual(lineTotals([{ add: 3, del: 1 }, { add: 0, del: 2 }, { add: null, del: null }]), { add: 3, del: 3 })
+  assert.deepEqual(lineTotals([{ add: 0, del: 0 }]), { add: 0, del: 0 })
+  assert.equal(lineTotals([]), null)
+  assert.equal(lineTotals([{ add: null, del: null }, { add: 1, del: null }, { add: NaN, del: 3 }]), null)
 })

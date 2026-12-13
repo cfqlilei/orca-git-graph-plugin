@@ -225,7 +225,8 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
   assert.equal(defaults.upperCollapsed, false)
   assert.equal(defaults.lowerCollapsed, false)
   assert.equal(defaults.fileView, 'tree')
-  assert.equal(defaults.laneTier, 0)
+  assert.equal(defaults.laneTier, 1)
+  assert.equal(restorePanelState({ 'layout.laneTier': 0 }).laneTier, 0)
   assert.deepEqual(defaults.visibleColumns, { changes: false }, '变更列默认隐藏')
   const malformed = restorePanelState({
     'layout.widthPreset': 'huge',
@@ -235,7 +236,7 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
   })
   assert.equal(malformed.widthPreset, 'normal')
   assert.equal(malformed.fileView, 'tree')
-  assert.equal(malformed.laneTier, 0)
+  assert.equal(malformed.laneTier, 1)
   assert.deepEqual(malformed.visibleColumns, { changes: false }, '非布尔值回落默认')
   for (const bad of [null, [], 'changes', 1, true]) {
     assert.deepEqual(restorePanelState({ 'layout.visibleColumns': bad }).visibleColumns, { changes: false })
@@ -258,8 +259,8 @@ test('TC-008-2 附：布局动作（预设/列宽覆盖/折叠/文件视图/泳�
   assert.equal(layout.upperCollapsed, true)
   assert.equal(layout.lowerCollapsed, true)
   assert.equal(layout.fileView, 'list')
-  assert.equal(layout.laneTier, 1)
-  assert.equal(reduce(layout, { type: 'cycleLaneTier', tierCount: 2 }).laneTier, 0, '档位循环回绕')
+  assert.equal(layout.laneTier, 0)
+  assert.equal(reduce(layout, { type: 'cycleLaneTier', tierCount: 2 }).laneTier, 1, '档位循环回绕')
 })
 
 // ---- DP-20261130-03 (REQ-004 / REQ-007): change-column visibility and the SHA notice lifecycle ----

@@ -132,6 +132,26 @@ async function refsOf(repoPath) {
   return { refs }
 }
 
+function parseNumstat(numstat) {
+  const stats = new Map()
+  const numstatChunks = chunksOf(numstat)
+  for (let i = 0; i < numstatChunks.length; i += 1) {
+    const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(numstatChunks[i])
+    if (!match) {
+      continue
+    }
+    const key = match[3] === '' ? numstatChunks[i + 2] : match[3]
+    if (key === undefined) {
+      continue
+    }
+    stats.set(key, {
+      added: match[1] === '-' ? null : Number(match[1]),
+      removed: match[2] === '-' ? null : Number(match[2])
+    })
+  }
+  return stats
+}
+
 /** porcelain v2 status → host git.status entries (one entry per staging area). */
 async function statusOf(repoPath) {
   const out = await git(repoPath, 'status', '--porcelain=v2', '-z', '--branch')
@@ -193,6 +213,12 @@ async function statusOf(repoPath) {
       entries.push({ path, status: code[xy[1]] ?? 'modified', area: 'unstaged', oldPath: null, added: null, removed: null, conflicted })
     }
   }
+  for (const area of ['staged', 'unstaged']) {
+    const rows = entries.filter(entry => entry.area === area && !entry.conflicted)
+    if (!rows.length) continue
+    const stats = parseNumstat(await git(repoPath, 'diff', '-z', '--numstat', ...(area === 'staged' ? ['--cached'] : [])))
+    for (const row of rows) Object.assign(row, stats.get(row.path))
+  }
   return { entries, head, branch, upstream }
 }
 
@@ -204,22 +230,7 @@ async function commitFilesOf(repoPath, sha) {
     git(repoPath, cmd, '-r', '-z', '--numstat', ...revArgs),
     git(repoPath, cmd, '-r', '-z', '--name-status', ...revArgs)
   ])
-  const stats = new Map()
-  const numstatChunks = chunksOf(numstat)
-  for (let i = 0; i < numstatChunks.length; i += 1) {
-    const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(numstatChunks[i])
-    if (!match) {
-      continue
-    }
-    const key = match[3] === '' ? numstatChunks[i + 2] : match[3]
-    if (key === undefined) {
-      continue
-    }
-    stats.set(key, {
-      added: match[1] === '-' ? null : Number(match[1]),
-      removed: match[2] === '-' ? null : Number(match[2])
-    })
-  }
+  const stats = parseNumstat(numstat)
   const statuses = new Map()
   const statusChunks = chunksOf(status)
   for (let i = 0; i < statusChunks.length; i += 1) {

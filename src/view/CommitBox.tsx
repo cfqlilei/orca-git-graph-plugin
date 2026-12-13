@@ -2,6 +2,7 @@
 // message, the host message-generation icon, the submit button and its status line. Everything it
 // shows comes from props: the controller owns the requests and App owns the draft state, so the
 // component stays a thin render of commitBoxOf's rules.
+import { Check, WandSparkles } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 
 /** Commit status line: the success copy or a failure reason. */
@@ -85,27 +86,7 @@ export function CommitBox(props: CommitBoxProps) {
           disabled={props.generating}
           onClick={props.onGenerate}
         >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.5}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
-            <path d="m14 7 3 3" />
-            <path d="M5 6v4" />
-            <path d="M19 14v4" />
-            <path d="M10 2v2" />
-            <path d="M7 8H3" />
-            <path d="M21 16h-4" />
-            <path d="M11 3H9" />
-          </svg>
+          <WandSparkles />
         </button>
       </div>
       <div className="commit-actions">
@@ -121,6 +102,7 @@ export function CommitBox(props: CommitBoxProps) {
           disabled={!props.canCommit}
           onClick={props.onCommit}
         >
+          <Check />
           {props.labels.commit}
         </button>
       </div>
