@@ -119,7 +119,7 @@ test('TC-001-4 正常：产物上区覆盖块贴边并裁剪横向溢出', () =>
   assert.match(html, /\.col-head:last-child \.col-resize\{right:0\}/, '最后一列把手应收回表格右缘内')
 })
 
-test('TC-004-1 边界：下区与面板外层间距保持现状', () => {
+test('TC-004-1 边界：面板左右留白缩至 4px，下区间距保持不变', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   // The shared rule keeps the vertical auto overflow and the 4px/6px padding the lower body uses.
   assert.match(html, /\.upper-body,\.lower-body\{[^}]*overflow:auto[^}]*padding:4px 6px 6px/, '共用规则应保留原滚动与内边距')
@@ -127,7 +127,7 @@ test('TC-004-1 边界：下区与面板外层间距保持现状', () => {
   // would mean the lower body got an override of its own; the shared selector's comma keeps the
   // upper body's `.upper-body{` override out of this probe.
   assert.equal(/(^|\})\.lower-body\{/.test(html), false, '下区不应有独立覆盖块')
-  assert.match(html, /(^|\})body\{margin:0;padding:12px/, '面板外层应保持 12px 内边距')
+  assert.match(html, /(^|\})body\{margin:0;padding:12px 4px;/, '面板外层内边距应为上下 12px、左右 4px')
 })
 
 // ---- DP-20261201-03 (REQ-003 / TC-003-3): the rebuilt artifact carries the arc geometry and no

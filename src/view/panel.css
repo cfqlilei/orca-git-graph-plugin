@@ -14,7 +14,7 @@ body,
 
 body {
   margin: 0;
-  padding: 12px;
+  padding: 12px 4px;
   font-family: var(--orca-font-sans, system-ui, sans-serif);
   font-size: 12px;
   line-height: 1.4;
