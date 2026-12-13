@@ -21,9 +21,10 @@ import {
   graphThumbWidth
 } from '../src/logic/graph-scroll.mjs'
 
-test('TC-002-1 正常：内容容得下列宽时无横向滚动、图形居中', () => {
+test('TC-002-1 正常：内容容得下列宽时无横向滚动、图形靠左', () => {
+  assert.equal(graphOffsetOf(22, 300, 120), 0)
   assert.equal(graphScrollMax(63, 300), 0, '内容窄于列宽时滚动上限为 0')
-  assert.equal(graphOffsetOf(63, 300, 0), 118.5, '居中量 (300 − 63) / 2')
+  assert.equal(graphOffsetOf(63, 300, 0), 0, '第一轨固定靠左')
 })
 
 test('TC-002-2 边界：内容超宽时偏移随滚动左移并在上限夹紧', () => {

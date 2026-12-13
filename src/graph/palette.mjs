@@ -3,30 +3,32 @@
 
 /** Lane colors per color scheme, index-compatible across schemes. */
 export const LANE_PALETTE = {
-  light: ['#246bd6', '#8853cd', '#188455', '#c16a16', '#c43d78'],
-  dark: ['#77adff', '#bc97ff', '#5dcf9a', '#f5aa60', '#f486b7']
+  light: ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff'],
+  dark: ['#ffb000', '#dc267f', '#ce9178', '#40b0a6', '#b66dff']
 }
 
+export const REF_COLOR_INDEX = -1
+export const UPSTREAM_COLOR_INDEX = -2
 export const LANE_PALETTE_SIZE = LANE_PALETTE.light.length
 
 /**
  * Resolve the palette for a color scheme. Unknown schemes fall back to dark (the host's default
  * presentation) instead of yielding an empty palette.
  * @param {string | undefined} scheme 'light' | 'dark'
- * @returns {{lane: string[]}}
+ * @returns {{lane: string[], ref: string}}
  */
 export function paletteFor(scheme) {
   const key = scheme === 'light' ? 'light' : 'dark'
-  return { lane: LANE_PALETTE[key] }
+  return { lane: LANE_PALETTE[key], ref: key === 'light' ? '#007acc' : '#3794ff' }
 }
 
 /**
  * Lane color for a colorIndex (wraps modulo the palette length).
- * @param {{lane: string[]}} palette resolved palette
+ * @param {{lane: string[], ref: string}} palette resolved palette
  * @param {number} colorIndex lane color index
  * @returns {string}
  */
 export function laneColorOf(palette, colorIndex) {
-  const index = ((colorIndex % palette.lane.length) + palette.lane.length) % palette.lane.length
-  return palette.lane[index]
+  if (colorIndex === UPSTREAM_COLOR_INDEX) return '#b66dff'
+  return colorIndex === REF_COLOR_INDEX ? palette.ref : palette.lane[colorIndex % palette.lane.length]
 }

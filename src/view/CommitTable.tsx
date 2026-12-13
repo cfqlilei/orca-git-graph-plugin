@@ -1,13 +1,4 @@
-// CMP-002 CommitTable: the commit table (refs → graph → message → author → datetime → sha →
-// changes), a per-row SVG graph cell, refs expansion rows and the scroll-window status footer
-// (loading older / all loaded — no paging buttons). Column widths come from the selectors (preset
-// scaling + drag overrides + per-column floors); each header cell carries a pointer/keyboard resize
-// handle, and the paired double press on a column name still toggles its fit (the graph name cycles
-// the lane tier). A handle double press fits the column on its left at once, and the header context
-// menu asks the caller to open the columns menu (DP-20261130-03 REQ-002 / REQ-004). The changes
-// column is the one toggleable column, so every grid (header, row) renders from the same
-// visible-column list. The graph column may narrow below its lane content width: one scroll state
-// translates every row's SVG, and a zero-height sticky overlay row on the same grid template paints
+// A zero-height sticky overlay row on the same grid template paints
 // the hover scrollbar (20261201 graph column narrow/scroll plan). Vertical scrolling of the upper
 // region auto-follows the node of the row crossing the viewport's quarter line (a quarter down the
 // container, so the followed row is the one being read, not the one leaving the viewport): when that
@@ -68,15 +59,11 @@ export interface CommitTableProps {
   widths: Record<Exclude<ColId, 'message'>, number> & { message: number | null }
   /** Rendered graph column width (lane content width or a finite drag override, floored at 24px). */
   graphWidth: number
-  /** Lane content width of the graph column: the scroll range and centering reference. */
+  /** Lane content width of the graph column: the scroll range. */
   graphContentWidth: number
   /** Scroll container of the upper region (vertical scrolling drives the graph auto-follow). */
   viewportRef: RefObject<HTMLDivElement | null>
   selectedSha: string | null
-  /** Focused branch tip (the highlighted row); null without a concrete branch focus. */
-  focusSha: string | null
-  /** Rows outside the focused branch lane; null disables dimming (no branch focus). */
-  dimmedShas: Set<string> | null
   expandedRefsSha: string | null
   loading: boolean
   /** Kind of the block load in flight ('older' | 'newer' | 'statistics'), null while idle. */
@@ -94,7 +81,6 @@ export interface CommitTableProps {
   labels: {
     columns: Record<ColId | 'graph', string>
     colFit: string
-    laneTier: string
     graphScroll: string
     resizeHandle: string
     refsMore: string
@@ -219,7 +205,6 @@ export function CommitTable(props: CommitTableProps) {
   const graphMaxScroll = graphScrollMax(props.graphContentWidth, graphWidth)
   /** Clamped scroll position: a narrower content width shrinks the range and pulls the value in. */
   const graphScrollLeft = Math.min(graphScroll, graphMaxScroll)
-  /** translateX shared by every row: centered while it fits, slid left once the content overflows. */
   const graphOffset = graphOffsetOf(props.graphContentWidth, graphWidth, graphScrollLeft)
   /** Scrollbar thumb geometry; the track spans exactly the rendered graph column. */
   const thumbWidth = graphThumbWidth(graphWidth, props.graphContentWidth, graphWidth)
@@ -258,7 +243,8 @@ export function CommitTable(props: CommitTableProps) {
     const startedAt = performance.now()
     const step = (now: number): void => {
       const progress = Math.min((now - startedAt) / GRAPH_FOLLOW_MS, 1)
-      setGraphScroll(from + (target - from) * graphEaseOut(progress))
+      graphScrollRef.current = from + (target - from) * graphEaseOut(progress)
+      setGraphScroll(graphScrollRef.current)
       followRafRef.current = progress < 1 ? requestAnimationFrame(step) : null
     }
     followRafRef.current = requestAnimationFrame(step)
@@ -450,7 +436,7 @@ export function CommitTable(props: CommitTableProps) {
     const width = resizeWidth(drag.startWidth, event.clientX - drag.startX, drag.minPx)
     finishDrag()
     if (event.clientX !== drag.startX) {
-      // A press without movement is not a drag: it must not pin the column to the preset width
+      // A press without movement is not a drag: it must not pin the column to the default width
       props.onColResize(colId, width)
     }
   }
@@ -517,7 +503,7 @@ export function CommitTable(props: CommitTableProps) {
             <button
               type="button"
               className="col-name"
-              title={col === 'graph' ? props.labels.laneTier : props.labels.colFit}
+              title={props.labels.colFit}
               onClick={() => props.onColFitPress(col)}
             >
               {props.labels.columns[col]}
@@ -546,8 +532,6 @@ export function CommitTable(props: CommitTableProps) {
         }
         const refs = props.refsViewOf(row)
         const selected = props.selectedSha === row.sha
-        const highlighted = props.focusSha === row.sha
-        const dimmed = props.dimmedShas?.has(row.sha) === true
         const expanded = props.expandedRefsSha === row.sha
         const changesText = changesTextOf(row)
         const changesTitle = changesTitleOf(row, props.changesTitleWords)
@@ -556,7 +540,7 @@ export function CommitTable(props: CommitTableProps) {
           link === null
             ? template
             : { ...template, ...props.refsLinkStyleOf(row, props.laneColorOfRow(index)) }
-        const className = `table-row${row.kind === 'wip' ? ' wip' : ''}${selected ? ' selected' : ''}${highlighted ? ' highlighted' : ''}${dimmed ? ' dimmed' : ''}`
+        const className = `table-row${row.kind === 'wip' ? ' wip' : ''}${selected ? ' selected' : ''}`
         return (
           <div key={`row-${row.sha}`} className="table-row-group">
             {/* data-row-sha marks the anchor row the upper container re-measures after a load */}

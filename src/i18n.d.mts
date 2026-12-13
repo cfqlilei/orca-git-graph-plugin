@@ -10,11 +10,6 @@ export interface Strings {
     refreshLabel: string
     searchLabel: string
     searchPlaceholder: string
-    caseToggle: string
-    caseToggleLabel: string
-    regexToggle: string
-    regexToggleLabel: string
-    searchInvalidPrefix: string
     loading: string
     noReposTitle: string
     noReposDesc: string
@@ -52,7 +47,6 @@ export interface Strings {
     colFitLabel: string
     columnsMenuTitle: string
     showChangesColumn: string
-    laneTierLabel: string
     graphScroll: string
     refsMoreLabel: string
     /** Branch badge status icon tooltips: pushed to remote / current branch / worktree. */
@@ -74,11 +68,6 @@ export interface Strings {
     fileViewLabel: string
     fileViewTree: string
     fileViewList: string
-    widthPresetLabel: string
-    widthCompact: string
-    widthNormal: string
-    widthWide: string
-    resetWidths: string
     resizeHandle: string
     /** Region splitter title/aria label (DP-20261209-02). */
     resizeRegions: string

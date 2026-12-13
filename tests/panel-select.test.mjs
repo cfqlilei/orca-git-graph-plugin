@@ -7,7 +7,6 @@ import {
   autofitRowsOf,
   branchFocusOf,
   branchLookupOf,
-  colWidthOf,
   filterRowsBySearch,
   graphContentWidth,
   graphWidthOf,
@@ -20,7 +19,7 @@ import {
   wipVisibleOf
 } from '../src/state/select.mjs'
 import { changesTextOf } from '../src/logic/changes-cell.mjs'
-import { graphWidthFloorOf } from '../src/logic/table-metrics.mjs'
+import { BASE_WIDTHS, graphWidthFloorOf } from '../src/logic/table-metrics.mjs'
 import { fullRefsOf } from '../src/logic/refs-cell.mjs'
 import { REFS_ICON_GAP_PX, REFS_ICON_PX } from '../src/logic/table-metrics.mjs'
 import { compileSearch } from '../src/logic/search-matcher.mjs'
@@ -52,17 +51,14 @@ function row(sha, overrides = {}) {
   }
 }
 
-test('TC-003-1 正常：colWidthOf 覆盖优先，否则基准宽 × 预设缩放并夹到列地板', () => {
-  assert.equal(colWidthOf({}, 'refs', 1), 150)
-  assert.equal(colWidthOf({ refs: 210 }, 'refs', 1), 210, 'autofit 覆盖优先')
-  assert.equal(colWidthOf({}, 'refs', 0.85), 128, '150 × 0.85 = 128')
-  assert.equal(colWidthOf({}, 'datetime', 0.5), 88, '夹到 datetime 地板 88')
+test('TC-003-1 固定列采用标准宽度', () => {
+  assert.equal(BASE_WIDTHS.refs, 150)
 })
 
 test('TC-003-2 边界：graphContentWidth 为泳道数 × 槽宽 + 两侧留白', () => {
-  assert.equal(graphContentWidth(0, 11), 8)
-  assert.equal(graphContentWidth(5, 11), 63)
-  assert.equal(graphContentWidth(5, 16), 88)
+  assert.equal(graphContentWidth(0), 11)
+  assert.equal(graphContentWidth(5), 66)
+  assert.equal(graphContentWidth(1), 22)
 })
 
 test('TC-003-1 正常：refsCellOf 主徽标取 HEAD 箭头拆出的分支，计数为折叠引用数', () => {
@@ -92,27 +88,26 @@ test('TC-003-3 异常：空引用无主徽标且计数为 0', () => {
 })
 
 test('TC-007-1 正常：searchParamOf 只对 message/author 产出 worker 参数，sha 与空查询不发参数', () => {
-  const compiled = compileSearch('fix', {})
-  assert.deepEqual(searchParamOf(compiled, false), { text: 'fix', caseSensitive: false, fields: ['message'] })
-  assert.equal(searchParamOf(compileSearch('sha:abc', {}), false), undefined, 'sha 无 git 过滤对应，本地过滤')
-  assert.equal(searchParamOf(compileSearch('', {}), false), undefined, '空查询不带参数')
-  assert.equal(searchParamOf({ ok: false, error: 'bad' }, false), undefined, '非法正则不带参数')
-  assert.deepEqual(searchParamOf(compileSearch('author:bob', {}), true), { text: 'bob', caseSensitive: true, fields: ['author'] })
+  const compiled = compileSearch('fix')
+  assert.deepEqual(searchParamOf(compiled), { text: 'fix', caseSensitive: false, fields: ['message'] })
+  assert.equal(searchParamOf(compileSearch('sha:abc')), undefined, 'sha 无 git 过滤对应，本地过滤')
+  assert.equal(searchParamOf(compileSearch('')), undefined, '空查询不带参数')
+  assert.deepEqual(searchParamOf(compileSearch('author:bob')), { text: 'bob', caseSensitive: false, fields: ['author'] })
 })
 
 test('TC-007-2 边界：filterRowsBySearch 按字段本地过滤（sha 过滤只在面板侧发生）', () => {
   const rows = [row('abc1234'), row('def5678', { message: 'other' })]
-  const all = filterRowsBySearch(rows, compileSearch('', {}))
+  const all = filterRowsBySearch(rows, compileSearch(''))
   assert.equal(all.length, 2)
-  const shaOnly = filterRowsBySearch(rows, compileSearch('sha:abc', {}))
+  const shaOnly = filterRowsBySearch(rows, compileSearch('sha:abc'))
   assert.deepEqual(shaOnly.map((item) => item.sha), ['abc1234'])
-  const messageHit = filterRowsBySearch(rows, compileSearch('msg', {}))
+  const messageHit = filterRowsBySearch(rows, compileSearch('msg'))
   assert.deepEqual(messageHit.map((item) => item.sha), ['abc1234'], '只有首行消息命中')
 })
 
-test('TC-007-3 异常：非法正则不过滤（保持全量，红框由状态机另行标记）', () => {
-  const rows = [row('a')]
-  assert.deepEqual(filterRowsBySearch(rows, { ok: false, error: 'bad' }), rows)
+test('TC-007-3 特殊字符按普通文本过滤', () => {
+  const rows = [row('a'), row('b', { message: 'fix [bug]' })]
+  assert.deepEqual(filterRowsBySearch(rows, compileSearch('[')), [rows[1]])
 })
 
 test('TC-009 附带：layoutInputOf 在 WIP 可见时置顶虚拟提交，wipVisibleOf 要求 HEAD 与变更同时存在', () => {
@@ -167,30 +162,30 @@ test('TC-005-1 正常：messageTextOf 在 fit 覆盖下按单位预算截断，g
 // ---- graph column width semantics (20261201 graph narrow/scroll, TC-001): the override wins ----
 // ---- over the lane content width and floors at 24px; autofit row projection stays untouched  ----
 
-test('TC-001-1 正常：无覆盖时列宽等于内容宽（laneCount × slotPx + 8）', () => {
-  assert.equal(graphContentWidth(5, 11), 63)
-  assert.equal(graphWidthOf(0, 11, undefined), 8)
-  assert.equal(graphWidthOf(5, 11, undefined), 63)
-  assert.equal(graphWidthOf(5, 16, null), 88)
+test('TC-001-1 正常：无覆盖时列宽等于内容宽（(laneCount + 1) × 11）', () => {
+  assert.equal(graphContentWidth(5), 66)
+  assert.equal(graphWidthOf(0, undefined), 11)
+  assert.equal(graphWidthOf(5, undefined), 66)
+  assert.equal(graphWidthOf(1, null), 22)
 })
 
 test('TC-001-2 边界：覆盖优先于内容宽，低于 24px 时夹到 24', () => {
-  assert.equal(graphWidthOf(5, 11, 40), 40, '低于内容宽的覆盖被采纳（缩窄不等于裁切）')
-  assert.equal(graphWidthOf(5, 11, 10), 24, '覆盖下限 24px')
-  assert.equal(graphWidthOf(5, 11, 120), 120)
+  assert.equal(graphWidthOf(5, 40), 40, '低于内容宽的覆盖被采纳（缩窄不等于裁切）')
+  assert.equal(graphWidthOf(5, 10), 24, '覆盖下限 24px')
+  assert.equal(graphWidthOf(5, 120), 120)
 })
 
 test('TC-001-4 边界：内容宽低于 24px 时地板取内容宽，提交值与渲染值一致', () => {
-  assert.equal(graphWidthFloorOf(graphContentWidth(1, 11)), 19, '单泳道窄档内容宽 19，地板随之降到 19')
-  assert.equal(graphWidthOf(1, 11, 19), 19, '拖到地板的提交值 19 必须原样渲染（旧实现渲染成 24）')
-  assert.equal(graphWidthOf(1, 11, 10), 19, '更小的覆盖同样夹到内容宽 19')
-  assert.equal(graphWidthFloorOf(graphContentWidth(5, 11)), 24, '内容宽足够时地板仍是 24')
+  assert.equal(graphWidthFloorOf(graphContentWidth(1)), 22, '单泳道内容宽 22，地板随之降到 22')
+  assert.equal(graphWidthOf(1, 22), 22, '拖到地板的提交值 22 必须原样渲染（旧实现渲染成 24）')
+  assert.equal(graphWidthOf(1, 10), 22, '更小的覆盖同样夹到内容宽 22')
+  assert.equal(graphWidthFloorOf(graphContentWidth(5)), 24, '内容宽足够时地板仍是 24')
 })
 
 test('TC-001-3 异常：非有限数字覆盖回退内容宽', () => {
-  assert.equal(graphWidthOf(5, 11, NaN), 63)
-  assert.equal(graphWidthOf(5, 11, Infinity), 63)
-  assert.equal(graphWidthOf(5, 11, '90'), 63)
+  assert.equal(graphWidthOf(5, NaN), 66)
+  assert.equal(graphWidthOf(5, Infinity), 66)
+  assert.equal(graphWidthOf(5, '90'), 66)
 })
 
 test('TC-013-1 正常：autofitRowsOf 投影含文件数与增删行数', () => {

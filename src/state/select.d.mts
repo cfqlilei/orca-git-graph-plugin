@@ -1,11 +1,10 @@
 // TS-side declarations for state/select.mjs (panel selectors, REQ-005 / REQ-007 / REQ-009).
+import type { CompiledSearch } from '../logic/search-matcher.mjs'
 import type { BadgeFlags, BranchMeta, RefEntry } from '../logic/refs-cell.mjs'
 
-export declare function colWidthOf(colWidths: Record<string, number>, colId: string, widthScale: number): number
+export declare function graphContentWidth(laneCount: number): number
 
-export declare function graphContentWidth(laneCount: number, slotPx: number): number
-
-export declare function graphWidthOf(laneCount: number, slotPx: number, overridePx: number | null | undefined): number
+export declare function graphWidthOf(laneCount: number, overridePx: number | null | undefined): number
 
 /** Branch facts the refs badges read: the name set classifies refs, the meta map drives icons. */
 export interface BranchLookup {
@@ -54,13 +53,12 @@ export declare function autofitRowsOf(
 ): Array<Record<string, string>>
 
 export declare function searchParamOf(
-  compiled: { ok: boolean; text?: string; field?: string },
-  caseSensitive: boolean
+  compiled: CompiledSearch
 ): { text: string; caseSensitive: boolean; fields: Array<'message' | 'author'> } | undefined
 
 export declare function filterRowsBySearch<T extends { sha: string; message: string; author: string }>(
   rows: T[],
-  compiled: { ok: boolean; text?: string; field?: string; test?: (value: string) => boolean }
+  compiled: CompiledSearch
 ): T[]
 
 export declare function layoutInputOf(

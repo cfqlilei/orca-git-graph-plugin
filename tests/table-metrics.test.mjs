@@ -1,5 +1,3 @@
-// TC-002 (REQ-002): datetime format carries the year; TC-004 (REQ-004/005): the per-column
-// minimum-width system with preset scaling. Pure unit targets in src/logic/table-metrics.mjs.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -10,10 +8,8 @@ import {
   formatDatetime,
   HANDLE_SLOT_PX,
   MESSAGE_CHAR_MAX,
-  MIN_COL_PX,
   MIN_WIDTHS,
-  scalePx,
-  WIDTH_PRESETS
+  fitTableWidths
 } from '../src/logic/table-metrics.mjs'
 
 test('TC-002-1 正常：严格 ISO 时间输出 yyyy/mm/dd hh:mm 带年份', () => {
@@ -30,51 +26,19 @@ test('TC-002-3 异常：非 ISO 输入原样返回', () => {
   assert.equal(formatDatetime(''), '')
 })
 
-test('TC-004-1 正常：各列基准宽 × 三档预置输出符合独立最小宽', () => {
-  for (const scale of Object.values(WIDTH_PRESETS)) {
-    assert.equal(scalePx(BASE_WIDTHS.datetime, scale, MIN_WIDTHS.datetime), Math.max(MIN_WIDTHS.datetime, Math.round(BASE_WIDTHS.datetime * scale)))
-    assert.equal(scalePx(BASE_WIDTHS.refs, scale, MIN_WIDTHS.refs), Math.max(MIN_WIDTHS.refs, Math.round(BASE_WIDTHS.refs * scale)))
-    assert.equal(scalePx(BASE_WIDTHS.sha, scale, MIN_WIDTHS.sha), Math.max(MIN_WIDTHS.sha, Math.round(BASE_WIDTHS.sha * scale)))
-  }
-  // normal preset keeps the base widths
-  assert.equal(scalePx(BASE_WIDTHS.datetime, 1, MIN_WIDTHS.datetime), 118)
-  assert.equal(scalePx(BASE_WIDTHS.refs, 1, MIN_WIDTHS.refs), 150)
+test('TC-004-1 各列基准宽满足独立最小宽', () => {
+  for (const [col, width] of Object.entries(BASE_WIDTHS)) assert.ok(width >= MIN_WIDTHS[col])
+  assert.equal(BASE_WIDTHS.datetime, 118)
+  assert.equal(BASE_WIDTHS.refs, 150)
 })
 
-test('TC-004-2 边界：收缩触底时取列独立收缩地板而非全局 48', () => {
-  // refs 150 × 0.3 = 45 → floored at its shrink floor 48
-  assert.equal(scalePx(BASE_WIDTHS.refs, 0.3, MIN_WIDTHS.refs), 48)
-  // datetime 118 × 0.7 = 83 → floored at 88
-  assert.equal(scalePx(BASE_WIDTHS.datetime, 0.7, MIN_WIDTHS.datetime), 88)
-  // compact preset stays above every floor: 118×0.85=100, 72×0.85=61, 150×0.85=128
-  assert.equal(scalePx(BASE_WIDTHS.datetime, WIDTH_PRESETS.compact, MIN_WIDTHS.datetime), 100)
-  assert.equal(scalePx(BASE_WIDTHS.sha, WIDTH_PRESETS.compact, MIN_WIDTHS.sha), 61)
-  assert.equal(scalePx(BASE_WIDTHS.refs, WIDTH_PRESETS.compact, MIN_WIDTHS.refs), 128)
+test('TC-004-2 窄面板优先收缩到列地板，保留消息和图形列', () => {
+  const widths = fitTableWidths(100, { ...BASE_WIDTHS, graph: 22, message: 300 })
+  assert.deepEqual(widths, { refs: 48, graph: 22, message: 72, changes: 40 })
 })
-
-// ---- UI layout revamp 2 (P1): shrink floors replace the content lower bounds (REQ-001) ----
 
 test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes40', () => {
   assert.deepEqual(MIN_WIDTHS, { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 })
-})
-
-test('TC-001-1 正常：scalePx 四舍五入且收缩后不低于新地板', () => {
-  for (const scale of [0.85, 1, 1.25]) {
-    assert.equal(
-      scalePx(BASE_WIDTHS.changes, scale, MIN_WIDTHS.changes),
-      Math.max(MIN_WIDTHS.changes, Math.round(BASE_WIDTHS.changes * scale))
-    )
-    assert.equal(
-      scalePx(BASE_WIDTHS.author, scale, MIN_WIDTHS.author),
-      Math.max(MIN_WIDTHS.author, Math.round(BASE_WIDTHS.author * scale))
-    )
-  }
-})
-
-test('TC-001-3 异常：预置档之外的极端 scale 也被地板 clamp', () => {
-  assert.equal(scalePx(BASE_WIDTHS.changes, 0.1, MIN_WIDTHS.changes), 40)
-  assert.equal(scalePx(BASE_WIDTHS.author, 0.2, MIN_WIDTHS.author), 40)
-  assert.equal(scalePx(BASE_WIDTHS.sha, 0.5, MIN_WIDTHS.sha), 48)
 })
 
 test('TC-001-2 边界：changes 基准宽 120 容纳文件数与增删行数，地板 40', () => {
@@ -82,12 +46,6 @@ test('TC-001-2 边界：changes 基准宽 120 容纳文件数与增删行数，�
   assert.equal(MIN_WIDTHS.changes, 40)
   assert.ok(BASE_WIDTHS.changes >= '1234 +1234 -123'.length * CHAR_PX, '基准宽容纳文件数和行数')
   assert.ok(MIN_WIDTHS.changes >= 3 * CHAR_PX, '地板容纳三位文件数 + 省略空间')
-})
-
-test('TC-004-3 异常：未提供列最小宽时回退全局最小', () => {
-  assert.equal(scalePx(20, 1), MIN_COL_PX)
-  assert.equal(scalePx(100, 1), 100)
-  assert.equal(scalePx(100, 0.1), MIN_COL_PX)
 })
 
 test('TC-004 附带：最小宽映射与基准宽覆盖全部列 id（message 仅最小宽无基准）', () => {

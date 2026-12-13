@@ -1,7 +1,6 @@
 // CMP-007 App: the panel skeleton — toolbar, notices, upper commit table (collapsible) and the
 // lower change region. Every async flow goes through the controller; this file only wires props and
-// computes the render-time selections (scene, rows, widths, labels). It also owns the columns-menu
-// anchor: both triggers (header context menu, toolbar button) open this one menu.
+// computes the render-time selections (scene, rows, widths, labels).
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent as ReactUIEvent } from 'react'
@@ -9,11 +8,11 @@ import type { PanelController } from './controller.mjs'
 import type { PanelState } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import { rowsOf } from '../state/rows.mjs'
-import { buildGlyphLines, LANE_TIERS, laneTierGeometry, layoutLanes, laneOfSha } from '../logic/lane-layout.mjs'
-import { laneColorOf, paletteFor, LANE_PALETTE_SIZE } from '../graph/palette.mjs'
+import { buildGlyphLines, layoutLanes } from '../logic/lane-layout.mjs'
+import { laneColorOf, paletteFor } from '../graph/palette.mjs'
 import { sceneOf } from '../graph/scene.mjs'
 import { fullRefsOf, primaryRefOf, refsLinkStyleOf } from '../logic/refs-cell.mjs'
-import { WIDTH_PRESETS } from '../logic/table-metrics.mjs'
+import { BASE_WIDTHS } from '../logic/table-metrics.mjs'
 import { nearBottom, nearTop, shouldFill } from '../logic/scroll-window.mjs'
 import { canPrepend, CAP_ROWS, spanOf, windowStartOf } from '../logic/window.mjs'
 import { repoOptionLabel, statLine, stringsFor } from '../i18n.mjs'
@@ -23,9 +22,7 @@ import { groupsOf } from '../logic/change-groups.mjs'
 import { commitBoxOf } from '../logic/commit-box.mjs'
 import type { CommitBoxProps, CommitStatusLine } from './CommitBox'
 import {
-  branchFocusOf,
   branchLookupOf,
-  colWidthOf,
   filterRowsBySearch,
   graphContentWidth,
   graphWidthOf,
@@ -98,42 +95,22 @@ export function App(props: AppProps) {
   useEffect(() => {
     setCommitStatus(null)
   }, [state.selectedSha])
-  const theme = paletteFor(state.theme)
-  const compiled = useMemo(
-    () => compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn }),
-    [state.search, state.caseSensitive, state.regexOn]
-  )
+  const theme = useMemo(() => paletteFor(state.theme), [state.theme])
+  const compiled = useMemo(() => compileSearch(state.search), [state.search])
   const headSha = state.repos.find((repo) => repo.key === state.repoKey)?.head ?? null
-  // Branch focus is derived from the one branch-filter source (no second focus state): a concrete
-  // branch focuses its tip, 'all'/'current' focus nothing.
-  const focus = branchFocusOf(state.branchFilter, state.branchList)
   // The WIP row only rides a window that still contains the newest page (REQ-008); a concrete
   // branch window is anchored at that branch's tip, so the working tree has no row there.
   const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha, state.branchFilter)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
-  const geo = laneTierGeometry(state.laneTier)
   const layout = useMemo(
-    () => layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed ?? undefined }),
-    [flow, state.windowSeed]
+    () => layoutLanes(flow, { headSha, upstreamSha: state.upstreamSha, seed: state.windowSeed ?? undefined }),
+    [flow, headSha, state.upstreamSha, state.windowSeed]
   )
-  const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP' }), [flow, layout])
+  const glyph = useMemo(() => buildGlyphLines(flow, layout, { wipSha: 'WIP', headSha }), [flow, layout, headSha])
   // Lane color of one rendered line: the node circle color of that row — every row's connector and
   // badge border read it, so badge, line and node stay one color chain.
-  const laneColorOfRow = (index: number): string => laneColorOf(theme, layout.items[index]?.laneIndex ?? 0)
-  // Focus lane: the tip's lane while the focused row is inside the window, otherwise no focus.
-  const focusLane = focus === null ? null : laneOfSha(layout, focus.sha)
-  const scene = useMemo(
-    () => sceneOf(glyph.lines, geo, theme, { dimExceptLane: focusLane ?? undefined }),
-    [glyph, geo, theme, focusLane]
-  )
-  // Rows outside the focused lane dim while a branch focus is active (null = no dimming).
-  const dimmedShas = useMemo(
-    () =>
-      focusLane === null
-        ? null
-        : new Set(layout.items.filter((item) => item.laneIndex !== focusLane).map((item) => item.sha)),
-    [focusLane, layout]
-  )
+  const laneColorOfRow = (index: number): string => laneColorOf(theme, layout.items[index]?.colorIndex ?? 0)
+  const scene = useMemo(() => sceneOf(glyph.lines, theme), [glyph, theme])
   const rows = useMemo(
     () =>
       rowsOf(state.commits, {
@@ -157,17 +134,16 @@ export function App(props: AppProps) {
     () => (row: TableRowVM) => refsLinkOf(row, branchLookup.names),
     [branchLookup]
   )
-  const widthScale = (WIDTH_PRESETS as Record<string, number>)[state.widthPreset] ?? 1
   const widths = {
-    refs: state.colWidths.refs ?? colWidthOf({}, 'refs', widthScale),
+    refs: state.colWidths.refs ?? BASE_WIDTHS.refs,
     message: state.colWidths.message ?? null,
-    author: state.colWidths.author ?? colWidthOf({}, 'author', widthScale),
-    datetime: state.colWidths.datetime ?? colWidthOf({}, 'datetime', widthScale),
-    sha: state.colWidths.sha ?? colWidthOf({}, 'sha', widthScale),
-    changes: state.colWidths.changes ?? colWidthOf({}, 'changes', widthScale)
+    author: state.colWidths.author ?? BASE_WIDTHS.author,
+    datetime: state.colWidths.datetime ?? BASE_WIDTHS.datetime,
+    sha: state.colWidths.sha ?? BASE_WIDTHS.sha,
+    changes: state.colWidths.changes ?? BASE_WIDTHS.changes
   }
-  const contentWidth = graphContentWidth(scene.laneCount, geo.slotPx)
-  const graphWidth = graphWidthOf(scene.laneCount, geo.slotPx, state.colWidths.graph)
+  const contentWidth = graphContentWidth(scene.laneCount)
+  const graphWidth = graphWidthOf(scene.laneCount, state.colWidths.graph)
   const treeNodes = useMemo(() => buildFileTree(state.files.files), [state.files.files])
   // WIP commit box: the row counts come from the same grouping the lower list renders, and the
   // box rules fold the host capability, the write gate and the message text into its props.
@@ -477,10 +453,6 @@ export function App(props: AppProps) {
         loading={state.loading}
         actionBusy={state.actionBusy}
         search={state.search}
-        searchInvalid={!compiled.ok}
-        caseSensitive={state.caseSensitive}
-        regexOn={state.regexOn}
-        widthPreset={state.widthPreset}
         labels={{
           repoSelect: t.ui.repoSelectLabel,
           branchSelect: t.ui.branchSelectLabel,
@@ -491,16 +463,6 @@ export function App(props: AppProps) {
           refresh: t.ui.refreshLabel,
           searchLabel: t.ui.searchLabel,
           searchPlaceholder: t.ui.searchPlaceholder,
-          caseToggle: t.ui.caseToggle,
-          caseToggleLabel: t.ui.caseToggleLabel,
-          regexToggle: t.ui.regexToggle,
-          regexToggleLabel: t.ui.regexToggleLabel,
-          widthPreset: t.ui.widthPresetLabel,
-          widthCompact: t.ui.widthCompact,
-          widthNormal: t.ui.widthNormal,
-          widthWide: t.ui.widthWide,
-          resetWidths: t.ui.resetWidths,
-          columnsMenu: t.ui.columnsMenuTitle,
           fetchButton: t.ui.fetchButton,
           fetchRootOnly: t.ui.fetchRootOnly,
           writeUnsupported: t.ui.writeUnsupported
@@ -512,11 +474,6 @@ export function App(props: AppProps) {
         fetchEnabled={state.writeSupported}
         onFetch={() => void controller.fetchRepo()}
         onSearchChange={(value) => controller.searchInput(value)}
-        onCaseToggle={() => controller.caseToggle()}
-        onRegexToggle={() => controller.regexToggle()}
-        onWidthPresetChange={(preset) => void controller.setWidthPreset(preset)}
-        onResetWidths={() => void controller.resetColWidths()}
-        onColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
       />
       {columnsMenu !== null ? (
         <ColumnsMenu
@@ -589,12 +546,6 @@ export function App(props: AppProps) {
           <button type="button" className="notice-dismiss" onClick={() => controller.dismissShaReveal()}>
             {t.ui.dismiss}
           </button>
-        </div>
-      ) : null}
-      {!compiled.ok ? (
-        <div className="notice danger">
-          <strong>{`${t.ui.searchInvalidPrefix}${compiled.error}`}</strong>
-          <span>{t.ui.noSearchResultDesc}</span>
         </div>
       ) : null}
       {state.prefWarning !== null ? (
@@ -671,21 +622,18 @@ export function App(props: AppProps) {
                   graphContentWidth={contentWidth}
                   viewportRef={upperBodyRef}
                   selectedSha={state.selectedSha}
-                  focusSha={focus?.sha ?? null}
-                  dimmedShas={dimmedShas}
                   expandedRefsSha={state.expandedRefsSha}
                   loading={state.loading}
                   loadingKind={state.loadingKind}
                   hasMoreOlder={state.hasMoreOlder}
                   empty={state.repos.length > 0 && displayRows.size === 0}
-                  emptyTitle={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
-                  emptyDesc={compiled.ok && compiled.text !== '' ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
+                  emptyTitle={compiled.text !== '' ? t.ui.noSearchResultTitle : t.ui.emptyCommitsTitle}
+                  emptyDesc={compiled.text !== '' ? t.ui.noSearchResultDesc : t.ui.emptyCommitsDesc}
                   visibleColumns={state.visibleColumns}
                   changesTitleWords={{ unit: t.ui.filesChangedUnit, gap: t.ui.changesTitleGap }}
                   labels={{
                     columns: t.columns,
                     colFit: t.ui.colFitLabel,
-                    laneTier: t.ui.laneTierLabel,
                     graphScroll: t.ui.graphScroll,
                     resizeHandle: t.ui.resizeHandle,
                     refsMore: t.ui.refsMoreLabel,

@@ -2,9 +2,6 @@
 // pure functions so node --test covers them directly (TC-002 / TC-004). The component layer
 // consumes these constants; it never invents widths of its own.
 
-/** Global fallback minimum width (px) for columns without a dedicated minimum. */
-export const MIN_COL_PX = 48
-
 /** Column ids carrying a dedicated minimum width. */
 export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes']
 
@@ -24,7 +21,7 @@ export const GRAPH_MIN_PX = 24
 
 /**
  * Graph column floor at a given content width: the floor never exceeds the content itself, so a
- * near-empty page (one lane, narrow tier) keeps its own width. The drag handle and the rendered
+ * near-empty page (one lane) keeps its own width. The drag handle and the rendered
  * width both read this one function: two expressions would let the drag commit a width the render
  * then lifts back (the override would be unreachable).
  * @param {number} contentWidth lane content width (px)
@@ -66,9 +63,6 @@ export function fitTableWidths(available, widths, dragging) {
   }
   return fitted
 }
-
-/** Column-width presets (drag-resize replacement, D-009; remembered via atom persist). */
-export const WIDTH_PRESETS = { compact: 0.85, normal: 1, wide: 1.25 }
 
 /**
  * Handle-slot width (px): the first-class grid cell inserted after refs / message / datetime /
@@ -117,16 +111,6 @@ export function badgeCharBudget(widthPx) {
  * The solid fix needs host-side panel-width awareness (tracked in the Orca host issue).
  */
 export const MESSAGE_CHAR_MAX = 64
-
-/**
- * Base width × preset scale, rounded and clamped to the column minimum.
- * @param {number} base base width (px)
- * @param {number} scale preset scale factor
- * @param {number} [min] column minimum (px); defaults to the global floor
- */
-export function scalePx(base, scale, min = MIN_COL_PX) {
-  return Math.max(min, Math.round(base * scale))
-}
 
 /**
  * Strict ISO time → 'yyyy/mm/dd hh:mm' display (REQ-002: the year is always shown).

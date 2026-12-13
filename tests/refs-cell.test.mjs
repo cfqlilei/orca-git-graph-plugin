@@ -153,31 +153,27 @@ test('TC-002-6 异常：tag、远端与游离 HEAD entry 恒无图标；entry �
   assert.deepEqual(badgeFlagsOf({ kind: 'head', label: 'main', tone: 'accent' }, { isHead: false, pushed: false, worktree: false }), none)
 })
 
-test('TC-003-1 正常：WIP 行连接线取泳道色、1px 且下移半像素', () => {
+test('TC-003-1 正常：WIP 行连接线取泳道色、1px 且垂直居中', () => {
   assert.deepEqual(refsLinkStyleOf({ kind: 'wip', isHead: false }, '#ffb000'), {
     '--refs-link': '#ffb000',
-    '--refs-link-w': '1px',
-    '--refs-link-shift': '0.5px'
+    '--refs-link-w': '1px'
   })
 })
 
-test('TC-003-2 边界：HEAD 与普通提交行均为 1px 并下移半像素，颜色均取泳道色', () => {
+test('TC-003-2 边界：HEAD 与普通提交行均为 1px 并垂直居中，颜色均取泳道色', () => {
   assert.deepEqual(refsLinkStyleOf({ kind: 'commit', isHead: true }, '#ffb000'), {
     '--refs-link': '#ffb000',
-    '--refs-link-w': '1px',
-    '--refs-link-shift': '0.5px'
+    '--refs-link-w': '1px'
   })
   assert.deepEqual(refsLinkStyleOf({ kind: 'commit', isHead: false }, '#dc267f'), {
     '--refs-link': '#dc267f',
-    '--refs-link-w': '1px',
-    '--refs-link-shift': '0.5px'
+    '--refs-link-w': '1px'
   })
 })
 
 test('TC-003-3 异常：isHead 缺失时按非当前行处理且不抛错', () => {
   assert.deepEqual(refsLinkStyleOf({ kind: 'commit' }, '#994f00'), {
     '--refs-link': '#994f00',
-    '--refs-link-w': '1px',
-    '--refs-link-shift': '0.5px'
+    '--refs-link-w': '1px'
   })
 })

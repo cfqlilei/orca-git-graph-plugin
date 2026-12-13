@@ -19,13 +19,13 @@ test('TC-011-1 正常：明暗两套色板各 5 色且均为合法 #rrggbb', () 
   }
 })
 
-test('TC-011-2 边界：明暗两套长度一致，索引语义一一对应且互不相同', () => {
-  assert.equal(LANE_PALETTE.light.length, LANE_PALETTE.dark.length)
-  for (let i = 0; i < LANE_PALETTE_SIZE; i++) {
-    assert.notEqual(LANE_PALETTE.light[i], LANE_PALETTE.dark[i], `索引 ${i} 明暗应为不同色值`)
-    assert.equal(new Set(LANE_PALETTE.light).size, LANE_PALETTE_SIZE, '浅色色板内不得重复')
-    assert.equal(new Set(LANE_PALETTE.dark).size, LANE_PALETTE_SIZE, '深色色板内不得重复')
-  }
+test('TC-010 native light and dark graph roles', () => {
+  assert.deepEqual(LANE_PALETTE.light, ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff'])
+  assert.deepEqual(LANE_PALETTE.dark, ['#ffb000', '#dc267f', '#ce9178', '#40b0a6', '#b66dff'])
+  assert.equal(laneColorOf(paletteFor('light'), -1), '#007acc')
+  assert.equal(laneColorOf(paletteFor('dark'), -1), '#3794ff')
+  assert.equal(new Set(LANE_PALETTE.light).size, LANE_PALETTE_SIZE)
+  assert.equal(new Set(LANE_PALETTE.dark).size, LANE_PALETTE_SIZE)
 })
 
 test('TC-011-3 异常：colorIndex 取 5/6 取模回到 0/1', () => {
@@ -44,5 +44,11 @@ test('TC-003-2 边界：paletteFor 返回 lane，未知主题回退深色', () =
     const palette = paletteFor(scheme)
     assert.deepEqual(palette.lane, LANE_PALETTE[key])
     assert.equal('wip' in palette, false)
+  }
+})
+
+test('TC-010 tracked upstream uses the native remote ref color in both themes', () => {
+  for (const scheme of ['dark', 'light']) {
+    assert.equal(laneColorOf(paletteFor(scheme), -2), '#b66dff')
   }
 })

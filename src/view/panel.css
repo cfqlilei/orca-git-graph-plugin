@@ -41,7 +41,6 @@ body {
 }
 
 button,
-select,
 input {
   font: inherit;
   color: inherit;
@@ -65,13 +64,11 @@ button:disabled {
 }
 
 button:focus-visible,
-select:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--orca-ring, #5af);
   outline-offset: 1px;
 }
 
-select,
 input {
   background: var(--panel-input-bg);
   border: 1px solid var(--orca-border, #444);
@@ -101,10 +98,6 @@ input.search {
   max-width: none;
 }
 
-input.search.invalid {
-  border-color: var(--orca-destructive, #e40014);
-}
-
 /* ---- shell ---- */
 .panel {
   display: flex;
@@ -129,7 +122,7 @@ input.search.invalid {
   height: 30px;
 }
 
-.toolbar > :is(button, select),
+.toolbar > button,
 .toolbar input.search,
 .toolbar .search-select-trigger {
   background: color-mix(in srgb, var(--orca-input) 45%, transparent);
@@ -332,7 +325,7 @@ main.main {
 }
 
 /* The anchor-row compensation owns the scroll position: browser scroll anchoring would double it.
-   The upper table hugs the region border (no top/side padding). At the preset widths the table has
+   The upper table hugs the region border (no top/side padding). At the default widths the table has
    no horizontal overflow — the last column's handle sits inside the table (rule below) — so the
    hidden horizontal overflow only guards the case where a fixed column is dragged wider than the
    body, which would otherwise add a horizontal scrollbar.
@@ -355,7 +348,7 @@ main.main {
   display: grid;
   align-items: center;
   gap: 6px;
-  min-height: 26px;
+  min-height: 24px;
   min-width: 0;
 }
 
@@ -650,30 +643,14 @@ body.rows-resizing * {
   background: var(--panel-hover-bg);
 }
 
-.table-row.highlighted {
-  background: color-mix(in srgb, var(--orca-foreground) 14%, var(--panel-bg));
-}
-
 .table-row.selected,
 .file-row.selected,
 .search-select-option.active {
   background: var(--panel-selected-bg);
 }
 
-/* Branch focus: the text cells of rows outside the focused lane fade, so the focused commit
-   chain stands out. The graph cell is excluded: the scene already dims it lane by lane, and a
-   row-level opacity here would multiply into it (the focused lane's own vertical would fade too). */
-.table-row.dimmed > *:not(.graph-cell) {
-  opacity: 0.4;
-}
-
 .graph-cell {
   display: flex;
-  /* Centering and panning are both carried by the shared graph offset transform, so the cell only
-     clips at its edges. The clip is asymmetric on purpose: the right edge cuts the scrolled lanes
-     at the column boundary, while the left extends one grid gap (6px) so the refs connector's
-     bridge can keep painting across the gap (DP-20261201-05); the 1px vertical bleed keeps the
-     lane verticals continuous between rows. */
   justify-content: flex-start;
   overflow: visible;
   clip-path: inset(-1px 0 -1px -6px);
@@ -686,18 +663,11 @@ body.rows-resizing * {
 }
 
 /* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge.
-   It shares the cell segment's color, width and vertical shift, so one line never changes halfway
+   It shares the cell segment's color and width, so one line never changes halfway
    across the grid gap. */
 .refs-bridge {
   stroke: var(--refs-link, currentColor);
   stroke-width: var(--refs-link-w);
-}
-
-/* The bridge continues the refs cell's connector, so it takes the row dim (0.4) the text cells
-   take, not the lane dim the scene bakes into the graph paths — otherwise one line would darken
-   halfway across the grid gap (D-005). */
-.table-row.dimmed .refs-bridge {
-  opacity: 0.4;
 }
 
 /* ---- graph column horizontal scrollbar (20261201 graph column narrow/scroll plan) ----
@@ -827,8 +797,6 @@ body.graph-scrolling {
   background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
-  position: relative;
-  top: var(--refs-link-shift);
 }
 
 .badge {

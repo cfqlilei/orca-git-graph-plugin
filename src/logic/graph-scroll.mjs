@@ -50,8 +50,6 @@ export function graphScrollMax(contentWidth, columnWidth) {
 }
 
 /**
- * Horizontal offset of the graph content: center it while it fits, otherwise slide left by the
- * clamped scroll position. One formula covers both states.
  * @param {number} contentWidth lane content width (px)
  * @param {number} columnWidth rendered column width (px)
  * @param {number} scrollLeft requested scroll position (px)
@@ -59,7 +57,7 @@ export function graphScrollMax(contentWidth, columnWidth) {
  */
 export function graphOffsetOf(contentWidth, columnWidth, scrollLeft) {
   const max = graphScrollMax(contentWidth, columnWidth)
-  return Math.max(0, (columnWidth - contentWidth) / 2) - clampScroll(scrollLeft, max)
+  return 0 - clampScroll(scrollLeft, max)
 }
 
 /**

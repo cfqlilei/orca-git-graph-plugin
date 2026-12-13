@@ -273,7 +273,7 @@ test('正常：refs 限定（all / current / 指定分支）', async () => {
 })
 
 test('正常：搜索 message/author 字段组合、大小写开关', async () => {
-  const { repo } = await buildForkMerge()
+  const { repo, shas } = await buildForkMerge()
   const { call } = await handlersFor(repo)
   // Match by message
   const byMsg = await call('graph.load', { repoKey: '', limit: 100, search: { text: '新增' } })
@@ -282,7 +282,7 @@ test('正常：搜索 message/author 字段组合、大小写开关', async () =
   // Match by author
   const byAuthor = await call('graph.load', { repoKey: '', limit: 100, search: { text: '主干部署', fields: ['author'] } })
   assert.equal(byAuthor.commits.length, 1)
-  assert.equal(byAuthor.commits[0].sha, (await call('graph.load', { repoKey: '', refs: 'current', limit: 100 })).commits[1].sha)
+  assert.equal(byAuthor.commits[0].sha, shas.c3)
   // Combined: the same text must match both fields (AND semantics) — the text is no author name, 0 hits
   const both = await call('graph.load', { repoKey: '', limit: 100, search: { text: '新增', fields: ['message', 'author'] } })
   assert.equal(both.commits.length, 0)
@@ -302,11 +302,11 @@ test('正常：cursor 分页（limit 2 → 下一页续取）', async () => {
   assert.equal(typeof page1.nextCursor, 'number')
   const page2 = await call('graph.load', { repoKey: '', limit: 2, cursor: page1.nextCursor })
   assert.equal(page2.commits.length, 2)
-  assert.equal(page2.commits[0].sha, shas.c2)
   assert.equal(page2.nextCursor, null)
   // The two pages join without overlap
   const all = [...page1.commits, ...page2.commits].map((c) => c.sha)
   assert.equal(new Set(all).size, 4)
+  assert.deepEqual(all, (await git(repo, 'log', '--topo-order', '--all', '--format=%H')).trim().split('\n'))
 })
 
 test('正常：WIP 文件列表（sha="WIP" 走工作区）', async () => {

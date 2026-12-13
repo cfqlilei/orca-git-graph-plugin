@@ -89,26 +89,21 @@ test('TC-008-1 附：窗口状态（windowLoaded 落地块/行/更旧可用/窗�
     blocks: [...loaded.blocks, { start: 200, raw: 200, commits: [] }],
     commits: loaded.commits,
     hasMoreOlder: false,
-    windowSeed: { active: ['x'], upEdges: [], laneCount: 1 }
+    windowSeed: { active: [{ sha: 'x', colorIndex: 0 }], nextColor: 1, laneCount: 1 }
   })
   assert.equal(appended.blocks.length, 2)
-  assert.deepEqual(appended.windowSeed, { active: ['x'], upEdges: [], laneCount: 1 })
+  assert.deepEqual(appended.windowSeed, { active: [{ sha: 'x', colorIndex: 0 }], nextColor: 1, laneCount: 1 })
   assert.equal(appended.hasMoreOlder, false)
   assert.equal(appended.expandedRefsSha, 'h1', '追加保留展开行')
   assert.equal('emphasizeLane' in appended, false, '泳道强调状态已删除')
 })
 
-test('TC-008-1 附：搜索状态（输入/大小写/正则开关/非法正则不发请求）', () => {
-  const typed = run([{ type: 'searchInput', value: 'abc' }])
-  assert.equal(typed.search, 'abc')
-  assert.equal(typed.searchInvalid, false)
-  const invalid = reduce(typed, { type: 'searchInvalid', error: 'bad' })
-  assert.equal(invalid.searchInvalid, true)
-  assert.equal(invalid.searchError, 'bad')
-  const toggled = reduce(typed, { type: 'searchToggleCase' })
-  assert.equal(toggled.caseSensitive, true)
-  const regex = reduce(toggled, { type: 'searchToggleRegex' })
-  assert.equal(regex.regexOn, true)
+test('TC-011 搜索仅保留输入文本，不保留旧开关', () => {
+  const typed = run([{ type: 'searchInput', value: '[abc' }])
+  assert.equal(typed.search, '[abc')
+  for (const key of ['searchInvalid', 'searchError', 'caseSensitive', 'regexOn']) {
+    assert.equal(key in typed, false)
+  }
 })
 
 test('TC-008-1 附：下区状态（文件列表/选中文件/打开差异错误/折叠目录）', () => {
@@ -159,11 +154,9 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   ]
   const dirty = run([
     { type: 'repoLoaded', repoKey: '', branchList },
-    { type: 'setWidthPreset', preset: 'wide' },
     { type: 'setColWidth', colId: 'refs', width: 200 },
     { type: 'windowLoaded', blocks: [{ start: 0, raw: 200, commits: [{ sha: 'h1', parents: [] }] }], commits: [{ sha: 'h1', parents: [] }], hasMoreOlder: false, windowSeed: null },
     { type: 'searchInput', value: 'abc' },
-    { type: 'searchInvalid', error: 'bad regex' },
     { type: 'selectRow', sha: 'h1' },
     { type: 'toggleRefsExpand', sha: 'h1' },
     { type: 'shaPress', sha: 'h1', wipSha: 'WIP', wipLabel: 'Working changes' },
@@ -175,8 +168,6 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   const next = reduce(dirty, { type: 'branchSwitch', branch: 'feature' })
   assert.equal(next.branchFilter, 'feature', '筛选项切到具体分支')
   assert.equal(next.search, '', '搜索词清空')
-  assert.equal(next.searchInvalid, false, '非法搜索标记清空')
-  assert.equal(next.searchError, '', '搜索错误清空')
   assert.equal(next.selectedSha, null, '旧选中清空（默认选中由控制器重新落位）')
   assert.equal('highlightSha' in next, false, '临时高亮状态已删除')
   assert.equal('emphasizeLane' in next, false, '泳道强调状态已删除')
@@ -187,18 +178,15 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   assert.equal(next.openError, null)
   assert.equal(next.collapsedDirs.size, 0)
   assert.deepEqual(next.branchList, branchList, '分支列表保留（下拉仍要展示）')
-  assert.equal(next.widthPreset, 'wide', '布局记忆保留')
   assert.deepEqual(next.colWidths, { refs: 200 })
 })
 
 test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走默认）', () => {
   assert.deepEqual(PERSIST_KEYS, [
-    'layout.widthPreset',
     'layout.colWidths',
     'layout.upperCollapsed',
     'layout.lowerCollapsed',
     'layout.fileView',
-    'layout.laneTier',
     'layout.visibleColumns',
     'layout.regionSplit'
   ])
@@ -211,22 +199,19 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
     'layout.laneTier': 1,
     'layout.visibleColumns': { changes: true }
   })
-  assert.equal(restored.widthPreset, 'wide')
+  assert.equal('widthPreset' in restored, false)
   assert.deepEqual(restored.colWidths, { refs: 200 })
   assert.equal(restored.upperCollapsed, true)
   assert.equal(restored.lowerCollapsed, true)
   assert.equal(restored.fileView, 'list')
-  assert.equal(restored.laneTier, 1)
+  assert.equal('laneTier' in restored, false)
   assert.deepEqual(restored.visibleColumns, { changes: true })
   // Missing and malformed values fall back to the defaults
   const defaults = restorePanelState({})
-  assert.equal(defaults.widthPreset, 'normal')
   assert.deepEqual(defaults.colWidths, {})
   assert.equal(defaults.upperCollapsed, false)
   assert.equal(defaults.lowerCollapsed, false)
   assert.equal(defaults.fileView, 'tree')
-  assert.equal(defaults.laneTier, 1)
-  assert.equal(restorePanelState({ 'layout.laneTier': 0 }).laneTier, 0)
   assert.deepEqual(defaults.visibleColumns, { changes: false }, '变更列默认隐藏')
   const malformed = restorePanelState({
     'layout.widthPreset': 'huge',
@@ -234,33 +219,26 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
     'layout.laneTier': 'x',
     'layout.visibleColumns': { changes: 'yes' }
   })
-  assert.equal(malformed.widthPreset, 'normal')
   assert.equal(malformed.fileView, 'tree')
-  assert.equal(malformed.laneTier, 1)
   assert.deepEqual(malformed.visibleColumns, { changes: false }, '非布尔值回落默认')
   for (const bad of [null, [], 'changes', 1, true]) {
     assert.deepEqual(restorePanelState({ 'layout.visibleColumns': bad }).visibleColumns, { changes: false })
   }
 })
 
-test('TC-008-2 附：布局动作（预设/列宽覆盖/折叠/文件视图/泳道档位）写回状态', () => {
+test('TC-008-2 附：布局动作（列宽覆盖/折叠/文件视图）写回状态', () => {
   const layout = run([
-    { type: 'setWidthPreset', preset: 'compact' },
     { type: 'setColWidth', colId: 'refs', width: 180 },
     { type: 'setColWidth', colId: 'refs', width: null },
     { type: 'setColWidth', colId: 'author', width: 120 },
     { type: 'toggleUpperCollapsed' },
     { type: 'toggleLowerCollapsed' },
-    { type: 'setFileView', view: 'list' },
-    { type: 'cycleLaneTier', tierCount: 2 }
+    { type: 'setFileView', view: 'list' }
   ])
-  assert.equal(layout.widthPreset, 'compact')
   assert.deepEqual(layout.colWidths, { author: 120 }, '覆盖 null 删除该列')
   assert.equal(layout.upperCollapsed, true)
   assert.equal(layout.lowerCollapsed, true)
   assert.equal(layout.fileView, 'list')
-  assert.equal(layout.laneTier, 0)
-  assert.equal(reduce(layout, { type: 'cycleLaneTier', tierCount: 2 }).laneTier, 1, '档位循环回绕')
 })
 
 // ---- DP-20261130-03 (REQ-004 / REQ-007): change-column visibility and the SHA notice lifecycle ----
@@ -318,7 +296,7 @@ function dirtySession() {
   return run([
     { type: 'workspace', workspaceId: 'ws-1' },
     { type: 'reposLoaded', repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }] },
-    { type: 'repoSelected', repoKey: '' },
+    { type: 'repoSwitch', repoKey: '' },
     { type: 'repoLoaded', repoKey: '', branchList: [{ name: 'main', sha: 'h1', isHead: true }] },
     {
       type: 'windowLoaded',
@@ -331,7 +309,7 @@ function dirtySession() {
       ],
       commits: [{ sha: 'h1', parents: [], refs: ['main'], message: 'first', author: 'A', email: 'a@e', date: '', statistics: null }],
       hasMoreOlder: true,
-      windowSeed: { active: ['gone'], upEdges: [], laneCount: 1 }
+      windowSeed: { active: [{ sha: 'gone', colorIndex: 0 }], nextColor: 1, laneCount: 1 }
     },
     { type: 'wipLoaded', wip: { files: [{ path: 'w.txt', staged: null, unstaged: 'M', untracked: false }], summary: { add: 0, mod: 1, del: 0 } } },
     { type: 'branchSwitch', branch: 'main' },
@@ -351,7 +329,7 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.deepEqual(reset.repos, [])
   assert.equal(reset.repoKey, null)
   assert.deepEqual(reset.branchList, [])
-  assert.equal(reset.branchFilter, 'all')
+  assert.equal(reset.branchFilter, 'current')
   assert.deepEqual(reset.commits, [])
   assert.deepEqual(reset.blocks, [], '窗口块清空')
   assert.equal(reset.windowSeed, null, '窗口种子清空')
@@ -374,18 +352,16 @@ test('TC-204-1 正常：workspaceReset 清空上一个工作区的会话状态',
   assert.equal(reset.folderWorkspace, false)
 })
 
-test('TC-204-2 边界：非法正则的标记与错误文案一并清空', () => {
-  const invalid = reduce(dirtySession(), { type: 'searchInvalid', error: 'bad regex' })
-  assert.equal(invalid.searchInvalid, true, '前置：红框已亮')
-  const reset = reduce(invalid, { type: 'workspaceReset' })
-  assert.equal(reset.searchInvalid, false)
-  assert.equal(reset.searchError, '')
+test('TC-204-2 切换工作区恢复当前分支', () => {
+  const all = reduce(dirtySession(), { type: 'branchSwitch', branch: 'all' })
+  assert.equal(all.branchFilter, 'all')
+  assert.equal(reduce(all, { type: 'workspaceReset' }).branchFilter, 'current')
 })
 
 test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持空闲', () => {
   const empty = run([
     { type: 'workspace', workspaceId: 'ws-2' },
-    { type: 'repoSelected', repoKey: 'sub' },
+    { type: 'repoSwitch', repoKey: 'sub' },
     { type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null },
     { type: 'clearSelection' }
   ])
@@ -398,17 +374,15 @@ test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持�
 })
 
 /** Non-default layout fields a workspace switch must keep (persisted memory + panel preferences). */
-const LAYOUT_KEYS = ['widthPreset', 'colWidths', 'upperCollapsed', 'lowerCollapsed', 'fileView', 'laneTier', 'visibleColumns']
+const LAYOUT_KEYS = ['colWidths', 'upperCollapsed', 'lowerCollapsed', 'fileView', 'visibleColumns']
 
 /** A loaded workspace on top of non-default layout values. */
 function laidOutSession() {
   return run([
-    { type: 'setWidthPreset', preset: 'wide' },
     { type: 'setColWidth', colId: 'refs', width: 200 },
     { type: 'toggleUpperCollapsed' },
     { type: 'toggleLowerCollapsed' },
     { type: 'setFileView', view: 'list' },
-    { type: 'cycleLaneTier', tierCount: 2 },
     { type: 'toggleColumn', column: 'changes' },
     { type: 'workspace', workspaceId: 'ws-1' }
   ])
@@ -423,19 +397,15 @@ test('TC-205-1 正常：workspaceReset 保留全部布局偏好', () => {
   }
 })
 
-test('TC-205-2 边界：主题与搜索输入模式偏好不随切换重置', () => {
+test('TC-205-2 边界：主题偏好不随切换重置', () => {
   // The in-panel diff (and its mode) is gone (E-001 / D-003), so theme is the user setting left.
   const base = run([
     { type: 'setTheme', theme: 'light' },
-    { type: 'searchToggleCase' },
-    { type: 'searchToggleRegex' },
     { type: 'workspace', workspaceId: 'ws-1' }
   ])
   const reset = reduce(base, { type: 'workspaceReset' })
   assert.equal(reset.workspaceId, null, '前置：重置已生效')
   assert.equal(reset.theme, 'light')
-  assert.equal(reset.caseSensitive, true)
-  assert.equal(reset.regexOn, true)
 })
 
 test('TC-205-3 异常：folderWorkspace 只改 workspaceId 与 folderWorkspace，布局保留', () => {
@@ -676,4 +646,11 @@ test('TC-002-3 异常：setRegionSplit(NaN) 回退默认值，不把非法值写
   const after = reduce(before, { type: 'setRegionSplit', share: Number.NaN })
   assert.equal(after.regionShare, 0.25)
   assert.equal(Number.isFinite(after.regionShare), true, '状态里永远是可用的有限数')
+})
+
+test('TC-010 switching repositories clears upstream color state', () => {
+  assert.equal(initialPanelState().upstreamSha, null)
+  const loaded = run([{ type: 'repoLoaded', repoKey: '', branchList: [], upstreamSha: 'r' }])
+  assert.equal(loaded.upstreamSha, 'r')
+  assert.equal(reduce(loaded, { type: 'repoSwitch', repoKey: 'other' }).upstreamSha, null)
 })

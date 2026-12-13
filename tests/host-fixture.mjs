@@ -63,6 +63,7 @@ async function historyOf(repoPath, params) {
   const out = await git(
     repoPath,
     'log',
+    '--topo-order',
     '--date=iso-strict',
     '--pretty=format:%H%x1f%P%x1f%s%x1f%an%x1f%at%x1f%D%x1e',
     `--max-count=${limit + 1}`,

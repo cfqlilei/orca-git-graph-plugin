@@ -2,41 +2,14 @@
 // decisions the components panel made inside JSX (effective column widths, refs cell model,
 // message truncation, search parameter mapping, WIP row visibility) as pure functions, so the html
 // view stays a thin shell around the renderer.
-import {
-  BASE_WIDTHS,
-  badgeCharBudget,
-  graphWidthFloorOf,
-  MESSAGE_CHAR_MAX,
-  MIN_WIDTHS,
-  REFS_ICON_GAP_PX,
-  REFS_ICON_PX,
-  scalePx
-} from '../logic/table-metrics.mjs'
+import { badgeCharBudget, graphWidthFloorOf, MESSAGE_CHAR_MAX, REFS_ICON_GAP_PX, REFS_ICON_PX } from '../logic/table-metrics.mjs'
+import { LANE_SLOT_PX } from '../logic/lane-layout.mjs'
 import { badgeFlagsOf, clipTextByUnits, ellipsizeLabel, extraRefCount, primaryRefOf } from '../logic/refs-cell.mjs'
 import { changesTitleOf } from '../logic/changes-cell.mjs'
 import { workerSearchFields } from '../logic/search-matcher.mjs'
 
-/**
- * Effective width of one fixed column: an autofit override wins, otherwise the preset scaling
- * clamps at the column's own shrink floor.
- * @param {Record<string, number>} colWidths autofit overrides (colId → px)
- * @param {string} colId column id
- * @param {number} widthScale preset scale factor
- * @returns {number} width (px)
- */
-export function colWidthOf(colWidths, colId, widthScale) {
-  return colWidths[colId] ?? scalePx(BASE_WIDTHS[colId], widthScale, MIN_WIDTHS[colId])
-}
-
-/**
- * Graph column content width: lane count × slot width plus 8px breathing room (the components
- * panel's `laneCount * geo.slotPx + 8`).
- * @param {number} laneCount lanes on the page
- * @param {number} slotPx lane tier slot width
- * @returns {number}
- */
-export function graphContentWidth(laneCount, slotPx) {
-  return laneCount * slotPx + 8
+export function graphContentWidth(laneCount) {
+  return (laneCount + 1) * LANE_SLOT_PX
 }
 
 /**
@@ -45,12 +18,11 @@ export function graphContentWidth(laneCount, slotPx) {
  * floors at graphWidthFloorOf (24px, or the content width when that is narrower). A non-finite
  * override falls back to the content width.
  * @param {number} laneCount lanes on the page
- * @param {number} slotPx lane tier slot width
  * @param {number | null | undefined} overridePx persisted drag width
  * @returns {number}
  */
-export function graphWidthOf(laneCount, slotPx, overridePx) {
-  const contentWidth = graphContentWidth(laneCount, slotPx)
+export function graphWidthOf(laneCount, overridePx) {
+  const contentWidth = graphContentWidth(laneCount)
   return typeof overridePx === 'number' && Number.isFinite(overridePx)
     ? Math.max(graphWidthFloorOf(contentWidth), overridePx)
     : contentWidth
@@ -156,33 +128,19 @@ export function refsIconPxOf(flags) {
   return count === 0 ? 0 : count * REFS_ICON_PX + (count - 1) * REFS_ICON_GAP_PX
 }
 
-/**
- * Worker search parameter for graph.load: only an ok, non-empty search with a git-mappable field
- * sends one (sha has no git filter counterpart and stays panel-local).
- * @param {{ok: boolean, text?: string, field?: string}} compiled compileSearch result
- * @param {boolean} caseSensitive case-sensitivity toggle
- * @returns {{text: string, caseSensitive: boolean, fields: Array<'message' | 'author'>} | undefined}
- */
-export function searchParamOf(compiled, caseSensitive) {
-  if (!compiled.ok || compiled.text === '') {
+export function searchParamOf(compiled) {
+  if (compiled.text === '') {
     return undefined
   }
   const fields = workerSearchFields(compiled.field)
   if (fields === null) {
     return undefined
   }
-  return { text: compiled.text, caseSensitive, fields }
+  return { text: compiled.text, caseSensitive: false, fields }
 }
 
-/**
- * Panel-local row filter (the worker prefilters message/author by git; sha and re-filtering of the
- * loaded page happen here). An invalid compile keeps the whole page.
- * @param {Array<object>} rows table row view models
- * @param {{ok: boolean, text?: string, field?: string, test?: (value: string) => boolean}} compiled compileSearch result
- * @returns {Array<object>} filtered rows
- */
 export function filterRowsBySearch(rows, compiled) {
-  if (!compiled.ok || compiled.text === '') {
+  if (compiled.text === '') {
     return rows
   }
   return rows.filter((row) => {

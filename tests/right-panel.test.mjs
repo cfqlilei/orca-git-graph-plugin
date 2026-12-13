@@ -11,12 +11,12 @@ test('TC-001 轨道线与节点半径配合行高', () => {
   assert.equal(SCENE_GEOMETRY.strokeWidth, 1)
   assert.equal(SCENE_GEOMETRY.nodeRadius, 3.5)
   assert.equal(SCENE_GEOMETRY.ringStrokeWidth, 1.5)
-  assert.equal(SCENE_GEOMETRY.rowPx, 26)
+  assert.equal(SCENE_GEOMETRY.rowPx, 24)
 })
 
-test('TC-002 双主题蓝紫绿橙玫红顺序一致', () => {
-  assert.deepEqual(LANE_PALETTE.light, ['#246bd6', '#8853cd', '#188455', '#c16a16', '#c43d78'])
-  assert.deepEqual(LANE_PALETTE.dark, ['#77adff', '#bc97ff', '#5dcf9a', '#f5aa60', '#f486b7'])
+test('TC-002 双主题轨道色对齐原生图谱', () => {
+  assert.deepEqual(LANE_PALETTE.light, ['#ffb000', '#dc267f', '#994f00', '#40b0a6', '#b66dff'])
+  assert.deepEqual(LANE_PALETTE.dark, ['#ffb000', '#dc267f', '#ce9178', '#40b0a6', '#b66dff'])
 })
 
 test('TC-003 分支名称与提交信息可读', () => {

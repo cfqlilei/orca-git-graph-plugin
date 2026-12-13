@@ -1,15 +1,14 @@
 // TS-side declarations for graph/scene.mjs (SVG scene builder, REQ-002 / REQ-003).
 
+import type { GlyphLine } from '../logic/lane-layout.mjs'
 import type { ScenePalette } from './palette.mjs'
 
 /** Fixed scene geometry (single source for the renderer and tests). */
 export interface SceneGeometry {
   rowPx: number
-  centerShift: number
   strokeWidth: number
   nodeRadius: number
   ringStrokeWidth: number
-  dimOpacity: number
 }
 
 export declare const SCENE_GEOMETRY: SceneGeometry
@@ -19,7 +18,6 @@ export interface ScenePath {
   d: string
   color: string
   strokeWidth: number
-  opacity: number
 }
 
 /** One SVG circle of a scene row (fill null = hollow ring). */
@@ -29,7 +27,6 @@ export interface SceneCircle {
   r: number
   fill: string | null
   stroke: string | null
-  opacity: number
 }
 
 /** One rendered row. */
@@ -47,21 +44,7 @@ export interface Scene {
   rows: SceneRow[]
 }
 
-/** Input line (a subset of GlyphLine: only what the scene needs). */
-export interface SceneLine {
-  kind: string
-  sha?: string
-  slots: Array<{ char: string; colorIndex: number; mask?: number } | null>
-  /** Cross-lane edges leaving this row, longest first; one single-color path each. */
-  links?: Array<{ fromLane: number; toLane: number; colorIndex: number }>
-}
-
 /** One row's SVG viewBox: the row's own rowPx band of the scene's y space. */
 export declare function rowViewBox(row: Pick<SceneRow, 'y'>, width: number): string
 
-export declare function sceneOf(
-  lines: SceneLine[],
-  geo: { slotPx: number },
-  palette: ScenePalette,
-  opts?: { dimExceptLane?: number }
-): Scene
+export declare function sceneOf(lines: GlyphLine[], palette: ScenePalette): Scene

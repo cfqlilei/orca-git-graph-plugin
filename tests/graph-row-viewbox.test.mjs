@@ -11,28 +11,26 @@ import { paletteFor } from '../src/graph/palette.mjs'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** Linear history of three commits, one solid node per row. */
-const lines = [
-  { kind: 'wip', sha: 'WIP', slots: [{ char: '○', colorIndex: 0, mask: 2 }] },
-  { kind: 'commit', sha: 'b', slots: [{ char: '●', colorIndex: 1, mask: 3 }] },
-  { kind: 'commit', sha: 'a', slots: [{ char: '●', colorIndex: 1, mask: 1 }] }
-]
+import { buildGlyphLines, layoutLanes } from '../src/logic/lane-layout.mjs'
 
-test('TC-014-1 正常：每行的 viewBox 按该行 y 偏移，行高 26', async () => {
+const commits = [{ sha: 'WIP', parents: ['b'] }, { sha: 'b', parents: ['a'] }, { sha: 'a', parents: [] }]
+const { lines } = buildGlyphLines(commits, layoutLanes(commits), { wipSha: 'WIP', headSha: 'b' })
+
+test('TC-014-1 正常：每行的 viewBox 按该行 y 偏移，行高 24', async () => {
   const { rowViewBox } = await import('../src/graph/scene.mjs')
-  const scene = sceneOf(lines, { slotPx: 14 }, paletteFor('light'))
-  assert.equal(rowViewBox(scene.rows[0], 41), '0 0 41 26')
+  const scene = sceneOf(lines, paletteFor('light'))
+  assert.equal(rowViewBox(scene.rows[0], 41), '0 0 41 24')
   assert.equal(
     rowViewBox(scene.rows[1], 41),
-    `0 ${SCENE_GEOMETRY.rowPx} 41 26`,
-    'the second row must start its viewBox at 26, or the whole row is clipped'
+    `0 ${SCENE_GEOMETRY.rowPx} 41 24`,
+    'the second row must start its viewBox at 24, or the whole row is clipped'
   )
-  assert.equal(rowViewBox(scene.rows[2], 41), `0 ${SCENE_GEOMETRY.rowPx * 2} 41 26`)
+  assert.equal(rowViewBox(scene.rows[2], 41), `0 ${SCENE_GEOMETRY.rowPx * 2} 41 24`)
 })
 
 test('TC-014-2 边界：每行至少有一个元素落在自己的 viewBox 内', async () => {
   const { rowViewBox } = await import('../src/graph/scene.mjs')
-  const scene = sceneOf(lines, { slotPx: 14 }, paletteFor('dark'))
+  const scene = sceneOf(lines, paletteFor('dark'))
   for (const row of scene.rows) {
     const [minY, height] = [row.y, SCENE_GEOMETRY.rowPx]
     const ys = row.paths.flatMap((path) => pathYs(path.d)).concat(row.circles.map((c) => c.cy))

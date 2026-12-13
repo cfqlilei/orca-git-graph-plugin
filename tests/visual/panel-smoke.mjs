@@ -61,6 +61,9 @@ async function makeFixture() {
   await git(dir, 'commit', '-m', 'Feature work on a long branch')
   await git(dir, 'checkout', 'main')
   await git(dir, 'merge', '--no-ff', 'feature/very-long-branch-name-for-refs-cell', '-m', 'Merge feature branch')
+  await writeFile(join(dir, 'release.txt'), 'release\n')
+  await git(dir, 'add', 'release.txt')
+  await git(dir, 'commit', '-m', 'Release [ready]')
   // A bare remote inside .git (never scanned as a workspace repo) makes main pushed, so its badge
   // carries the cloud icon; only main is pushed, so the long branch stays without a remote.
   await git(dir, 'init', '--bare', join(dir, '.git', 'remote.git'))
@@ -239,6 +242,13 @@ async function serveArtifact(page, scheme) {
   await page.goto(url)
 }
 
+async function showAllBranches(page) {
+  await page.click('[aria-label="Branch"]')
+  await page.fill('.search-select-input', 'All branches')
+  await page.keyboard.press('Enter')
+  await page.locator('.message-cell', { hasText: 'Tagged release commit' }).waitFor({ timeout: 5000 })
+}
+
 /**
  * Brightest (dark scheme) or darkest (light scheme) colour channel inside a screenshot region: the
  * thumb reads above the dark background and below the light one, so the check samples whichever
@@ -293,6 +303,7 @@ try {
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
     await page.setViewportSize({ width: 360, height: 900 })
+    await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
     const backgrounds = { dark: 'rgb(23, 23, 23)', light: 'color(srgb 0.980392 0.980392 0.980392)' }
     const narrow = await page.evaluate(() => ({
       width: document.getElementById('root').clientWidth,
@@ -307,6 +318,7 @@ try {
       detail: narrow
     })
     await page.setViewportSize({ width: 900, height: 1355 })
+    await page.waitForSelector('.table-row .sha-cell', { timeout: 5000 })
     const toolbar = await page.evaluate(() => {
       const controls = document.querySelectorAll('.toolbar input.search, .toolbar > :is(select, button), .toolbar .search-select-trigger')
       const colors = Array.from(controls, el => getComputedStyle(el).backgroundColor)
@@ -319,8 +331,6 @@ try {
       const expected = {
         rest: resolve('color-mix(in srgb, var(--orca-input) 45%, transparent)'),
         hover: resolve('color-mix(in srgb, var(--orca-input) 80%, transparent)'),
-        active: resolve('var(--orca-primary)'),
-        error: resolve('var(--orca-destructive)'),
         field: resolve('var(--panel-input-bg)')
       }
       probe.remove()
@@ -328,43 +338,72 @@ try {
     })
     const { colors, expected } = toolbar
     const hoverColors = []
-    for (const selector of ['.repo-picker .search-select-trigger', '.toolbar select', 'input.search', '.toolbar .toggle']) {
+    for (const selector of ['.repo-picker .search-select-trigger', '.branch-picker .search-select-trigger', 'input.search', '.fetch-button']) {
       const control = page.locator(selector).first()
       await control.hover()
       hoverColors.push(await control.evaluate(el => getComputedStyle(el).backgroundColor))
     }
-    const activeColor = await page.locator('.toolbar .toggle').first().evaluate(el => {
-      el.classList.add('active')
-      const color = getComputedStyle(el).backgroundColor
-      el.classList.remove('active')
-      return color
-    })
     await page.mouse.move(1, 1)
     await page.keyboard.press('Tab')
     const searchFeedback = await page.locator('input.search').evaluate(el => {
       el.focus()
-      el.classList.add('invalid')
-      const { borderColor, outlineColor, outlineStyle } = getComputedStyle(el)
-      el.classList.remove('invalid')
+      const { outlineColor, outlineStyle } = getComputedStyle(el)
       el.blur()
-      return { borderColor, outlineColor, outlineStyle }
+      return { outlineColor, outlineStyle }
     })
     checks.push({
       name: `${scheme} toolbar surfaces and interaction priority`,
-      ok: colors.length === 10 && colors.every(color => color === expected.rest) &&
-        hoverColors.every(color => color === expected.hover) && activeColor === expected.active &&
-        searchFeedback.borderColor === expected.error && searchFeedback.outlineColor === themeTokens[scheme].ring &&
-        searchFeedback.outlineStyle === 'solid',
-      detail: { toolbar, hoverColors, activeColor, searchFeedback }
+      ok: colors.length === 5 && colors.every(color => color === expected.rest) &&
+        hoverColors.every(color => color === expected.hover) &&
+        searchFeedback.outlineColor === themeTokens[scheme].ring && searchFeedback.outlineStyle === 'solid',
+      detail: { toolbar, hoverColors, searchFeedback }
     })
-    // No-focus baseline (DP-20261201-05 REG-03): both dimming layers stay off until a concrete
-    // branch is picked, so the default "All branches" view must carry no dimmed row at all.
-    const noFocusDimmed = await page.evaluate(() => document.querySelectorAll('.table-row.dimmed').length)
+    const initial = await page.evaluate(() => ({
+      branch: document.querySelector('.branch-picker .search-select-value')?.textContent,
+      extraTools: document.querySelectorAll('.toolbar .toggle, .toolbar select, .toolbar .search-field ~ *').length,
+      dimmed: document.querySelectorAll('.table-row.dimmed').length,
+      rows: [...document.querySelectorAll('.table-row')].map(row => {
+        const cell = row.querySelector('.graph-cell')
+        const nodes = [...cell.querySelectorAll('svg circle')]
+        const rect = nodes[0].getBoundingClientRect()
+        return {
+          message: row.classList.contains('wip') ? 'WIP' : row.querySelector('.message-cell').textContent,
+          height: row.getBoundingClientRect().height,
+          x: rect.left + rect.width / 2 - cell.getBoundingClientRect().left,
+          radii: nodes.map(node => Number(node.getAttribute('r'))).join(','),
+          fills: nodes.map(node => getComputedStyle(node).fill),
+          stroke: getComputedStyle(nodes[0]).stroke
+        }
+      })
+    }))
+    const [wip, head, merge, feature, fork, root] = initial.rows
+    const mainColor = scheme === 'dark' ? 'rgb(55, 148, 255)' : 'rgb(0, 122, 204)'
     checks.push({
-      name: `${scheme} default branch filter dims nothing`,
-      ok: noFocusDimmed === 0,
-      detail: { dimmedRows: noFocusDimmed }
+      name: `${scheme} current branch shows only HEAD history with WIP, native nodes and a left-aligned first parent`,
+      ok: initial.branch === 'Current branch (HEAD)' && !initial.extraTools && !initial.dimmed &&
+        initial.rows.length === 6 && initial.rows.every(row => row.height === 24) &&
+        [wip, head, merge, fork, root].every(row => row.x === 11) &&
+        wip.message === 'WIP' && wip.fills[0] === 'none' && wip.stroke === mainColor &&
+        head.message === 'Release [ready]' && head.radii === '6.5,1.5' && head.fills[0] === mainColor &&
+        merge.message === 'Merge feature branch' && merge.radii === '4.5,2' && merge.fills[0] === mainColor &&
+        [head, merge].every(row => row.fills[1] !== row.fills[0] && row.fills[1] !== 'none') &&
+        feature.message === 'Feature work on a long branch' && feature.x === 22 &&
+        fork.message === 'Mainline second commit' && root.message === 'Initial commit' &&
+        [feature, fork, root].every(row => row.radii === '3.5' && row.fills[0] !== 'none'),
+      detail: initial
     })
+    await page.screenshot({ path: join(outDir, `current-branch-${scheme}.png`) })
+    await page.fill('input.search', 'RELEASE [')
+    await page.waitForFunction(() => document.querySelectorAll('.table-row').length === 1)
+    const hits = await page.locator('.message-cell').allTextContents()
+    checks.push({
+      name: `${scheme} literal search ignores case and accepts brackets`,
+      ok: hits.length === 1 && hits[0] === 'Release [ready]',
+      detail: hits
+    })
+    await page.fill('input.search', '')
+    await page.waitForSelector('.table-row.wip')
+    await showAllBranches(page)
     // Footer location strip (DP-20261201-01): the path row carries the focused workspace root and a
     // copy button; the remote toggle opens the address row. The copy button follows the text
     // instead of being pinned to the row's right edge — measured on the remote row, whose short
@@ -546,6 +585,7 @@ try {
         return {
           sha: row.dataset.rowSha,
           isHead: row.dataset.rowSha === head,
+          message: row.querySelector('.message-cell')?.textContent,
           rowHeight: row.getBoundingClientRect().height,
           strokes: [...row.querySelectorAll('.graph-cell svg path')].map(path => getComputedStyle(path).strokeWidth),
           hasWipBadge: row.querySelector('.refs-cell .badge-warning') !== null,
@@ -654,7 +694,7 @@ try {
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
     })
     checks.push({
-      name: `${scheme} 1px connectors sit on whole pixels`,
+      name: `${scheme} 1px connectors share a centerline`,
       ok:
         badgeRows.length > 0 &&
         badgeRows.every(
@@ -664,7 +704,6 @@ try {
             row.bridge !== null &&
             row.bridge.top !== null &&
             row.bridge.width === '1px' && row.link.height === '1px' &&
-            Number.isInteger(row.link.top) &&
             Math.abs(row.link.top + 0.5 - row.bridge.top) < 0.01
         ),
       detail: {
@@ -728,8 +767,11 @@ try {
       detail: strokes
     })
     checks.push({
-      name: `${scheme} connector keeps the 26px row height`,
-      ok: connector.rows.length > 0 && connector.rows.every((row) => Math.abs(row.rowHeight - 26) <= 0.5 && row.circle?.diameter === 7 && row.circle.stroke === (row.circle.ring ? 1.5 : 0)),
+      name: `${scheme} all branches retain native node sizes and 24px rows`,
+      ok: connector.rows.length > initial.rows.length && connector.rows.every(row =>
+        Math.abs(row.rowHeight - 24) <= 0.5 &&
+        row.circle?.diameter === (row.isHead ? 13 : row.message === 'Merge feature branch' ? 9 : 7) &&
+        row.circle.ring === row.hasWipBadge && (!row.hasWipBadge || row.circle.stroke === 1.5)),
       detail: connector.rows.map((row) => ({ sha: row.sha, height: row.rowHeight }))
     })
     // Badge width comes from the column (TC-002): the cell reserves its 4px right padding, the
@@ -897,8 +939,12 @@ try {
         refsNarrow.shrunkBadges > 0,
       detail: refsNarrow
     })
-    await page.click('[aria-label="Reset column widths"]')
-    await page.waitForTimeout(100)
+    const restoreColumn = async index => {
+      await page.locator('.col-head').nth(index).locator('.col-name').dblclick()
+      await page.waitForFunction(key => window.__storage.get('layout.colWidths')?.[key] === undefined,
+        ['refs', 'graph', 'message', 'author', 'datetime'][index], { timeout: 5000 })
+    }
+    await restoreColumn(0)
     // Row context menu and toolbar fetch (DP-20261201-11, TC-011): a real commit row opens the
     // grouped menu at the pointer, the WIP row suppresses it, Escape closes the menu, the
     // create-branch item opens the focused name dialog, and the toolbar carries the fetch button.
@@ -1047,10 +1093,14 @@ try {
     await page.mouse.up()
     await page.waitForTimeout(100)
     const templateDragged = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
-    // Reset entry (TC-010-3): the toolbar button clears every override back to the preset widths
-    await page.click('[aria-label="Reset column widths"]')
-    await page.waitForTimeout(100)
+    await restoreColumn(0)
+    await restoreColumn(4)
     const templateReset = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
+    checks.push({
+      name: `${scheme} column resize and per-header reset`,
+      ok: templateAfter !== templateBefore && templateDragged !== templateAfter && templateReset === templateBefore,
+      detail: { templateBefore, templateAfter, templateDragged, templateReset }
+    })
     // Graph column narrow + horizontal scroll (20261201 graph column narrow/scroll plan, TC-004~008):
     // the graph override now wins over the lane content width, so a left drag narrows the column to
     // its 24px floor, rows share one scroll offset and the sticky overlay row paints the scrollbar.
@@ -1136,7 +1186,7 @@ try {
       detail: { ...graphNarrow, hoverOpacity: graphHoverOpacity }
     })
     // TC-006: dragging the thumb to the track end clamps at the range end and moves every row by
-    // the same negative offset; resetting the width restores the centered position (no overlay).
+    // the same negative offset.
     const thumbBox = await page.locator('.graph-scrollbar-thumb').boundingBox()
     const trackBox = await page.locator('.graph-scrollbar-track').boundingBox()
     await page.mouse.move(thumbBox.x + thumbBox.width / 2, thumbBox.y + thumbBox.height / 2)
@@ -1232,8 +1282,7 @@ try {
         }))
       }
     })
-    await page.click('[aria-label="Reset column widths"]')
-    await page.waitForTimeout(150)
+    await restoreColumn(1)
     const graphRestored = await page.evaluate(() => {
       const offsetOf = (el) => Math.round(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 * 100) / 100
       return {
@@ -1242,7 +1291,7 @@ try {
       }
     })
     checks.push({
-      name: `${scheme} restoring the graph width removes the bar and recenters`,
+      name: `${scheme} restoring the graph width removes the bar and aligns left`,
       ok: graphRestored.overlay === 0 && graphRestored.uniqueOffsets.length === 1 && graphRestored.uniqueOffsets[0] === 0,
       detail: graphRestored
     })
@@ -1293,9 +1342,6 @@ try {
         wheeledToEnd.valueNow === wheeledToEnd.valueMax,
       detail: { scrollTopBefore: wheelScrollTopBefore, wheelRegionOverflows, wheeled, wheeledToEnd }
     })
-    // TC-008: the paired double press on the graph column name cycles the lane tier, which clears
-    // the width override (the new content width becomes the column width, so the bar disappears);
-    // a second cycle returns to the original tier and still carries no override.
     const switchBefore = await page.evaluate(() => ({
       svgWidth: Number(document.querySelector('.table-row .graph-cell svg').getAttribute('width'))
     }))
@@ -1315,9 +1361,9 @@ try {
       overlay: document.querySelectorAll('.graph-scrollbar').length
     }))
     checks.push({
-      name: `${scheme} graph lane tier switch clears the width override`,
+      name: `${scheme} graph header restores width without changing lane spacing`,
       ok:
-        switchBefore.svgWidth === 5 * 18 + 8 && switched.svgWidth === 5 * 14 + 8 &&
+        switchBefore.svgWidth > 24 && switchBefore.svgWidth % 11 === 0 && switched.svgWidth === switchBefore.svgWidth &&
         switched.graphTrack === switched.svgWidth &&
         switched.storageGraph === undefined &&
         switched.overlay === 0 &&
@@ -1405,10 +1451,6 @@ try {
           row.nodeX - geometry.cellWidth / 2 > 0 &&
           row.nodeX - geometry.cellWidth / 2 < geometry.valueMax
       )
-    const resetWidths = async () => {
-      await page.click('[aria-label="Reset column widths"]')
-      await page.waitForTimeout(150)
-    }
     // TC-007-1: the anchor row's clipped node is centered by the animation; the vertical scroll
     // position and the thumb/aria pairing stay untouched. The landing scrolls 8px less than the
     // anchor position, so the row's bottom sits 9px below the anchor line and the next check's 6px
@@ -1458,7 +1500,7 @@ try {
         held.valueNow === followed.valueNow,
       detail: { settled: followed, held }
     })
-    await resetWidths()
+    await restoreColumn(1)
     const noOverflowRange = await page.evaluate(() => {
       const body = document.querySelector('.upper-body')
       body.scrollTop = body.scrollHeight - body.clientHeight
@@ -1599,7 +1641,7 @@ try {
     // press neither scrolls the list nor lands on the header.
     const pressRow = rerenderGeometry.rows.find((row) => {
       const atAnchorTop = row.topOffset - (rerenderPick?.scrollTop ?? 0)
-      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 26 <= rerenderGeometry.clientHeight - 6
+      return atAnchorTop >= 30 && atAnchorTop <= 100 && atAnchorTop + 24 <= rerenderGeometry.clientHeight - 6
     })
     if (rerenderPick === undefined || pressRow === undefined) {
       throw new Error('visual smoke fixture has no row whose node is clipped for the re-render check')
@@ -1635,7 +1677,7 @@ try {
       undefined,
       { timeout: 5000 }
     )
-    await resetWidths()
+    await restoreColumn(1)
     await page.evaluate(() => {
       document.querySelector('.upper-region').style.flex = ''
       document.querySelector('.upper-body').scrollTop = 0
@@ -2253,17 +2295,15 @@ try {
       const row = button.closest('.table-row')
       const background = () => getComputedStyle(row).backgroundColor
       const hover = background()
-      row.classList.add('highlighted')
-      const highlight = background()
       row.classList.add('selected')
       const selected = background()
-      row.classList.remove('selected', 'highlighted')
-      return { hover, highlight, selected, restored: background(), actual: getComputedStyle(document.querySelector('.table-row.selected')).backgroundColor }
+      row.classList.remove('selected')
+      return { hover, selected, restored: background(), actual: getComputedStyle(document.querySelector('.table-row.selected')).backgroundColor }
     })
     checks.push({
-      name: `${scheme} selection outranks highlight and shared hover`,
+      name: `${scheme} selection outranks shared hover`,
       ok: fileHover === layers.hover && layers.hover === layers.restored && layers.selected === layers.actual &&
-        new Set([layers.hover, layers.highlight, layers.selected]).size === 3,
+        layers.hover !== layers.selected,
       detail: { fileHover, layers }
     })
     await morePress.click()
@@ -2401,8 +2441,6 @@ try {
       }
     })
     // Searchable pickers (DP-20261201-03): the repository dropdown opens and lists its options;
-    // the branch dropdown filters by typed text and selecting the concrete main branch anchors the
-    // window without a read failure, with the tip highlighted and the other lanes dimmed.
     await page.click('[aria-label="Repository"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     const pickerSurface = await page.locator('.search-select-input').evaluate(el => getComputedStyle(el).backgroundColor)
@@ -2434,8 +2472,6 @@ try {
       ok: repoPickerWidths.trigger === 250 && repoPickerWidths.panel === 250,
       detail: repoPickerWidths
     })
-    // Repository switch: picking the nested repository reloads its history and resets the branch
-    // filter to all branches; the picker then returns to the root repository for the branch checks.
     await page.click('[aria-label="Repository"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     await page.fill('.search-select-input', 'sub')
@@ -2475,7 +2511,7 @@ try {
       name: `${scheme} repository picker switches repositories and resets the branch filter`,
       ok:
         repoSwitchState.repoValue.startsWith('sub') &&
-        repoSwitchState.branchValue === 'All branches' &&
+        repoSwitchState.branchValue === 'Current branch (HEAD)' &&
         repoSwitchState.messages.includes('Sub repo commit') &&
         !repoSwitchState.messages.includes('Merge feature branch'),
       detail: repoSwitchState
@@ -2502,8 +2538,8 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('.search-select-option').length === 1, undefined, { timeout: 5000 })
     const filteredBranch = (await page.locator('.search-select-option').allTextContents())[0] ?? ''
     await page.keyboard.press('Enter')
-    await page.waitForSelector('.table-row.highlighted', { timeout: 15000 })
-    await page.waitForSelector('.table-row.dimmed', { timeout: 5000 })
+    await page.waitForFunction(() => document.querySelector('.branch-picker .search-select-value')?.textContent.includes('main') &&
+      document.querySelectorAll('.table-row').length === 5 && !document.querySelector('.table-row.wip'))
     const focusState = await page.evaluate(() => ({
       highlighted: [...document.querySelectorAll('.table-row.highlighted')].map((row) => row.dataset.rowSha),
       dimmed: [...document.querySelectorAll('.table-row.dimmed')].map((row) => row.dataset.rowSha),
@@ -2512,23 +2548,17 @@ try {
       branchValue: document.querySelector('[aria-label="Branch"] .search-select-value')?.textContent ?? ''
     }))
     checks.push({
-      name: `${scheme} branch picker filters and focuses a concrete branch`,
+      name: `${scheme} branch picker filters and loads a concrete branch`,
       ok:
         branchOptionCount === 4 &&
         filteredBranch.includes('main') &&
-        focusState.highlighted.length === 1 &&
-        focusState.dimmed.length > 0 &&
-        !focusState.dimmed.some((sha) => focusState.highlighted.includes(sha)) &&
+        focusState.highlighted.length === 0 &&
+        focusState.dimmed.length === 0 &&
         focusState.wipRows === 0 &&
         focusState.readFailed === false &&
         focusState.branchValue.includes('main'),
       detail: { branchOptionCount, filteredBranch, ...focusState }
     })
-    // Focused-lane continuity (DP-20261201-05): the scene dims lane by lane, so the graph column
-    // must not inherit the row-level text dim as well. Measure the effective opacity as the product
-    // of the element's own computed value and every ancestor's, then require it to equal the path's
-    // own `opacity` attribute (the focused lane stays 1, the other lanes 0.2) while the text cells
-    // keep the row dim (0.4).
     const focusOpacity = await page.evaluate(() => {
       const effectiveOpacity = (el) => {
         let value = 1
@@ -2540,9 +2570,9 @@ try {
       }
       const rows = [...document.querySelectorAll('.table-row')]
       const graphPaths = (row) =>
-        [...row.querySelectorAll('.graph-cell svg path')].map((path) => ({
+        [...row.querySelectorAll('.graph-cell svg :is(path,circle)')].map((path) => ({
           effective: effectiveOpacity(path),
-          own: Number(path.getAttribute('opacity')),
+          own: Number(getComputedStyle(path).opacity),
           stroke: path.getAttribute('stroke'),
           d: path.getAttribute('d')
         }))
@@ -2551,8 +2581,6 @@ try {
           effective: effectiveOpacity(cell),
           own: Number(getComputedStyle(cell).opacity)
         }))
-      // Refs connector (DP-20261201-05): the cell segment and the bridge must fade as one line, so
-      // both read the same effective opacity — the row dim, never the lane dim on top of it.
       const connector = (row) => {
         const link = row.querySelector('.refs-cell > .refs-link')
         const bridge = row.querySelector('.graph-cell svg .refs-bridge')
@@ -2561,29 +2589,18 @@ try {
           bridge: bridge === null ? null : effectiveOpacity(bridge)
         }
       }
-      return {
-        dimmedRows: rows
-          .filter((row) => row.classList.contains('dimmed'))
-          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row), connector: connector(row) })),
-        plainRows: rows
-          .filter((row) => !row.classList.contains('dimmed'))
-          .map((row) => ({ sha: row.dataset.rowSha, graph: graphPaths(row), connector: connector(row) }))
-      }
+      return rows.map(row => ({
+        sha: row.dataset.rowSha, graph: graphPaths(row), text: textCells(row), connector: connector(row)
+      }))
     })
     checks.push({
-      name: `${scheme} branch focus dims text but never the graph column`,
-      ok:
-        focusOpacity.dimmedRows.length > 0 &&
-        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.effective === path.own)) &&
-        focusOpacity.dimmedRows.every((row) => row.graph.some((path) => path.effective === 1)) &&
-        focusOpacity.dimmedRows.every((row) => row.graph.every((path) => path.own === 1 || path.own === 0.2)) &&
-        focusOpacity.dimmedRows.every((row) => row.text.length > 0 && row.text.every((cell) => cell.effective === 0.4)) &&
-        focusOpacity.dimmedRows.every((row) => row.connector.bridge === row.connector.link) &&
-        focusOpacity.dimmedRows.every((row) => row.connector.link === null || row.connector.link === 0.4) &&
-        focusOpacity.dimmedRows.some((row) => row.connector.bridge !== null) &&
-        focusOpacity.plainRows.every((row) => row.graph.every((path) => path.effective === path.own)) &&
-        focusOpacity.plainRows.every((row) => row.connector.link === null || row.connector.link === 1) &&
-        focusOpacity.plainRows.every((row) => row.connector.bridge === row.connector.link),
+      name: `${scheme} selected branch keeps every lane and message fully visible`,
+      ok: focusOpacity.length === 5 &&
+        focusOpacity.every(row => row.graph.length && row.graph.every(path => path.effective === 1 && path.own === 1)) &&
+        focusOpacity.every(row => row.text.length && row.text.every(cell => cell.effective === 1)) &&
+        focusOpacity.some(row => row.connector.bridge !== null) &&
+        focusOpacity.every(row => row.connector.link === null || row.connector.link === 1) &&
+        focusOpacity.every(row => row.connector.bridge === row.connector.link),
       detail: focusOpacity
     })
     await page.waitForTimeout(300)
@@ -2890,6 +2907,7 @@ try {
       page.on('pageerror', (error) => consoleErrors.push(String(error)))
       await serveArtifact(page, scheme)
       await page.waitForSelector('.table-row', { timeout: 15000 })
+      await showAllBranches(page)
       // Park the pointer on the page padding before anything else: the resting screenshot must be
       // taken before any pointer interaction over the scroll body, otherwise a hover paint left by
       // an earlier gesture sticks (headless Chromium only repaints the scrollbar on forced state).

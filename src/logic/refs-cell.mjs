@@ -126,13 +126,12 @@ export function badgeFlagsOf(entry, meta) {
 /**
  * @param {{kind: 'commit' | 'wip', isHead?: boolean}} row table row view model
  * @param {string} laneColor lane colour of the row's node
- * @returns {{'--refs-link': string, '--refs-link-w': string, '--refs-link-shift': string}}
+ * @returns {{'--refs-link': string, '--refs-link-w': string}}
  */
 export function refsLinkStyleOf(row, laneColor) {
   return {
     '--refs-link': laneColor,
-    '--refs-link-w': `${SCENE_GEOMETRY.strokeWidth}px`,
-    '--refs-link-shift': `${SCENE_GEOMETRY.centerShift}px`
+    '--refs-link-w': `${SCENE_GEOMETRY.strokeWidth}px`
   }
 }
 

@@ -690,3 +690,14 @@ test('TC-023-6 正常：commit.generateMessage 走 git.generateCommitMessage，�
     params: { workspaceId: 'ws-1', repo: '' }
   })
 })
+
+test('TC-010 branches.list carries only the configured tracking revision with no extra host calls', async () => {
+  const answers = baseAnswers()
+  answers['git.status'].upstream.upstreamName = 'team/release/next'
+  answers['git.refs'].refs.push({ name: 'team/release/next', category: 'remote branches', revision: SHA1 })
+  const orca = await activated({ answers })
+  const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
+  assert.equal(result.upstreamSha, SHA1)
+  assert.deepEqual(orca.hostCalls.map(call => call.method), ['git.refs', 'git.status'])
+  assert.equal(result.branches.find(branch => branch.isHead).sha, SHA2)
+})

@@ -311,3 +311,20 @@ test('TC-004-2 边界：空仓历史（零提交）投影为空页，revision �
   assert.equal(page.nextCursor, null)
   assert.equal(page.revision, null)
 })
+
+test('TC-010 upstream projection requires exact remote tracking identity and revision', () => {
+  const remote = { name: 'work/release', category: 'remote branches', revision: SHA2 }
+  const refs = { refs: [
+    { category: 'branches', name: 'work/release', revision: SHA1 },
+    { category: 'remote branches', name: 'other/work/release', revision: SHA1 }, remote
+  ] }
+  const upstream = { hasUpstream: true, upstreamName: remote.name }
+  assert.equal(projectRefs(refs, 'main', upstream).upstreamSha, SHA2)
+  assert.equal(projectRefs(refs, '', upstream).upstreamSha, null)
+  assert.equal(projectRefs(refs, 'main', null).upstreamSha, null)
+  assert.equal(projectRefs(refs, 'main', { ...upstream, hasUpstream: false }).upstreamSha, null)
+  assert.equal(projectRefs(refs, 'main', { ...upstream, upstreamName: 'release' }).upstreamSha, null)
+  assert.equal(projectRefs(refs, 'main', { ...upstream, upstreamName: null }).upstreamSha, null)
+  remote.revision = null
+  assert.equal(projectRefs(refs, 'main', upstream).upstreamSha, null)
+})

@@ -8,22 +8,17 @@ import { clampShare, DEFAULT_LOWER_SHARE } from '../logic/region-split.mjs'
 
 /** Persisted layout keys (storage-scope atoms in the components panel). */
 export const PERSIST_KEYS = [
-  'layout.widthPreset',
   'layout.colWidths',
   'layout.upperCollapsed',
   'layout.lowerCollapsed',
   'layout.fileView',
-  'layout.laneTier',
   'layout.visibleColumns',
   'layout.regionSplit'
 ]
 
 /** Column ids the visibility toggle knows; every other id is ignored. */
 const TOGGLEABLE_COLUMNS = new Set(['changes'])
-const DEFAULT_LANE_TIER = 1
-
-/** Allowed column-width presets. */
-const WIDTH_PRESETS = new Set(['compact', 'normal', 'wide'])
+const DEFAULT_BRANCH_FILTER = 'current'
 
 /** Allowed file-area views. */
 const FILE_VIEWS = new Set(['tree', 'list'])
@@ -36,21 +31,13 @@ function idleFiles() {
   return { status: 'idle', files: [], summary: null, error: null }
 }
 
-/**
- * Session fields a workspace switch clears: everything loaded for the previous workspace (data,
- * selection, lower region, window blocks and seed, search and its errors), the footer
- * path/remote metadata, plus the folder-workspace flag. Layout memory, theme, the search-input
- * toggles, selectSeq and
- * prefWarning belong to the panel rather than to one workspace, so they stay (DP-20261130-05
- * §6.2.3 item 4).
- * @returns {object} cleared field set for one workspaceReset
- */
 function sessionResetFields() {
   return {
     repos: [],
     repoKey: null,
     branchList: [],
-    branchFilter: 'all',
+    upstreamSha: null,
+    branchFilter: DEFAULT_BRANCH_FILTER,
     commits: [],
     blocks: [],
     windowSeed: null,
@@ -63,8 +50,6 @@ function sessionResetFields() {
     actionBusy: false,
     actionNotice: null,
     search: '',
-    searchInvalid: false,
-    searchError: '',
     selectedSha: null,
     expandedRefsSha: null,
     revealedSha: null,
@@ -87,58 +72,19 @@ function sessionResetFields() {
 export function initialPanelState(persisted = {}) {
   return {
     workspaceId: null,
-    folderWorkspace: false,
-    // Focused workspace absolute path (footer first row; null until the host answers).
-    workspacePath: null,
-    // Selected repository's remote address and the repository key it belongs to (footer row).
-    remoteUrl: null,
-    remoteRepoKey: null,
-    repos: [],
-    repoKey: null,
-    branchList: [],
-    branchFilter: 'all',
-    commits: [],
-    // Window blocks in newest→oldest order, the flattened visible rows they carry, and the
-    // layout seed the surviving rows render with after a top clip (null while the window
-    // still starts at the newest row)
-    blocks: [],
-    windowSeed: null,
-    hasMoreOlder: false,
-    // Kind of the block load in flight ('older' | 'newer' | 'statistics'), null while idle
-    loadingKind: null,
-    wip: null,
-    loading: false,
-    error: null,
-    // One repository/branch write action in flight (the menu and toolbar disable their write entries)
-    actionBusy: false,
+    ...sessionResetFields(),
     // Whether the host offers the write surface; false until ping says otherwise (fail-closed)
     writeSupported: false,
     // Whether the host offers the staging surface (host API 1.16); false until ping says so
     stageSupported: false,
     // Whether the host offers the commit surface (host API 1.17); false until ping says so
     commitSupported: false,
-    // Transient result line of the last write/copy action ({tone, text}); null while none is shown
-    actionNotice: null,
-    search: '',
-    caseSensitive: false,
-    regexOn: false,
-    searchInvalid: false,
-    searchError: '',
-    selectedSha: null,
     selectSeq: 0,
-    expandedRefsSha: null,
-    revealedSha: null,
-    files: idleFiles(),
-    selectedFile: null,
-    openError: null,
-    collapsedDirs: new Set(),
     prefWarning: null,
-    widthPreset: persisted.widthPreset ?? 'normal',
     colWidths: persisted.colWidths ?? {},
     upperCollapsed: persisted.upperCollapsed ?? false,
     lowerCollapsed: persisted.lowerCollapsed ?? false,
     fileView: persisted.fileView ?? 'tree',
-    laneTier: persisted.laneTier ?? DEFAULT_LANE_TIER,
     visibleColumns: persisted.visibleColumns ?? { changes: false },
     // Lower region's share of the two stacked regions (DP-20261209-02); restore validates/clamps.
     regionShare: persisted.regionShare ?? DEFAULT_LOWER_SHARE,
@@ -187,7 +133,8 @@ export function reduce(state, action) {
       return {
         ...state,
         repoKey: action.repoKey,
-        branchFilter: 'all',
+        upstreamSha: null,
+        branchFilter: DEFAULT_BRANCH_FILTER,
         search: '',
         selectedSha: null,
         expandedRefsSha: null,
@@ -197,9 +144,7 @@ export function reduce(state, action) {
         collapsedDirs: new Set()
       }
     case 'repoLoaded':
-      return { ...state, repoKey: action.repoKey, branchList: action.branchList }
-    case 'repoSelected':
-      return { ...state, repoKey: action.repoKey }
+      return { ...state, repoKey: action.repoKey, branchList: action.branchList, upstreamSha: action.upstreamSha ?? null }
     case 'clearSelection':
       return {
         ...state,
@@ -214,10 +159,7 @@ export function reduce(state, action) {
       // block, its flattened rows, the older-direction flag and the window prefix seed arrive
       // together, and the load kind returns to idle. Appends, prepends and statistics
       // re-fetches keep the expanded refs row and the selection: those refs are still inside the
-      // window (REQ-013). Only the reset paths (repository load, first search block) pass
-      // resetView, which clears the expanded refs row; a branch focus is derived from
-      // branchFilter, so no window carries an anchor highlight of its own, and the selection
-      // stays with the caller.
+      // window (REQ-013).
       const next = {
         ...state,
         blocks: action.blocks,
@@ -243,8 +185,6 @@ export function reduce(state, action) {
         ...state,
         branchFilter: action.branch,
         search: '',
-        searchInvalid: false,
-        searchError: '',
         selectedSha: null,
         expandedRefsSha: null,
         revealedSha: null,
@@ -303,13 +243,7 @@ export function reduce(state, action) {
       return { ...state, expandedRefsSha: state.expandedRefsSha === action.sha ? null : action.sha }
     // ---- search ----
     case 'searchInput':
-      return { ...state, search: action.value, searchInvalid: false, searchError: '' }
-    case 'searchToggleCase':
-      return { ...state, caseSensitive: !state.caseSensitive }
-    case 'searchToggleRegex':
-      return { ...state, regexOn: !state.regexOn }
-    case 'searchInvalid':
-      return { ...state, searchInvalid: true, searchError: action.error }
+      return { ...state, search: action.value }
     // ---- lower region ----
     case 'filesLoading':
       return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, openError: null }
@@ -338,8 +272,6 @@ export function reduce(state, action) {
     case 'prefWarning':
       return { ...state, prefWarning: action.message }
     // ---- layout memory ----
-    case 'setWidthPreset':
-      return { ...state, widthPreset: action.preset }
     case 'setColWidth': {
       const next = { ...state.colWidths }
       if (action.width === null) {
@@ -349,8 +281,6 @@ export function reduce(state, action) {
       }
       return { ...state, colWidths: next }
     }
-    case 'resetColWidths':
-      return { ...state, colWidths: {} }
     case 'toggleUpperCollapsed':
       return { ...state, upperCollapsed: !state.upperCollapsed }
     case 'toggleLowerCollapsed':
@@ -361,8 +291,6 @@ export function reduce(state, action) {
     // clamp here keeps a direct dispatch from writing an illegal value).
     case 'setRegionSplit':
       return { ...state, regionShare: clampShare(action.share) }
-    case 'cycleLaneTier':
-      return { ...state, laneTier: (state.laneTier + 1) % Math.max(1, action.tierCount) }
     case 'toggleColumn': {
       if (!TOGGLEABLE_COLUMNS.has(action.column)) {
         return state
@@ -385,18 +313,15 @@ export function reduce(state, action) {
  * Restore the persisted layout fields from storage values: unknown or malformed entries fall back
  * to their defaults so a stale key never breaks the panel.
  * @param {Record<string, unknown>} values storage reads by PERSIST_KEYS
- * @returns {{widthPreset: string, colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, laneTier: number, visibleColumns: {changes: boolean}, regionShare: number}}
+ * @returns {{colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, visibleColumns: {changes: boolean}, regionShare: number}}
  */
 export function restorePanelState(values) {
-  const preset = values['layout.widthPreset']
   const colWidths = values['layout.colWidths']
   const upperCollapsed = values['layout.upperCollapsed']
   const fileView = values['layout.fileView']
-  const laneTier = values['layout.laneTier']
   const visibleColumns = values['layout.visibleColumns']
   const regionSplit = values['layout.regionSplit']
   return {
-    widthPreset: typeof preset === 'string' && WIDTH_PRESETS.has(preset) ? preset : 'normal',
     colWidths:
       colWidths !== null && typeof colWidths === 'object' && !Array.isArray(colWidths)
         ? Object.fromEntries(
@@ -406,7 +331,6 @@ export function restorePanelState(values) {
     upperCollapsed: upperCollapsed === true,
     lowerCollapsed: values['layout.lowerCollapsed'] === true,
     fileView: typeof fileView === 'string' && FILE_VIEWS.has(fileView) ? fileView : 'tree',
-    laneTier: typeof laneTier === 'number' && Number.isInteger(laneTier) && laneTier >= 0 ? laneTier : DEFAULT_LANE_TIER,
     visibleColumns: {
       changes: visibleColumns !== null && typeof visibleColumns === 'object' && visibleColumns.changes === true
     },

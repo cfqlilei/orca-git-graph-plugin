@@ -176,9 +176,10 @@ function isPushedToRemote(remoteRef, branchRef) {
  * The host reports a flag, never the checkout's path, so the panel cannot learn where it lives.
  * @param {{refs: Array}} refsAnswer host git.refs answer
  * @param {string} branch the checked-out branch ('' when detached)
- * @returns {{branches: Array, tags: Array}}
+ * @param {{hasUpstream: boolean, upstreamName: string|null}|null} upstream
+ * @returns {{branches: Array, tags: Array, upstreamSha: string|null}}
  */
-export function projectRefs(refsAnswer, branch) {
+export function projectRefs(refsAnswer, branch, upstream) {
   const branches = []
   const tags = []
   const remoteRefs = refsAnswer.refs.filter((ref) => ref.category === REMOTE_CATEGORY)
@@ -198,7 +199,10 @@ export function projectRefs(refsAnswer, branch) {
       worktree: ref.worktree === true
     })
   }
-  return { branches, tags }
+  const upstreamSha = branch && upstream?.hasUpstream && upstream.upstreamName
+    ? remoteRefs.find(ref => ref.name === upstream.upstreamName)?.revision ?? null
+    : null
+  return { branches, tags, upstreamSha }
 }
 
 /**

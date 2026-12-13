@@ -300,6 +300,71 @@ test('TC-008-1 附：WIP 可见时默认选中 WIP 行且复用 wip.status 不�
   assert.equal(h.getState().files.status, 'ready')
 })
 
+test('TC-001 当前分支首载、手动全量、指定分支刷新均使用对应范围', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
+  await h.controller.switchBranch('all')
+  assert.equal(h.getState().branchFilter, 'all')
+  assert.equal('refs' in graphCalls(h).at(-1).input, false)
+  await h.controller.switchBranch('main')
+  await h.controller.loadAll()
+  assert.equal(graphCalls(h).at(-1).input.refs, 'main')
+  await h.controller.switchBranch('current')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
+})
+
+test('TC-001 只靠刷新切到新工作区时重置分支和搜索', async () => {
+  let context = contextOf('ws-1')
+  const h = harness({ readContext: () => context, answers: baseAnswers(workspaceAnswers()) })
+  await h.controller.loadAll()
+  await h.controller.switchBranch('all')
+  h.controller.searchInput('old')
+  context = contextOf('ws-2')
+  await h.controller.loadAll()
+  assert.equal(h.getState().branchFilter, 'current')
+  assert.equal(h.getState().search, '')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
+  assert.equal(h.timers.pendingCount(), 0)
+})
+
+test('TC-002 子仓刷新保留指定范围，子仓移除后根仓按当前分支加载', async () => {
+  const repos = [
+    { key: '', name: 'root', relPath: '', branch: 'main', head: 'h1' },
+    { key: 'sub', name: 'sub', relPath: 'sub', branch: 'main', head: 'h2' }
+  ]
+  const h = harness({ answers: baseAnswers({ 'repos.scan': () => ({ repos: [...repos], revision: 'r' }) }) })
+  await h.controller.loadAll()
+  await h.controller.switchRepo('sub')
+  await h.controller.switchBranch('main')
+  await h.controller.loadAll()
+  assert.equal(graphCalls(h).at(-1).input.repoKey, 'sub')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'main')
+  repos.pop()
+  await h.controller.loadAll()
+  assert.equal(graphCalls(h).at(-1).input.repoKey, '')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
+})
+
+test('TC-001 分支或仓库切换应取消上一范围的搜索计时器', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  h.controller.searchInput('old')
+  await h.controller.switchBranch('all')
+  assert.equal(h.timers.pendingCount(), 0)
+  h.controller.searchInput('hidden')
+  await h.controller.switchRepo('')
+  assert.equal(h.timers.pendingCount(), 0)
+})
+
+test('TC-001 当前分支加载失败时不扩展历史范围', async () => {
+  const h = harness({ answers: baseAnswers({ 'graph.load': () => { throw new Error('history unavailable') } }) })
+  await h.controller.loadAll()
+  assert.deepEqual(graphCalls(h).map(({ input }) => input.refs), ['current'])
+  assert.equal(h.getState().branchFilter, 'current')
+  assert.ok(h.getState().error)
+})
+
 test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分支/搜索/选择', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
@@ -307,7 +372,7 @@ test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分�
   const graphCall = h.api.calls.filter((call) => call.name === 'graph.load').at(-1)
   assert.equal(graphCall.input.refs, 'feature')
   assert.equal(h.getState().branchFilter, 'feature')
-  assert.equal('highlightSha' in h.getState(), false, '窗口高亮改由 branchFilter 派生，状态里不再写入')
+  assert.equal('highlightSha' in h.getState(), false, '分支选择不额外写入高亮状态')
   assert.equal(h.getState().selectedSha, 'h1', '分支不在列表时退回 HEAD 行')
   h.timers.flush()
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -315,7 +380,8 @@ test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分�
   h.controller.searchInput('abc')
   await h.controller.switchRepo('')
   assert.equal(h.getState().search, '')
-  assert.equal(h.getState().branchFilter, 'all')
+  assert.equal(h.getState().branchFilter, 'current')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
   assert.equal(h.getState().selectedSha, 'h1')
 })
 
@@ -460,8 +526,9 @@ test('TC-003-1 正常：向下增长裁顶后剩余行 lane 与颜色与裁剪�
   for (let k = 0; k <= 5; k += 1) {
     fullFlow.push(...blockRows(k))
   }
-  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE })
-  const seeded = layoutLanes(remaining, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
+  const headSha = h.getState().repos[0].head
+  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE, headSha })
+  const seeded = layoutLanes(remaining, { paletteSize: LANE_PALETTE_SIZE, headSha, seed: state.windowSeed })
   assert.deepEqual(
     seeded.items.map((item) => [item.sha, item.laneIndex, item.colorIndex]),
     full.items.slice(3).map((item) => [item.sha, item.laneIndex, item.colorIndex]),
@@ -496,8 +563,9 @@ test('TC-003-2 边界：含 WIP 的空块裁顶后种子纳入 WIP 父边；空�
   assert.notEqual(state.windowSeed, null, '块 0 只剩 WIP 行时种子也纳入 WIP 父边')
   const remaining = state.blocks.flatMap((block) => block.commits)
   const fullFlow = [row('WIP', 'h-missing'), ...Array.from({ length: 5 }, (_, i) => mergeBlockRows(i + 1)).flat()]
-  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE })
-  const seeded = layoutLanes(remaining, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
+  const headSha = h.getState().repos[0].head
+  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE, headSha })
+  const seeded = layoutLanes(remaining, { paletteSize: LANE_PALETTE_SIZE, headSha, seed: state.windowSeed })
   assert.deepEqual(
     seeded.items.map((item) => [item.sha, item.laneIndex, item.colorIndex]),
     full.items.slice(1).map((item) => [item.sha, item.laneIndex, item.colorIndex]),
@@ -537,8 +605,9 @@ test('TC-003-3 异常：裁顶后逐块前插，恢复块按块取回种子，�
     })
   })
   const fullFlow = Array.from({ length: 8 }, (_, k) => mergeBlockRows(k)).flat()
-  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE })
   await h.controller.loadAll()
+  const headSha = h.getState().repos[0].head
+  const full = layoutLanes(fullFlow, { paletteSize: LANE_PALETTE_SIZE, headSha })
   for (let i = 0; i < 7; i += 1) {
     await h.controller.loadOlderBlock()
   }
@@ -547,7 +616,7 @@ test('TC-003-3 异常：裁顶后逐块前插，恢复块按块取回种子，�
     await h.controller.loadNewerBlock()
     const state = h.getState()
     assert.equal(windowStartOf(state.blocks), cursor, `前插到块 ${cursor}`)
-    const seeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
+    const seeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE, headSha, seed: state.windowSeed })
     const offset = (cursor / 200) * 3
     assert.deepEqual(
       seeded.items.map((item) => [item.sha, item.laneIndex, item.colorIndex]),
@@ -586,12 +655,12 @@ test('D-08 异常：裁顶后窗口带种子布局；窗口不含最新块时不
   const state = h.getState()
   assert.equal(windowStartOf(state.blocks), 200, '前置：窗口已裁顶')
   assert.notEqual(state.windowSeed, null, '前置：裁顶后带窗口种子')
-  const unseeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE })
-  const seeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE, seed: state.windowSeed })
-  const target = seeded.items.find((item, index) => item.laneIndex !== unseeded.items[index].laneIndex)
-  assert.notEqual(target, undefined, '前置：种子改变了至少一行的泳道')
-  // The view derives the focused row's lane from this same seeded layout, so the clipped window's
-  // layout must carry exactly the window rows — no WIP row outside the newest block.
+  const headSha = state.repos[0].head
+  const prefix = [row('WIP', headSha), ...mergeBlockRows(0)]
+  const full = layoutLanes([...prefix, ...state.commits], { paletteSize: LANE_PALETTE_SIZE, headSha })
+  const seeded = layoutLanes(state.commits, { paletteSize: LANE_PALETTE_SIZE, headSha, seed: state.windowSeed })
+  assert.deepEqual(seeded.items, full.items.slice(prefix.length), '裁顶后的输入、输出、轨道位置及颜色与完整布局一致')
+  assert.equal(seeded.items[0].input.length, 2, '裁顶后的共同祖先仍接收两个子节点的连线')
   assert.equal(seeded.items.length, state.commits.length, '裁顶窗口按提交行布局')
   assert.equal(seeded.items.some((item) => item.sha === 'WIP'), false, '窗口不含最新块时 WIP 不参与布局')
 })
@@ -869,7 +938,7 @@ test('TC-013-3 异常：切分支与搜索首载清除展开行与选中（聚�
   assert.equal(search.selectedSha, null, '搜索重置清空选中')
 })
 
-test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载，正则开关立即重载', async () => {
+test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
   const before = h.api.calls.filter((call) => call.name === 'graph.load').length
@@ -886,56 +955,43 @@ test('TC-008-1 附：搜索输入 300ms 去抖，清空立即重载，正则开�
   assert.equal(h.timers.pendingCount(), 0, '清空立即重载，无去抖任务')
 })
 
-test('TC-008-3 附：非法正则标记红框且不发请求', async () => {
+test('TC-011 普通搜索按字面传递未闭合括号', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()
-  h.controller.regexToggle()
-  await Promise.resolve()
-  const before = h.api.calls.filter((call) => call.name === 'graph.load').length
   h.controller.searchInput('[bad')
-  assert.equal(h.getState().searchInvalid, true)
   h.timers.flush()
-  assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before, '非法正则不触发请求')
+  await flush()
+  assert.deepEqual(graphCalls(h).at(-1).input.search, { text: '[bad', caseSensitive: false, fields: ['message'] })
+  for (const action of ['caseToggle', 'regexToggle', 'cycleLaneTier', 'setWidthPreset', 'resetColWidths']) {
+    assert.equal(action in h.controller, false)
+  }
 })
 
 test('TC-010 正常：布局动作持久化到 storage，启动时按存储恢复', async () => {
   const h = harness({ answers: baseAnswers(), storage: { 'layout.laneTier': 1, 'layout.widthPreset': 'wide' } })
   await h.controller.loadAll()
-  assert.equal(h.getState().laneTier, 1, '启动恢复泳道档位')
-  assert.equal(h.getState().widthPreset, 'wide')
-  await h.controller.setWidthPreset('compact')
-  await h.controller.cycleLaneTier(2)
+  assert.equal('laneTier' in h.getState(), false)
+  assert.equal('widthPreset' in h.getState(), false)
   await h.controller.setColWidth('refs', 200)
   await h.controller.toggleUpperCollapsed()
   await h.controller.setFileView('list')
   const writes = h.api.storageWrites ?? []
   assert.deepEqual(
     writes.map((write) => write.key),
-    ['layout.widthPreset', 'layout.laneTier', 'layout.colWidths', 'layout.colWidths', 'layout.upperCollapsed', 'layout.fileView']
+    ['layout.colWidths', 'layout.upperCollapsed', 'layout.fileView']
   )
   assert.equal(writes.at(-1).value, 'list')
 })
 
-test('TC-009-2 边界：resetColWidths 清空全部键（含 graph）并持久化空对象', async () => {
-  const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { refs: 200, graph: 140 } } })
-  await h.controller.loadAll()
-  assert.deepEqual(h.getState().colWidths, { refs: 200, graph: 140 }, '启动恢复全部列宽覆盖')
-  await h.controller.resetColWidths()
-  assert.deepEqual(h.getState().colWidths, {})
-  const write = (h.api.storageWrites ?? []).at(-1)
-  assert.equal(write.key, 'layout.colWidths')
-  assert.deepEqual(write.value, {})
-})
-
-test('TC-009-3 异常：切换泳道档位清除 graph 覆盖并同时持久化档位与列宽', async () => {
+test('TC-009-2 图形列自适应只清除该列宽度且不写入密度偏好', async () => {
   const h = harness({ answers: baseAnswers(), storage: { 'layout.colWidths': { graph: 140, refs: 200 } } })
   await h.controller.loadAll()
-  await h.controller.cycleLaneTier(2)
-  assert.equal(h.getState().laneTier, 0)
-  assert.equal('graph' in h.getState().colWidths, false, '档位是 graph 列唯一几何来源，覆盖被清除')
-  assert.equal(h.getState().colWidths.refs, 200, '其他列的覆盖不受影响')
+  assert.deepEqual(h.getState().colWidths, { refs: 200, graph: 140 })
+  h.controller.fitColumn('graph')
+  assert.deepEqual(h.getState().colWidths, { refs: 200 })
+  h.controller.fitColumn('graph')
   const writes = h.api.storageWrites ?? []
-  assert.deepEqual(writes.map((write) => write.key), ['layout.laneTier', 'layout.colWidths'])
+  assert.deepEqual(writes.map((write) => write.key), ['layout.colWidths'])
   assert.deepEqual(writes.at(-1).value, { refs: 200 })
 })
 
@@ -944,8 +1000,8 @@ test('TC-010 异常：storage 读写失败保留内存值并给出偏好提示�
   h.api.storageSet = async () => {
     throw new Error('storage down')
   }
-  await h.controller.setWidthPreset('wide')
-  assert.equal(h.getState().widthPreset, 'wide', '内存值仍生效')
+  await h.controller.setColWidth('refs', 210)
+  assert.equal(h.getState().colWidths.refs, 210, '内存值仍生效')
   assert.equal(h.getState().prefWarning, 'storage down')
 })
 
@@ -1447,7 +1503,8 @@ test('TC-204-1 正常：切换后搜索、筛选、选中行与下区一并重�
   await flush()
   const state = h.getState()
   assert.equal(state.search, '')
-  assert.equal(state.branchFilter, 'all')
+  assert.equal(state.branchFilter, 'current')
+  assert.equal(graphCalls(h).at(-1).input.refs, 'current')
   assert.equal(state.selectedSha, 'head-ws-2', '选中行落到新工作区默认行')
   assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '旧文件列表不再出现')
 })
@@ -2534,4 +2591,21 @@ test('TC-003-3 异常：storage 写失败保留内存比例并给出偏好提示
   await h.controller.setRegionSplit(0.6)
   assert.equal(h.getState().regionShare, 0.6, '内存值仍生效')
   assert.equal(h.getState().prefWarning, 'storage down')
+})
+
+test('TC-010 loaded upstream flows into clipped window layout seeds', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'branches.list': { branches: [], tags: [], upstreamSha: 'tracked' },
+      'graph.load': ({ cursor }) => ({
+        commits: cursor === 0 ? [row('h1', 'first', 'tracked')] : [row('c' + cursor)],
+        nextCursor: cursor < 1000 ? cursor + 200 : null,
+        revision: 'r'
+      })
+    })
+  })
+  await h.controller.loadAll()
+  assert.equal(h.getState().upstreamSha, 'tracked')
+  for (let i = 0; i < 5; i++) await h.controller.loadOlderBlock()
+  assert.equal(h.getState().windowSeed.active[1].colorIndex, -2)
 })

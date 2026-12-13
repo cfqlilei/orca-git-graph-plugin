@@ -6,7 +6,7 @@
 // own protocol (REQ-015).
 import { autofitWidth, isDoubleClick } from '../logic/col-autofit.mjs'
 import { groupsOf } from '../logic/change-groups.mjs'
-import { LANE_TIERS, layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
+import { layoutLanes, layoutSeed } from '../logic/lane-layout.mjs'
 import { pickRemoteUrl } from '../logic/remote-url.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
 import {
@@ -19,7 +19,6 @@ import {
   windowStartOf
 } from '../logic/window.mjs'
 import { stringsFor } from '../i18n.mjs'
-import { LANE_PALETTE_SIZE } from '../graph/palette.mjs'
 import { classifyError, errorKindOfPing } from '../logic/error-kind.mjs'
 import { branchNameErrorKey } from '../logic/branch-name.mjs'
 import { PERSIST_KEYS, restorePanelState } from '../state/store.mjs'
@@ -91,7 +90,6 @@ export function createController(ports) {
   let searchTimer = null
   /** Pending git-change debounce timer. */
   let gitTimer = null
-  /** Previous column-name press (paired into a fit/tier cycle double press). */
   let lastFitPress = null
   /** Workspace generation: a switch bumps it so every in-flight load can tell it is stale. */
   let workspaceGen = 0
@@ -165,7 +163,7 @@ export function createController(ports) {
    */
   function seedAfterBlock(block, seed, wipVisible, headSha) {
     const flow = layoutInputOf(block.commits, { wipVisible, headSha })
-    return layoutSeed(layoutLanes(flow, { paletteSize: LANE_PALETTE_SIZE, seed: seed ?? undefined }))
+    return layoutSeed(layoutLanes(flow, { headSha, upstreamSha: getState().upstreamSha, seed: seed ?? undefined }))
   }
 
   /**
@@ -200,7 +198,7 @@ export function createController(ports) {
   /** graph.load input with the current workspace, branch anchor, compiled search and statistics flag. */
   function graphInput(cursor, branchOverride) {
     const state = getState()
-    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
+    const compiled = compileSearch(state.search)
     return loadGraphInput({
       workspaceId: state.workspaceId,
       repoKey: state.repoKey,
@@ -208,7 +206,7 @@ export function createController(ports) {
       limit: BLOCK_ROWS,
       branch: branchOverride ?? state.branchFilter,
       includeStatistics: state.visibleColumns.changes,
-      search: searchParamOf(compiled, state.caseSensitive)
+      search: searchParamOf(compiled)
     })
   }
 
@@ -362,16 +360,12 @@ export function createController(ports) {
     if (stale(gen)) {
       return
     }
-    dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches })
+    dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches, upstreamSha: branchesResult.upstreamSha })
     dispatch({ type: 'wipLoaded', wip: wipResult })
-    // A repository/branch anchor restarts the window: the reset drops the expanded refs row, the
-    // lane emphasis of the previous window (REQ-013) and every block seed.
     resetSeeds()
     const block = blockOf(graphResult, 0)
     const head = getState().repos.find((repo) => repo.key === key)?.head ?? null
     const wipVisible = wipVisibleOf(wipResult, head, branch)
-    // A concrete branch focuses its tip (derived in the view from branchFilter, never stored);
-    // all/current have no focus and keep the WIP → HEAD → first-row default selection.
     const focus = branchFocusOf(branch, branchesResult.branches)
     seedByStart.set(0, null)
     tailSeed = seedAfterBlock(block, null, wipVisible, head)
@@ -416,7 +410,30 @@ export function createController(ports) {
     await loadFilesFor(sha, gen)
   }
 
-  /** Full load: context → capability probe → repository scan → default root repo. */
+  function cancelSearch() {
+    if (searchTimer !== null) {
+      timers.clearTimeout(searchTimer)
+      searchTimer = null
+    }
+  }
+
+  function clearTimers() {
+    cancelSearch()
+    if (gitTimer !== null) {
+      timers.clearTimeout(gitTimer)
+      gitTimer = null
+    }
+  }
+
+  function resetWorkspace() {
+    sessionGen += 1
+    suppressGitChangedUntil = 0
+    remoteLoadedFor = null
+    clearTimers()
+    dispatch({ type: 'workspaceReset' })
+    resetSeeds()
+  }
+
   async function loadAll() {
     const gen = ++workspaceGen
     // A full reload (toolbar refresh included) re-reads the remote: remote config changes rarely,
@@ -431,35 +448,19 @@ export function createController(ports) {
       }
       // Record what this load stands for: the subscription replay and repeated events compare
       // against it, so only a real workspace switch reaches the data plane.
-      loadedSignature = workspaceSignature(context)
+      const signature = workspaceSignature(context)
+      if (loadedSignature !== null && loadedSignature !== signature) {
+        resetWorkspace()
+        dispatch({ type: 'loading', loading: true })
+      }
+      loadedSignature = signature
       if (!context) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
         return
       }
-      // The path read names no panel-side workspace id: start it before any branch decision so a
-      // context without one (folder project workspace) still gets a path. Each branch dispatches
-      // its reset synchronously right after this, so the answer lands after the reset and survives.
       const location = loadWorkspaceLocation(gen)
-      // A frame context without a workspace id is a folder project workspace: the frame projection
-      // strips path-bearing raw ids, so the panel cannot name it, and it is never a git repository.
-      // It takes the folder empty state with a null id and the path the worker resolved itself.
-      if (typeof context.workspaceId !== 'string') {
-        dispatch({ type: 'workspaceReset' })
-        remoteLoadedFor = null
-        dispatch({ type: 'folderWorkspace', workspaceId: null })
-        await location
-        return
-      }
-      // A folder workspace is never a git repository and the host refuses every git call on it
-      // (F-006), so the panel shows the dedicated empty state without probing.
-      if (context.workspaceId.startsWith('folder:')) {
-        // A refresh can land here without a switch event: drop the previous session first so the
-        // lower region cannot keep rendering the old workspace's files (the reverse of D-004).
-        dispatch({ type: 'workspaceReset' })
-        remoteLoadedFor = null
-        resetSeeds()
-        dispatch({ type: 'folderWorkspace', workspaceId: context.workspaceId })
-        // The footer still shows the folder path; folder workspaces have no remote row.
+      if (typeof context.workspaceId !== 'string' || context.workspaceId.startsWith('folder:')) {
+        dispatch({ type: 'folderWorkspace', workspaceId: typeof context.workspaceId === 'string' ? context.workspaceId : null })
         await location
         return
       }
@@ -491,17 +492,22 @@ export function createController(ports) {
         return
       }
       dispatch({ type: 'reposLoaded', repos: scan.repos })
-      const root = scan.repos.find((repo) => repo.relPath === '') ?? scan.repos[0]
-      if (!root) {
+      const selectedKey = getState().repoKey
+      const repo = scan.repos.find((item) => item.key === selectedKey)
+        ?? scan.repos.find((item) => item.relPath === '')
+        ?? scan.repos[0]
+      if (!repo) {
         dispatch({ type: 'repoSwitch', repoKey: null })
         resetSeeds()
         dispatch({ type: 'windowLoaded', blocks: [], commits: [], hasMoreOlder: false, windowSeed: null })
         dispatch({ type: 'wipLoaded', wip: null })
         return
       }
-      dispatch({ type: 'repoSelected', repoKey: root.key })
-      const state = getState()
-      await loadRepo(root.key, state.branchFilter, gen)
+      if (repo.key !== selectedKey) {
+        cancelSearch()
+        dispatch({ type: 'repoSwitch', repoKey: repo.key })
+      }
+      await loadRepo(repo.key, getState().branchFilter, gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -520,9 +526,10 @@ export function createController(ports) {
     const gen = workspaceGen
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
+    cancelSearch()
     dispatch({ type: 'repoSwitch', repoKey: key })
     try {
-      await loadRepo(key, 'all', gen)
+      await loadRepo(key, getState().branchFilter, gen)
     } catch (error) {
       if (stale(gen)) {
         return
@@ -535,7 +542,6 @@ export function createController(ports) {
     }
   }
 
-  /** Switch branch: reload anchored to the target tip and highlight it. */
   async function switchBranch(branch) {
     const state = getState()
     if (state.repoKey === null) {
@@ -544,6 +550,7 @@ export function createController(ports) {
     const gen = workspaceGen
     dispatch({ type: 'loading', loading: true })
     dispatch({ type: 'clearError' })
+    cancelSearch()
     dispatch({ type: 'branchSwitch', branch })
     try {
       await loadRepo(state.repoKey, branch, gen)
@@ -937,10 +944,6 @@ export function createController(ports) {
     if (state.repoKey === null) {
       return
     }
-    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
-    if (!compiled.ok) {
-      return
-    }
     const gen = workspaceGen
     // A search re-fetch returns to the newest block: the window restarts
     dispatch({ type: 'loading', loading: true })
@@ -978,19 +981,10 @@ export function createController(ports) {
     }
   }
 
-  /** Search scheduling: an invalid regex flags the red border and blocks requests; clearing runs at once. */
-  function scheduleSearch(immediate) {
-    const state = getState()
-    const compiled = compileSearch(state.search, { caseSensitive: state.caseSensitive, regex: state.regexOn })
-    if (searchTimer !== null) {
-      timers.clearTimeout(searchTimer)
-      searchTimer = null
-    }
-    if (!compiled.ok) {
-      dispatch({ type: 'searchInvalid', error: compiled.error })
-      return
-    }
-    if (immediate) {
+  function searchInput(value) {
+    dispatch({ type: 'searchInput', value })
+    cancelSearch()
+    if (value === '') {
       void runSearch()
       return
     }
@@ -998,24 +992,6 @@ export function createController(ports) {
       searchTimer = null
       void runSearch()
     }, SEARCH_DEBOUNCE_MS)
-  }
-
-  /** Search input change (300 ms debounce; clearing reloads immediately). */
-  function searchInput(value) {
-    dispatch({ type: 'searchInput', value })
-    scheduleSearch(value === '')
-  }
-
-  /** Case-sensitivity toggle: re-runs at once. */
-  function caseToggle() {
-    dispatch({ type: 'searchToggleCase' })
-    scheduleSearch(true)
-  }
-
-  /** Regex toggle: re-runs at once. */
-  function regexToggle() {
-    dispatch({ type: 'searchToggleRegex' })
-    scheduleSearch(true)
   }
 
   /** Persist one layout key; a failure keeps the in-memory value and surfaces the notice. */
@@ -1042,31 +1018,13 @@ export function createController(ports) {
     await persist('layout.colWidths', getState().colWidths)
   }
 
-  /** Cycle the lane density tier and persist it; the tier is the graph column's only geometry. */
-  async function cycleTier(tierCount) {
-    if (getState().colWidths.graph !== undefined) {
-      dispatch({ type: 'setColWidth', colId: 'graph', width: null })
-    }
-    dispatch({ type: 'cycleLaneTier', tierCount })
-    await persist('layout.laneTier', getState().laneTier)
-    await persist('layout.colWidths', getState().colWidths)
-  }
-
-  /**
-   * Fit one column to its page content, or restore its preset width when an override already
-   * exists (DP-20261130-03 REQ-002 handle double press). The graph column has no content metric:
-   * naming or double-pressing it cycles the lane tier instead (plan §6.2.3 item 2, the column-name
-   * gesture), so it never gets a fit width.
-   * @param {string} colId metric column id or 'graph'
-   */
   function fitColumn(colId) {
-    if (colId === 'graph') {
-      void cycleTier(LANE_TIERS.length)
-      return
-    }
     const state = getState()
     if (state.colWidths[colId] !== undefined) {
       void applyColWidth(colId, null)
+      return
+    }
+    if (colId === 'graph') {
       return
     }
     const vms = rowsOf(state.commits, {
@@ -1093,8 +1051,6 @@ export function createController(ports) {
     loadOlderBlock,
     loadNewerBlock,
     searchInput,
-    caseToggle,
-    regexToggle,
     restoreLayout,
     /** Row select with the linked lower-region load (repeat press on the same row is a no-op). */
     selectRow,
@@ -1182,11 +1138,6 @@ export function createController(ports) {
     dismissActionNotice() {
       dispatch({ type: 'dismissActionNotice' })
     },
-    /**
-     * Column-name press (paired double press): a metric column toggles its autofit override, the
-     * graph column cycles the lane tier (the components table's gestures, REQ-005 / REQ-014).
-     * @param {string} colId metric column id or 'graph'
-     */
     colFitPress(colId) {
       const now = Date.now()
       if (!isDoubleClick(lastFitPress, now, colId)) {
@@ -1196,12 +1147,6 @@ export function createController(ports) {
       lastFitPress = null
       fitColumn(colId)
     },
-    /**
-     * Fit one column at once (the handle double press): autofit when no override exists, restore
-     * the preset width when one does; the graph column cycles the lane tier instead. It never
-     * touches the column-name pairing state.
-     * @param {string} colId metric column id or 'graph'
-     */
     fitColumn,
     /** Refs '+N' toggle (single row open). */
     toggleRefsExpand(sha) {
@@ -1221,17 +1166,8 @@ export function createController(ports) {
       dispatch({ type: 'toggleDir', path })
     },
     /** Layout actions (persist on change). */
-    async setWidthPreset(preset) {
-      dispatch({ type: 'setWidthPreset', preset })
-      await persist('layout.widthPreset', preset)
-    },
     async setColWidth(colId, width) {
       await applyColWidth(colId, width)
-    },
-    /** Clear every column-width override and persist the empty map (the toolbar reset entry). */
-    async resetColWidths() {
-      dispatch({ type: 'resetColWidths' })
-      await persist('layout.colWidths', getState().colWidths)
     },
     async toggleUpperCollapsed() {
       dispatch({ type: 'toggleUpperCollapsed' })
@@ -1274,9 +1210,6 @@ export function createController(ports) {
       if (state.repoKey !== null && after[colId] === true) {
         await reloadWindowStatistics()
       }
-    },
-    async cycleLaneTier(tierCount) {
-      await cycleTier(tierCount)
     },
     /** Git-change event: reload the current page once the burst settles. */
     onGitChanged(payload) {
@@ -1326,26 +1259,8 @@ export function createController(ports) {
         return
       }
       loadedSignature = next
-      // Bumped here as well: a switch to "no focus" launches no load, so the previous workspace's
-      // still-running load must not repaint the cleared panel. The session bump is what tells an
-      // in-flight write action its result no longer belongs to the panel.
       workspaceGen += 1
-      sessionGen += 1
-      // The remote read and the post-write event suppression belong to the workspace being left.
-      suppressGitChangedUntil = 0
-      remoteLoadedFor = null
-      // Pending debounces belong to the workspace being left: firing them against the new one
-      // would clear its default selection (search) or reload it a second time (git change).
-      if (searchTimer !== null) {
-        timers.clearTimeout(searchTimer)
-        searchTimer = null
-      }
-      if (gitTimer !== null) {
-        timers.clearTimeout(gitTimer)
-        gitTimer = null
-      }
-      dispatch({ type: 'workspaceReset' })
-      resetSeeds()
+      resetWorkspace()
       if (next === null) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
         return
@@ -1357,15 +1272,6 @@ export function createController(ports) {
       dispatch({ type: 'setTheme', theme: colorScheme === 'light' ? 'light' : 'dark' })
     },
     /** Dispose pending timers when the panel unmounts. */
-    dispose() {
-      if (searchTimer !== null) {
-        timers.clearTimeout(searchTimer)
-        searchTimer = null
-      }
-      if (gitTimer !== null) {
-        timers.clearTimeout(gitTimer)
-        gitTimer = null
-      }
-    }
+    dispose: clearTimers
   }
 }

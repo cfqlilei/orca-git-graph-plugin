@@ -182,7 +182,7 @@ export default async function activate(orca) {
       orca.host.call('git.refs', { workspaceId, repo }),
       orca.host.call('git.status', { workspaceId, repo })
     ])
-    return projectRefs(refs, status.branch ?? '')
+    return projectRefs(refs, status.branch ?? '', status.upstream)
   })
 
   // Commit graph paged load: one host history page, then the worker's own search filter and cursor.

@@ -34,12 +34,10 @@ export interface PanelError {
 
 /** One restored layout field set. */
 export interface PersistedLayout {
-  widthPreset: string
   colWidths: Record<string, number>
   upperCollapsed: boolean
   lowerCollapsed: boolean
   fileView: string
-  laneTier: number
   visibleColumns: { changes: boolean }
   /** Lower region's share of the two stacked regions (DP-20261209-02; default 0.25). */
   regionShare: number
@@ -60,6 +58,7 @@ export interface PanelState {
   repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
   repoKey: string | null
   branchList: Array<{ name: string; sha: string; isHead: boolean; pushed: boolean; worktree: boolean }>
+  upstreamSha: string | null
   branchFilter: string
   commits: Array<{
     sha: string
@@ -98,10 +97,6 @@ export interface PanelState {
   /** Transient result line of the last write/copy action; null while none is shown. */
   actionNotice: { tone: 'accent' | 'danger'; text: string } | null
   search: string
-  caseSensitive: boolean
-  regexOn: boolean
-  searchInvalid: boolean
-  searchError: string
   selectedSha: string | null
   selectSeq: number
   expandedRefsSha: string | null
@@ -112,12 +107,10 @@ export interface PanelState {
   openError: string | null
   collapsedDirs: Set<string>
   prefWarning: string | null
-  widthPreset: string
   colWidths: Record<string, number>
   upperCollapsed: boolean
   lowerCollapsed: boolean
   fileView: 'tree' | 'list'
-  laneTier: number
   /** Change-column visibility (persisted; default hides the changes column). */
   visibleColumns: { changes: boolean }
   /** Lower region's share of the two stacked regions (persisted; default 0.25 = the old 3:1). */

@@ -130,24 +130,19 @@ test('TC-004-1 边界：面板左右留白缩至 4px，下区间距保持不变'
   assert.match(html, /(^|\})body\{margin:0;padding:12px 4px;/, '面板外层内边距应为上下 12px、左右 4px')
 })
 
-test('TC-003-3 异常：产物含三次贝塞尔曲线和节点几何且不残留肘线行', () => {
+test('TC-003-3 异常：产物含原生圆弧和节点几何且不残留肘线行', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   assert.equal(html.includes('elbow'), false, '产物不得残留 elbow 符号')
   assert.equal(html.includes('table-row elbow'), false, '产物不得残留肘线行类名')
   assert.match(html, /nodeRadius:3\.5,/, '节点半径应为 3.5px')
   assert.match(html, /ringStrokeWidth:1\.5[,}]/, '空心圆描边应为 1.5px')
-  assert.match(html, /d:`M \$\{[^}]+\} \$\{[^}]+\} C \$\{/, '跨道边应使用三次贝塞尔曲线')
-  assert.equal(html.includes('bendRadius'), false, '产物不得残留旧圆弧半径常量')
-  assert.equal(/elbowY:/.test(html), false, '产物不得残留旧肘线高度常量')
+  assert.match(html, /A (?:11|\$\{[^}]+\}) (?:11|\$\{[^}]+\}) 0 0/, '跨道使用圆弧')
 })
 
-// ---- DP-20261201-05 (REQ-001): the row dim scopes to the text cells only; the graph column is
-// dimmed by the scene lane by lane, so a row-level opacity must never come back. ----
-
-test('TC-005-1 异常：产物行淡化只作用于图形列以外的单元格', () => {
+test('TC-005-1 产物不淡化支线，顶部不再提供旧开关', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
-  assert.equal(/\.table-row\.dimmed\{opacity:/.test(html), false, '行淡化不得作用整行')
-  assert.match(html, /\.table-row\.dimmed>\*:not\(\.graph-cell\)\{opacity:/, '行淡化必须排除图形列')
+  assert.doesNotMatch(html, /\.table-row\.dimmed|dimExceptLane|dimmedShas/)
+  assert.doesNotMatch(html, /onCaseToggle|onRegexToggle|onWidthPresetChange|onResetWidths|onColumnsMenu:/)
 })
 
 // ---- DP-20261201-08 (REQ-001 / REQ-002): the refs cell gains the same 4px left inset it already
@@ -202,7 +197,7 @@ test('TC-002：交互状态层次一致', () => {
 test('TC-001：顶部工具栏静止与悬停使用宿主输入色的 45% 和 80%', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  assert.match(css, /\.toolbar>:is\(button,select\),\.toolbar input\.search,\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
+  assert.match(css, /\.toolbar>button,\.toolbar input\.search,\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
   assert.match(css, /:enabled:hover:not\(\.active\)\{background:color-mix\(in srgb,var\(--orca-input\) 80%,transparent\)/)
 })
 

@@ -41,8 +41,6 @@ export interface PanelController {
   /** Scroll near the top: prepend one newer block (guard: idle direction and windowStart > 0). */
   loadNewerBlock(): Promise<void>
   searchInput(value: string): void
-  caseToggle(): void
-  regexToggle(): void
   restoreLayout(): Promise<import('../state/store.mjs').PersistedLayout>
   selectRow(sha: string): Promise<void>
   rowPress(sha: string): Promise<void>
@@ -71,16 +69,12 @@ export interface PanelController {
   /** Close the action result line. */
   dismissActionNotice(): void
   colFitPress(colId: string): void
-  /** Fit one column at once (handle double press): autofit or restore; graph cycles the lane tier. */
   fitColumn(colId: string): void
   /** Open one file's diff in an editor tab (the row highlight marks the last click). */
   openFileDiff(sha: string, path: string, staged: boolean, area?: 'staged' | 'unstaged' | 'untracked'): Promise<void>
   retryFiles(): Promise<void>
   toggleDir(path: string): void
-  setWidthPreset(preset: string): Promise<void>
   setColWidth(colId: string, width: number | null): Promise<void>
-  /** Clear every column-width override and persist the empty map. */
-  resetColWidths(): Promise<void>
   toggleUpperCollapsed(): Promise<void>
   toggleLowerCollapsed(): Promise<void>
   setFileView(view: 'tree' | 'list'): Promise<void>
@@ -90,7 +84,6 @@ export interface PanelController {
   toggleColumn(colId: string): Promise<void>
   /** Dismiss the full-SHA notice (no-op when none is shown). */
   dismissShaReveal(): void
-  cycleLaneTier(tierCount: number): Promise<void>
   onGitChanged(payload: { workspaceId?: string; repoId?: string }): void
   /** Workspace switch event: reset the session and follow the new focused workspace. */
   onWorkspaceChanged(payload: { context?: WorkspaceContext | null }): void

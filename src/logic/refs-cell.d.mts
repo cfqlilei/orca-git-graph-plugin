@@ -35,7 +35,6 @@ export declare function badgeFlagsOf(entry: RefEntry | null, meta: BranchMeta | 
 export interface RefsLinkStyle {
   '--refs-link': string
   '--refs-link-w': string
-  '--refs-link-shift': string
 }
 export declare function refsLinkStyleOf(row: { kind: 'commit' | 'wip'; isHead?: boolean }, laneColor: string): RefsLinkStyle
 /** Width-budget truncation in width units (CJK = 2), shared with the autofit scale. */
