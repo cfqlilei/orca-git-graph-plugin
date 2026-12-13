@@ -229,12 +229,14 @@ function themeStyle(scheme) {
   return Object.entries(themeTokens[scheme]).map(([key, value]) => `--orca-${key}:${value}`).join(';')
 }
 
-async function serveArtifact(dir, scheme) {
+async function serveArtifact(page, scheme) {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace(
     '<html>',
     `<html class="${scheme}" style="${themeStyle(scheme)}">`
   )
-  await writeFile(join(dir, `index-${scheme}.html`), html)
+  const url = 'https://panel.test/index.html'
+  await page.route(url, route => route.fulfill({ contentType: 'text/html', body: html }))
+  await page.goto(url)
 }
 
 /**
@@ -273,14 +275,12 @@ const outArg = process.argv.indexOf('--out')
 const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261201')
 await mkdir(outDir, { recursive: true })
 const fixture = await makeFixture()
-const work = await mkdtemp(join(tmpdir(), 'ggp-visual-web-'))
 try {
   const request = await makeRouter(fixture)
   const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true })
   const results = []
   const checks = []
   for (const scheme of ['dark', 'light']) {
-    await serveArtifact(work, scheme)
     const page = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
     await page.exposeFunction('__request', request)
     await page.addInitScript(frameStubScript())
@@ -289,7 +289,7 @@ try {
       if (message.type() === 'error') consoleErrors.push(message.text())
     })
     page.on('pageerror', (error) => consoleErrors.push(String(error)))
-    await page.goto('file://' + join(work, `index-${scheme}.html`))
+    await serveArtifact(page, scheme)
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
     await page.setViewportSize({ width: 360, height: 900 })
@@ -1309,7 +1309,7 @@ try {
     checks.push({
       name: `${scheme} graph lane tier switch clears the width override`,
       ok:
-        switched.svgWidth > switchBefore.svgWidth &&
+        switchBefore.svgWidth === 5 * 18 + 8 && switched.svgWidth === 5 * 14 + 8 &&
         switched.graphTrack === switched.svgWidth &&
         switched.storageGraph === undefined &&
         switched.overlay === 0 &&
@@ -1651,6 +1651,7 @@ try {
       removed: row.querySelector('.removed')?.textContent
     }))
     checks.push({ name: `${scheme} worktree line counts`, ok: fileStats.added === '+1' && fileStats.removed === '-1', detail: fileStats })
+    await page.screenshot({ path: join(outDir, `git-graph-worktree-${scheme}.png`) })
     const groupsBefore = await groupText()
     checks.push({
       name: `${scheme} WIP change groups render with counts and row actions`,
@@ -2309,9 +2310,11 @@ try {
     await rightClickHeader()
     await page.click('.col-menu-item')
     await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 7)
-    await page.waitForSelector('.changes-cell .line-stats .added', { timeout: 5000 })
+    await page.waitForSelector('.table-row:not(.wip) .changes-cell .line-stats .added', { timeout: 5000 })
+    await page.mouse.move(1, 1)
+    await page.screenshot({ path: join(outDir, `git-graph-counts-${scheme}.png`) })
     const shownColumns = await page.evaluate(() => ({
-      counts: [...document.querySelectorAll('.changes-cell .line-stats')].map(stats => ({
+      counts: [...document.querySelectorAll('.table-row:not(.wip) .changes-cell .line-stats')].map(stats => ({
         files: stats.previousElementSibling?.textContent,
         plus: stats.querySelector('.added')?.textContent,
         minus: stats.querySelector('.removed')?.textContent,
@@ -2646,8 +2649,8 @@ try {
       const bandIntrusion = Math.abs(parseFloat(getComputedStyle(split, '::before').top))
       const upperBodyPadBottom = parseFloat(getComputedStyle(upperBody).paddingBottom)
       return {
-        bandTopOffset: bandTop === null ? null : bandTop - splitRect.top,
-        bandBottomOffset: bandBottom === null ? null : bandBottom - splitRect.bottom,
+        bandTopOffset: bandTop === null ? null : bandTop - Math.floor(splitRect.top),
+        bandBottomOffset: bandBottom === null ? null : bandBottom - Math.floor(splitRect.bottom),
         splitTopGap: splitRect.top - upperRect.bottom,
         bandIntrusion,
         upperBodyPadBottom,
@@ -2661,11 +2664,11 @@ try {
       name: `${scheme} region splitter hit band stays inside its own gap`,
       ok:
         hitBand.bandTopOffset !== null &&
-        Math.abs(hitBand.bandTopOffset) <= 2.5 &&
+        hitBand.bandTopOffset === -2 &&
         hitBand.bandBottomOffset !== null &&
-        Math.abs(hitBand.bandBottomOffset) <= 2.5 &&
+        hitBand.bandBottomOffset === 2 &&
         Math.abs(hitBand.splitTopGap) <= 0.5 &&
-        hitBand.bandIntrusion <= 2.5 &&
+        hitBand.bandIntrusion === 2 &&
         hitBand.clearance >= 4 &&
         hitBand.center &&
         !hitBand.rowBottom &&
@@ -2774,7 +2777,7 @@ try {
       { 'layout.regionSplit': restoreShare }
     )
     await restorePage.addInitScript(frameStubScript())
-    await restorePage.goto('file://' + join(work, `index-${scheme}.html`))
+    await serveArtifact(restorePage, scheme)
     await restorePage.waitForSelector('.table-row', { timeout: 15000 })
     const restored = await regionSplitStats(restorePage)
     checks.push({
@@ -2804,6 +2807,7 @@ try {
       ok: upperHidden === 0 && upperShown === 1 && lowerHidden === 0 && lowerShown === 1,
       detail: { upperHidden, upperShown, lowerHidden, lowerShown }
     })
+    checks.push({ name: `${scheme} panel console`, ok: consoleErrors.length === 0, detail: consoleErrors })
     results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, ...stats, consoleErrors })
     await page.close()
   }
@@ -2828,7 +2832,7 @@ try {
         if (message.type() === 'error') consoleErrors.push(message.text())
       })
       page.on('pageerror', (error) => consoleErrors.push(String(error)))
-      await page.goto('file://' + join(work, `index-${scheme}.html`))
+      await serveArtifact(page, scheme)
       await page.waitForSelector('.table-row', { timeout: 15000 })
       // Park the pointer on the page padding before anything else: the resting screenshot must be
       // taken before any pointer interaction over the scroll body, otherwise a hover paint left by
@@ -2906,6 +2910,5 @@ try {
     throw new Error(`visual smoke checks failed: ${failed.map((check) => check.name).join(', ')}`)
   }
 } finally {
-  await rm(work, { recursive: true, force: true })
   await rm(fixture, { recursive: true, force: true })
 }
