@@ -178,3 +178,23 @@ test('TC-014-1 正常：产物阻止变更区滚动容器子项收缩', () => {
   // esbuild keeps the shorthand as written; the star combinator is escaped for the regex.
   assert.match(html, /\.lower-body>\*\{flex:0 0 auto\}/, '变更区滚动容器子项应保持内容高度')
 })
+
+test('TC-001：面板及控件复用宿主主题', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const root = html.match(/:root\{([^}]*)\}/)?.[1] ?? ''
+  assert.match(html, /\.notice\.warning\{[^}]*background:var\(--panel-header-bg\)/, '警告提示与面板底色应有层次')
+  assert.match(root, /--panel-bg:\s*var\(--orca-muted\)/)
+  assert.match(root, /--panel-input-bg:\s*var\(--orca-card\)/)
+  assert.match(root, /--panel-popup-bg:\s*var\(--orca-popover\)/)
+  assert.match(html, /body\{[^}]*background:var\(--panel-bg\)/)
+  assert.match(html, /\.commit-input\{[^}]*background:var\(--panel-input-bg\)/)
+  assert.match(html, /\.popup-menu\{[^}]*background:var\(--panel-popup-bg\)/)
+})
+
+test('TC-002：交互状态层次一致', () => {
+  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
+  const root = html.match(/:root\{([^}]*)\}/)?.[1].replace(/\s/g, '') ?? ''
+  assert.ok(root.includes('--panel-header-bg:color-mix(insrgb,var(--orca-foreground)6%,var(--panel-bg))'))
+  assert.ok(root.includes('--panel-hover-bg:color-mix(insrgb,var(--orca-foreground)10%,var(--panel-bg))'))
+  assert.ok(root.includes('--panel-selected-bg:color-mix(insrgb,var(--orca-primary)18%,var(--panel-bg))'))
+})

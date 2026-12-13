@@ -2,6 +2,15 @@
    panel frame, so every color goes through them (the lane palette is applied inline by SVG).
    Layout mirrors the components panel: toolbar / notices / upper table / lower change region with
    the two regions sharing the main area vertically. */
+:root {
+  --panel-bg: var(--orca-muted);
+  --panel-input-bg: var(--orca-card);
+  --panel-popup-bg: var(--orca-popover);
+  --panel-header-bg: color-mix(in srgb, var(--orca-foreground) 6%, var(--panel-bg));
+  --panel-hover-bg: color-mix(in srgb, var(--orca-foreground) 10%, var(--panel-bg));
+  --panel-selected-bg: color-mix(in srgb, var(--orca-primary) 18%, var(--panel-bg));
+}
+
 * {
   box-sizing: border-box;
 }
@@ -19,7 +28,7 @@ body {
   font-size: 12px;
   line-height: 1.4;
   color: var(--orca-foreground, #ddd);
-  background: var(--orca-background, transparent);
+  background: var(--panel-bg);
   overflow: hidden;
 }
 
@@ -38,8 +47,13 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-  background: var(--orca-accent, #333);
+.toolbar > :where(button),
+.search-select-trigger {
+  background: var(--panel-input-bg);
+}
+
+button:hover:where(:not(:disabled, .table-row button, .file-open, .dir-toggle)) {
+  background: var(--panel-hover-bg);
 }
 
 button:disabled {
@@ -56,7 +70,7 @@ input:focus-visible {
 
 select,
 input {
-  background: var(--orca-background, transparent);
+  background: var(--panel-input-bg);
   border: 1px solid var(--orca-border, #444);
   border-radius: 4px;
   padding: 1px 4px;
@@ -163,7 +177,7 @@ main.main {
 }
 
 .notice.warning {
-  background: color-mix(in srgb, var(--orca-muted, #999) 20%, transparent);
+  background: var(--panel-header-bg);
 }
 
 /* Notices with an action keep it at the trailing edge, away from the copy. */
@@ -307,7 +321,7 @@ main.main {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--orca-muted, #222);
+  background: var(--panel-header-bg);
   border-bottom: 1px solid var(--orca-border, #444);
 }
 
@@ -417,7 +431,7 @@ body.rows-resizing * {
   min-width: var(--popup-menu-width);
   max-width: calc(100vw - 16px);
   padding: 4px;
-  background: var(--orca-background, #222);
+  background: var(--panel-popup-bg);
   border: 1px solid var(--orca-border, #444);
   border-radius: 6px;
   box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent);
@@ -492,7 +506,7 @@ body.rows-resizing * {
   min-width: 280px;
   max-width: min(360px, calc(100vw - 32px));
   padding: 12px;
-  background: var(--orca-background, #222);
+  background: var(--panel-popup-bg);
   border: 1px solid var(--orca-border, #444);
   border-radius: 6px;
   box-shadow: 0 8px 24px color-mix(in srgb, #000 45%, transparent);
@@ -567,7 +581,7 @@ body.rows-resizing * {
   flex-direction: column;
   gap: 4px;
   padding: 4px;
-  background: var(--orca-background, #222);
+  background: var(--panel-popup-bg);
   border: 1px solid var(--orca-border, #444);
   border-radius: 6px;
   box-shadow: 0 4px 12px color-mix(in srgb, #000 35%, transparent);
@@ -597,21 +611,25 @@ body.rows-resizing * {
   text-overflow: ellipsis;
 }
 
-.search-select-option.active {
-  background: color-mix(in srgb, var(--orca-primary, #888) 22%, transparent);
-}
-
 .search-select-empty {
   padding: 3px 6px;
   color: var(--orca-muted-foreground, #999);
 }
 
-.table-row.selected {
-  background: color-mix(in srgb, var(--orca-primary, #888) 18%, transparent);
+.table-row:hover,
+.dir-row:hover,
+.file-row:hover {
+  background: var(--panel-hover-bg);
 }
 
 .table-row.highlighted {
-  background: color-mix(in srgb, var(--orca-muted-foreground, #999) 16%, transparent);
+  background: color-mix(in srgb, var(--orca-foreground) 14%, var(--panel-bg));
+}
+
+.table-row.selected,
+.file-row.selected,
+.search-select-option.active {
+  background: var(--panel-selected-bg);
 }
 
 /* Branch focus: the text cells of rows outside the focused lane fade, so the focused commit
@@ -921,7 +939,7 @@ body.graph-scrolling {
   flex-direction: column;
   gap: 2px;
   padding: 4px 8px;
-  background: color-mix(in srgb, var(--orca-muted, #222) 60%, transparent);
+  background: var(--panel-header-bg);
 }
 
 .expanded-ref {
@@ -1013,17 +1031,6 @@ body.graph-scrolling {
   height: 22px;
   padding: 0 4px;
   border-radius: 3px;
-}
-
-/* The row container is a plain div (the open button sits inside): keep the hover feedback the
-   button rows had. */
-.dir-row:hover,
-.file-row:hover {
-  background: var(--orca-accent, #333);
-}
-
-.file-row.selected {
-  background: color-mix(in srgb, var(--orca-primary, #888) 18%, transparent);
 }
 
 .status {
@@ -1210,7 +1217,7 @@ body.graph-scrolling {
 }
 
 .commit-generate:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--orca-foreground, #ddd) 14%, transparent);
+  background: var(--panel-hover-bg);
   color: var(--orca-foreground, #ddd);
 }
 
@@ -1231,7 +1238,7 @@ body.graph-scrolling {
   padding: 4px 30px 26px 6px;
   border: 1px solid var(--orca-border, #444);
   border-radius: 3px;
-  background: var(--orca-background, transparent);
+  background: var(--panel-input-bg);
   color: inherit;
   font: inherit;
   font-size: 12px;

@@ -212,33 +212,29 @@ async function regionSplitStats(page) {
   })
 }
 
-/**
- * Serve the artifact from a temp copy: a file URL hosts the inline bundle, and the light/dark class
- * is baked into <html> the way the frame shell does before the bundle runs.
- * @param dir temp web root
- * @param scheme 'light' | 'dark'
- */
-async function serveArtifact(dir, scheme) {
-  const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace('<html>', `<html class="${scheme}">`)
-  await writeFile(join(dir, `index-${scheme}.html`), html)
+const themeTokens = {
+  dark: {
+    background: '#0a0a0a', foreground: '#f0f0f0', card: '#171717', popover: 'rgb(23, 23, 23)',
+    primary: '#e5e5e5', 'primary-foreground': '#171717', muted: 'rgb(38, 38, 38)', 'muted-foreground': '#acacac',
+    accent: '#404040', border: 'rgb(255 255 255 / 0.07)', ring: 'rgb(115, 115, 115)', destructive: '#ff6568'
+  },
+  light: {
+    background: '#fff', foreground: '#0a0a0a', card: '#fff', popover: 'rgb(255, 255, 255)',
+    primary: '#171717', 'primary-foreground': '#fafafa', muted: 'rgb(245, 245, 245)', 'muted-foreground': '#696969',
+    accent: '#f5f5f5', border: '#e5e5e5', ring: 'rgb(161, 161, 161)', destructive: '#e40014'
+  }
 }
 
-/**
- * Serve a scrollbar-check copy of the artifact: the smoke fixture has no frame shell, so the host
- * tokens the scrollbar colours mix from are injected on <html> next to the scheme class.
- * @param dir temp web root
- * @param scheme 'light' | 'dark'
- */
-async function serveScrollbarArtifact(dir, scheme) {
-  const tokens =
-    scheme === 'dark'
-      ? '--orca-background:#1a1a1a;--orca-muted-foreground:#a1a1a1;--orca-foreground:#e5e5e5'
-      : '--orca-background:#fff;--orca-muted-foreground:#737373;--orca-foreground:#171717'
+function themeStyle(scheme) {
+  return Object.entries(themeTokens[scheme]).map(([key, value]) => `--orca-${key}:${value}`).join(';')
+}
+
+async function serveArtifact(dir, scheme) {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace(
     '<html>',
-    `<html class="${scheme}" style="${tokens}">`
+    `<html class="${scheme}" style="${themeStyle(scheme)}">`
   )
-  await writeFile(join(dir, `scrollbar-${scheme}.html`), html)
+  await writeFile(join(dir, `index-${scheme}.html`), html)
 }
 
 /**
@@ -296,6 +292,18 @@ try {
     await page.goto('file://' + join(work, `index-${scheme}.html`))
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    await page.setViewportSize({ width: 360, height: 900 })
+    const narrow = await page.evaluate(() => ({
+      width: document.getElementById('root').clientWidth,
+      padding: getComputedStyle(document.body).padding,
+      background: getComputedStyle(document.body).backgroundColor
+    }))
+    checks.push({
+      name: `${scheme} narrow panel theme and spacing`,
+      ok: narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === themeTokens[scheme].muted,
+      detail: narrow
+    })
+    await page.setViewportSize({ width: 900, height: 1355 })
     // No-focus baseline (DP-20261201-05 REG-03): both dimming layers stay off until a concrete
     // branch is picked, so the default "All branches" view must carry no dimmed row at all.
     const noFocusDimmed = await page.evaluate(() => document.querySelectorAll('.table-row.dimmed').length)
@@ -1709,8 +1717,12 @@ try {
       detail: groupsRestored
     })
     const modifiedRow = page.locator('.change-group').nth(1).locator('.file-row', { hasText: 'a.txt' }).first()
+    await modifiedRow.hover()
+    const fileHover = await modifiedRow.evaluate((el) => getComputedStyle(el).backgroundColor)
     await modifiedRow.click({ button: 'right' })
     await page.waitForSelector('.row-menu', { timeout: 5000 })
+    const popup = await page.locator('.row-menu').evaluate((el) => getComputedStyle(el).backgroundColor)
+    checks.push({ name: `${scheme} popup surface`, ok: popup === themeTokens[scheme].popover, detail: popup })
     const fileMenuItems = await page.locator('.row-menu button').allTextContents()
     await page.keyboard.press('Escape')
     await page.waitForFunction(() => document.querySelectorAll('.row-menu').length === 0, undefined, { timeout: 5000 })
@@ -2130,8 +2142,68 @@ try {
       throw new Error('visual smoke fixture has no row with a +N ref counter')
     }
     const morePress = page.locator('.table-row').nth(moreRow.index).locator('.badge-more')
+    await morePress.hover()
+    const layers = await morePress.evaluate((button) => {
+      const row = button.closest('.table-row')
+      const background = () => getComputedStyle(row).backgroundColor
+      const hover = background()
+      row.classList.add('highlighted')
+      const highlight = background()
+      row.classList.add('selected')
+      const selected = background()
+      row.classList.remove('selected', 'highlighted')
+      return { hover, highlight, selected, restored: background(), actual: getComputedStyle(document.querySelector('.table-row.selected')).backgroundColor }
+    })
+    checks.push({
+      name: `${scheme} selection outranks highlight and shared hover`,
+      ok: fileHover === layers.hover && layers.hover === layers.restored && layers.selected === layers.actual &&
+        new Set([layers.hover, layers.highlight, layers.selected]).size === 3,
+      detail: { fileHover, layers }
+    })
     await morePress.click()
     await page.waitForSelector('.refs-expanded', { timeout: 5000 })
+    const other = scheme === 'dark' ? 'light' : 'dark'
+    const themeChange = await page.evaluate(async ({ other, style }) => {
+      const root = document.documentElement
+      const original = { scheme: root.className, style: root.style.cssText }
+      const area = document.querySelector('.upper-body')
+      const height = area.style.maxHeight
+      area.style.maxHeight = '140px'
+      area.scrollTop = 30
+      const snapshot = () => ({
+        selected: document.querySelector('.table-row.selected')?.dataset.rowSha,
+        expanded: document.querySelector('.refs-expanded')?.textContent,
+        top: area.scrollTop
+      })
+      const read = () => ({
+        state: snapshot(),
+        bg: getComputedStyle(document.body).backgroundColor,
+        input: getComputedStyle(document.querySelector('input.search')).backgroundColor,
+        head: getComputedStyle(document.querySelector('.table-head')).backgroundColor,
+        row: getComputedStyle(document.querySelector('.table-row.selected')).backgroundColor
+      })
+      const apply = async (theme) => {
+        root.className = theme.scheme
+        root.style.cssText = theme.style
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return read()
+      }
+      const before = read()
+      const after = await apply({ scheme: other, style })
+      const reverted = await apply(original)
+      area.style.maxHeight = height
+      return { before, after, reverted }
+    }, { other, style: themeStyle(other) })
+    const { before, after, reverted } = themeChange
+    checks.push({
+      name: `${scheme} live theme change retains selection, expanded refs and scroll`,
+      ok: before.state.top > 0 && !!before.state.selected && !!before.state.expanded &&
+        JSON.stringify(before.state) === JSON.stringify(after.state) && JSON.stringify(before) === JSON.stringify(reverted) &&
+        before.bg === themeTokens[scheme].muted &&
+        after.bg === themeTokens[other].muted && before.row !== after.row && before.head !== after.head && before.input !== after.input &&
+        new Set([before.bg, before.head, before.input, before.row]).size === 4,
+      detail: themeChange
+    })
     const moreExpanded = await page.locator('.refs-expanded').count()
     // The expanded ref list keeps its plain text rows: no branch badge, so no status icons (REQ-012)
     const moreIconCount = await page.locator('.refs-expanded .refs-status-icon').count()
@@ -2533,8 +2605,8 @@ try {
       name: `${scheme} region splitter highlights on hover and focus`,
       ok:
         splitLineRest === 'rgba(0, 0, 0, 0)' &&
-        splitLineHover === 'rgb(85, 170, 255)' &&
-        splitLineFocus === 'rgb(85, 170, 255)',
+        splitLineHover === themeTokens[scheme].ring &&
+        splitLineFocus === themeTokens[scheme].ring,
       detail: { rest: splitLineRest, hover: splitLineHover, focus: splitLineFocus }
     })
     // Dragging up (negative delta) grows the lower region and shrinks the upper one: the splitter
@@ -2658,7 +2730,6 @@ try {
   try {
     const decodePage = await scrollbarBrowser.newPage()
     for (const scheme of ['dark', 'light']) {
-      await serveScrollbarArtifact(work, scheme)
       const page = await scrollbarBrowser.newPage({ viewport: { width: 900, height: 300 }, colorScheme: scheme })
       await page.exposeFunction('__request', request)
       await page.addInitScript(frameStubScript())
@@ -2667,7 +2738,7 @@ try {
         if (message.type() === 'error') consoleErrors.push(message.text())
       })
       page.on('pageerror', (error) => consoleErrors.push(String(error)))
-      await page.goto('file://' + join(work, `scrollbar-${scheme}.html`))
+      await page.goto('file://' + join(work, `index-${scheme}.html`))
       await page.waitForSelector('.table-row', { timeout: 15000 })
       // Park the pointer on the page padding before anything else: the resting screenshot must be
       // taken before any pointer interaction over the scroll body, otherwise a hover paint left by
