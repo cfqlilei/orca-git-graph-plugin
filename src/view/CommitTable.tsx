@@ -85,6 +85,8 @@ export interface CommitTableProps {
   onOpenColumnsMenu: (x: number, y: number) => void
   /** Commit row context-menu request: select the row and anchor its menu at the pointer. */
   onRowContextMenu: (sha: string, x: number, y: number) => void
+  /** Expanded ref context-menu request: select the row, keep the list expanded and anchor its menu. */
+  onRefContextMenu: (sha: string, ref: string, x: number, y: number) => void
   /** Commit one resized column width (px); the controller persists the layout map. */
   onColResize: (colId: HeadColId, width: number) => void
 }
@@ -383,6 +385,12 @@ export function CommitTable(props: CommitTableProps) {
                     onClick={() => {
                       props.onRowSelect(row.sha)
                       props.onToggleRefsExpand(row.sha)
+                    }}
+                    onContextMenu={(event) => {
+                      // Right-click keeps the list expanded and opens the commit-row menu for this ref.
+                      event.preventDefault()
+                      props.onRowSelect(row.sha)
+                      props.onRefContextMenu(row.sha, ref.label, event.clientX, event.clientY)
                     }}
                   >
                     <span className="ref-dot">●</span>

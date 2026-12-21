@@ -306,6 +306,26 @@ main.main {
   font-size: 12px;
 }
 
+.region-sha {
+  white-space: nowrap;
+  color: var(--orca-muted-foreground, #999);
+}
+
+.region-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 45%;
+}
+
+.region-branch-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .upper-body,
 .lower-body {
   display: flex;

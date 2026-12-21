@@ -1,7 +1,7 @@
 // CMP-007 App: the panel skeleton — toolbar, notices, upper commit table (collapsible) and the
 // lower change region. Every async flow goes through the controller; this file only wires props and
 // computes the render-time selections (scene, rows, widths, labels).
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight, Copy, GitBranch } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, UIEvent as ReactUIEvent } from 'react'
 import type { PanelController } from './controller.mjs'
@@ -36,6 +36,7 @@ import { compileSearch } from '../logic/search-matcher.mjs'
 import { rowMenuOf } from '../logic/row-menu.mjs'
 import { fileMenuOf } from '../logic/file-menu.mjs'
 import { rowCopyTextOf } from '../logic/row-copy.mjs'
+import { regionHeadMetaOf } from '../logic/region-head.mjs'
 import { copyText } from './clipboard.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
@@ -77,8 +78,8 @@ export function App(props: AppProps) {
   const t = stringsFor(locale)
   /** Open columns menu anchor (viewport coordinates); null while the menu is closed. */
   const [columnsMenu, setColumnsMenu] = useState<{ x: number; y: number } | null>(null)
-  /** Open commit-row menu (row sha + viewport anchor); null while closed. */
-  const [rowMenu, setRowMenu] = useState<{ sha: string; x: number; y: number } | null>(null)
+  /** Open commit-row menu (row sha + clicked expanded ref + viewport anchor); null while closed. */
+  const [rowMenu, setRowMenu] = useState<{ sha: string; targetRef: string | null; x: number; y: number } | null>(null)
   /** Open branch-name dialog; create carries the row's full sha, switch starts empty. */
   const [dialog, setDialog] = useState<{ mode: 'create' | 'switch'; sha: string; error: string } | null>(null)
   /** Open WIP file-row menu (row path + area + viewport anchor); null while closed. */
@@ -100,6 +101,13 @@ export function App(props: AppProps) {
   const compiled = useMemo(() => compileSearch(state.search), [state.search])
   const headSha = headShaOf(state)
   const mainlineSha = mainlineShaOf(state)
+  /** Selected repository (the commit-history header and the rows read its checked-out branch). */
+  const selectedRepo = state.repos.find((repo) => repo.key === state.repoKey) ?? null
+  /** Commit-history header metadata: selected short SHA and current-branch copy facts. */
+  const regionHeadMeta = regionHeadMetaOf({
+    selectedSha: state.selectedSha,
+    repoBranch: selectedRepo?.branch ?? null
+  })
   const wipVisible = windowStartOf(state.blocks) === 0 && wipVisibleOf(state.wip, headSha)
   const flow = useMemo(() => layoutInputOf(state.commits, { wipVisible, headSha }), [state.commits, wipVisible, headSha])
   const layout = useMemo(
@@ -115,12 +123,12 @@ export function App(props: AppProps) {
     () =>
       rowsOf(state.commits, {
         headSha,
-        repoBranch: state.repos.find((repo) => repo.key === state.repoKey)?.branch ?? null,
+        repoBranch: selectedRepo?.branch ?? null,
         wip: state.wip,
         wipVisible,
         wipLabel: t.ui.wipRowMessage
       }),
-    [state.commits, headSha, state.repos, state.repoKey, state.wip, wipVisible, t]
+    [state.commits, headSha, selectedRepo, state.wip, wipVisible, t]
   )
   const rowsBySha = useMemo(() => new Map(rows.map((row) => [row.sha, row])), [rows])
   const displayRows = useMemo(() => {
@@ -182,6 +190,8 @@ export function App(props: AppProps) {
   }
   /** The menu's row (null when the row left the window, e.g. after a workspace switch). */
   const menuRow = rowMenu === null ? null : (rowsBySha.get(rowMenu.sha) ?? null)
+  /** Expanded ref the open menu was requested from (null for a row-body right-click). */
+  const menuTargetRef = rowMenu?.targetRef ?? null
   /** Visible groups of the open row menu; empty while no row resolves. */
   const menuGroups: RowMenuItem[][] =
     menuRow === null
@@ -193,7 +203,8 @@ export function App(props: AppProps) {
             hasWorkspacePath: state.workspacePath !== null,
             busy: state.actionBusy,
             writeSupported: state.writeSupported,
-            localBranches: branchLookup.names
+            localBranches: branchLookup.names,
+            targetRef: menuTargetRef
           }) ?? []
         ).map((group) =>
           group.map((item) => ({
@@ -273,7 +284,8 @@ export function App(props: AppProps) {
         rowCopyTextOf(id, row, {
           localBranches: branchLookup.names,
           remoteUrl: state.remoteUrl,
-          workspacePath: state.workspacePath
+          workspacePath: state.workspacePath,
+          targetRef: menuTargetRef
         })
       )
     }
@@ -609,8 +621,36 @@ export function App(props: AppProps) {
             >
               {state.upperCollapsed ? <ChevronRight /> : <ChevronDown />}
             </button>
-            <strong>{t.ui.upperRegionTitle.replace('{repo}', state.repos.find((repo) => repo.key === state.repoKey)?.name ?? '–')}</strong>
+            <strong>{t.ui.upperRegionTitle.replace('{repo}', selectedRepo?.name ?? '–')}</strong>
+            {regionHeadMeta.shaText !== null ? (
+              <span className="region-sha" title={regionHeadMeta.shaTitle ?? undefined}>
+                {' · '}
+                {regionHeadMeta.shaText}
+              </span>
+            ) : null}
             {state.loadingKind === 'newer' ? <span className="muted">{t.ui.loading}</span> : null}
+            {selectedRepo !== null ? (
+              <span className="region-branch">
+                <GitBranch aria-hidden="true" />
+                <span className="region-branch-name" title={regionHeadMeta.branchText}>
+                  {regionHeadMeta.branchText}
+                </span>
+                <button
+                  type="button"
+                  className="icon-button"
+                  title={t.ui.rowMenuCopyBranch}
+                  aria-label={t.ui.rowMenuCopyBranch}
+                  disabled={!regionHeadMeta.branchCopyable}
+                  onClick={() => {
+                    if (regionHeadMeta.branchValue !== null) {
+                      controller.notifyCopy(copyText({ document, text: regionHeadMeta.branchValue }))
+                    }
+                  }}
+                >
+                  <Copy />
+                </button>
+              </span>
+            ) : null}
           </header>
           {state.upperCollapsed ? null : (
             <div className="upper-body" ref={upperBodyRef} onScroll={onUpperScroll}>
@@ -668,7 +708,8 @@ export function App(props: AppProps) {
                   onColFitNow={(col) => controller.fitColumn(col)}
                   onToggleColumn={(col) => void controller.toggleColumn(col)}
                   onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
-                  onRowContextMenu={(sha, x, y) => setRowMenu({ sha, x, y })}
+                  onRowContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, x, y })}
+                  onRefContextMenu={(sha, ref, x, y) => setRowMenu({ sha, targetRef: ref, x, y })}
                   onColResize={(colId, width) => void controller.setColWidth(colId, width)}
                 />
               )}
