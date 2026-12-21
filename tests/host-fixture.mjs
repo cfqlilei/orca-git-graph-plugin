@@ -1,6 +1,7 @@
-// Test-only stand-ins for the host git methods (host API minor 11), shared by the worker tests
-// (canned answers) and the panel suites (answers computed from a real temp git repo).
-// Production code never imports this file: it exists so no test needs the worker to run git itself.
+// Test-only stand-ins for the host git methods and workspace context (host API minor 18), shared
+// by the worker tests (canned answers) and the panel suites (answers computed from a real temp git
+// repo). Production code never imports this file: it exists so no test needs the worker to run git
+// itself.
 import { readdir, rm, stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { git } from './helpers.mjs'
@@ -361,25 +362,12 @@ async function workspaceReposOf(root) {
 export function createGitBackedHost(root) {
   const calls = []
   const answers = {
-    'workspace.readContext': () => ({
+    'workspace.readContext': (params) => ({
       workspaceId: 'ws-visual',
       branch: 'main',
       displayName: 'fixture',
-      terminals: []
-    }),
-    'workspace.list': () => ({
-      workspaces: [
-        {
-          id: 'ws-visual',
-          kind: 'worktree',
-          name: 'fixture',
-          project: null,
-          path: root,
-          branch: 'main',
-          hostId: 'local'
-        }
-      ],
-      truncated: false
+      terminals: [],
+      ...(params?.includePath === true ? { path: root } : {})
     }),
     'git.remotes': () => ({ remotes: [{ name: 'origin', url: 'git@example.com:acme/fixture.git' }] }),
     'git.workspaceRepos': () => workspaceReposOf(root),

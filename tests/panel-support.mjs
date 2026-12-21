@@ -16,7 +16,7 @@ export function createWorkerRouter(workspaceRoot) {
   const gitHost = createGitBackedHost(workspaceRoot)
   const handlers = new Map()
   activate({
-    api: { major: 1, minor: 15 },
+    api: { major: 1, minor: 18 },
     panels: {
       handle: (name, handler) => {
         handlers.set(name, handler)
