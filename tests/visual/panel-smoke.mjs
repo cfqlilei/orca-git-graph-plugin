@@ -113,7 +113,10 @@ async function makeFixture() {
 async function makeRouter(root) {
   const { createWorkerRouter } = await import(join(repoRoot, 'tests', 'panel-support.mjs'))
   const router = createWorkerRouter(root)
-  return (name, input) => router.handler(name, input)
+  const request = (name, input) => router.handler(name, input)
+  request.calls = router.calls
+  request.hostCalls = router.hostCalls
+  return request
 }
 
 /** Frame stub installed before the panel bundle runs: answers host calls from the router. */
@@ -304,6 +307,387 @@ async function makePagedFixture(parent) {
   await writeFile(join(dir, 'short.txt'), 'changed\n'.repeat(13))
   await rm(join(dir, 'removed.txt'))
   return { dir, tip, head }
+}
+
+/**
+ * Clean fixture for the branch-badge switch flow (DP-20261221-03): a current main tip carrying an
+ * extra local branch, a tag and a remote ref in its expanded list, a non-current local branch with
+ * its own badge, a tag-only commit, a remote-only commit and no working-tree changes.
+ */
+async function makeSwitchFixture() {
+  const dir = await mkdtemp(join(tmpdir(), 'ggp-switch-'))
+  await git(dir, 'init', '-b', 'main')
+  await writeFile(join(dir, 'a.txt'), 'base\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'Switch base commit')
+  const baseSha = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  await git(dir, 'tag', 'v1.0.0')
+  await git(dir, 'checkout', '-b', 'feature/switch-target')
+  await writeFile(join(dir, 'feature.txt'), 'feature\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'Feature branch commit')
+  const featureSha = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  await git(dir, 'checkout', 'main')
+  // A remote-only commit: its decoration carries only origin/old once the holder branch is removed.
+  await git(dir, 'checkout', '-b', 'remote-holder')
+  await gitDated(dir, '2026-10-01T10:00:00+08:00', 'commit', '--allow-empty', '-m', 'Remote tracking commit')
+  await git(dir, 'update-ref', 'refs/remotes/origin/old', 'HEAD')
+  await git(dir, 'checkout', 'main')
+  await git(dir, 'branch', '-D', 'remote-holder')
+  // Main tip: HEAD -> main plus a local branch, a tag and a remote ref in the '+N' expanded list.
+  await writeFile(join(dir, 'm.txt'), 'main\n')
+  await git(dir, 'add', '.')
+  await git(dir, 'commit', '-m', 'Main tip commit')
+  const tipSha = (await git(dir, 'rev-parse', 'HEAD')).trim()
+  await git(dir, 'branch', 'review/local', tipSha)
+  await git(dir, 'tag', 'v2.0.0', tipSha)
+  await git(dir, 'update-ref', 'refs/remotes/origin/main', tipSha)
+  return { dir, baseSha, featureSha, tipSha }
+}
+
+/** Poll one Node-side predicate (browser-exposed callbacks) until it returns a truthy value. */
+async function waitUntil(predicate, message, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const value = predicate()
+    if (value) {
+      return value
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(message)
+}
+
+/**
+ * Branch-badge switch flow (DP-20261221-03, TC-002..TC-006): runs on its own clean fixture and page
+ * so the shared dirty light/dark fixture above is never mutated. The page's branch.switch request
+ * can be held so the confirm dialog's busy lock is observable.
+ * @param {import('playwright').Browser} browser
+ * @param {{dir: string, baseSha: string, featureSha: string, tipSha: string}} fixture
+ * @param {'dark'|'light'} scheme
+ * @param {Array<object>} checks
+ * @param {string} outDir screenshot directory
+ */
+async function checkSwitchBranchFlow(browser, fixture, scheme, checks, outDir) {
+  const { dir, featureSha, tipSha } = fixture
+  const request = await makeRouter(dir)
+  let holdNextSwitch = false
+  let gatedSwitch = null
+  const page = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
+  const consoleErrors = []
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text())
+  })
+  page.on('pageerror', (error) => consoleErrors.push(String(error)))
+  await page.exposeFunction('__request', (name, input) => {
+    if (name === 'branch.switch' && holdNextSwitch) {
+      holdNextSwitch = false
+      return new Promise((resolve, reject) => {
+        gatedSwitch = {
+          input,
+          release: () => {
+            gatedSwitch = null
+            return request(name, input).then(resolve, reject)
+          }
+        }
+      })
+    }
+    return request(name, input)
+  })
+  await page.addInitScript(frameStubScript())
+  await serveArtifact(page, scheme)
+  await page.waitForSelector('.table-row', { timeout: 15000 })
+  const rowOf = (message) =>
+    page.locator('.table-row', { has: page.locator('.message-cell', { hasText: message }) })
+  const badgeOf = (message) => rowOf(message).locator('.badge-primary')
+  const menuItems = () => page.locator('.row-menu .popup-menu-item').allTextContents()
+  const closeMenu = async () => {
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelectorAll('.row-menu').length === 0, undefined, { timeout: 5000 })
+  }
+  const branchNow = async () => (await git(dir, 'branch', '--show-current')).trim()
+  const switchItemName = 'Switch to feature/switch-target'
+  await rowOf('Feature branch commit').waitFor({ timeout: 10000 })
+  await rowOf('Main tip commit').waitFor({ timeout: 5000 })
+  await rowOf('Switch base commit').waitFor({ timeout: 5000 })
+  await rowOf('Remote tracking commit').waitFor({ timeout: 5000 })
+
+  // AC-001 / AC-007: badge right-click menu visibility by primary badge kind.
+  await badgeOf('Feature branch commit').click({ button: 'right' })
+  await page.waitForSelector('.row-menu', { timeout: 5000 })
+  const badgeMenu = await menuItems()
+  await page.screenshot({ path: join(outDir, `switch-menu-${scheme}.png`) })
+  const badgeSelected = await page.evaluate(() => document.querySelector('.table-row.selected')?.dataset.rowSha ?? '')
+  await closeMenu()
+  checks.push({
+    name: `${scheme} local branch badge right-click offers switch for non-current branch`,
+    ok: badgeMenu.includes(switchItemName) && badgeSelected === featureSha,
+    detail: { items: badgeMenu, selected: badgeSelected, featureSha }
+  })
+  if (!badgeMenu.includes(switchItemName)) {
+    // Old build: the dialog flow below depends on the menu entry; leave the failure recorded.
+    checks.push({ name: `${scheme} switch flow console`, ok: consoleErrors.length === 0, detail: consoleErrors })
+    await page.close()
+    return
+  }
+  const excluded = {}
+  for (const [label, message] of [
+    ['current', 'Main tip commit'],
+    ['tag', 'Switch base commit'],
+    ['remote', 'Remote tracking commit']
+  ]) {
+    await badgeOf(message).click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    excluded[label] = (await menuItems()).filter((item) => item.startsWith('Switch to '))
+    await closeMenu()
+  }
+  // A plain row-body right-click (message cell) carries no switch item.
+  await rowOf('Feature branch commit').locator('.message-cell').click({ button: 'right' })
+  await page.waitForSelector('.row-menu', { timeout: 5000 })
+  excluded.plainRow = (await menuItems()).filter((item) => item.startsWith('Switch to '))
+  await closeMenu()
+  checks.push({
+    name: `${scheme} current/tag/remote badges and plain rows omit the switch item`,
+    ok: Object.values(excluded).every((items) => items.length === 0),
+    detail: excluded
+  })
+
+  // AC-002: expanded list right-click keeps the list and selects the row; local branch shows the
+  // switch item, remote and tag entries do not.
+  await rowOf('Feature branch commit').locator('.message-cell').click()
+  await page.waitForFunction(
+    (sha) => document.querySelector('.table-row.selected')?.dataset.rowSha === sha,
+    featureSha,
+    { timeout: 5000 }
+  )
+  const tipMore = rowOf('Main tip commit').locator('.badge-more')
+  await tipMore.click()
+  await page.waitForSelector('.refs-expanded .expanded-ref', { timeout: 5000 })
+  const expandedLabels = await page.locator('.refs-expanded .expanded-ref').allTextContents()
+  await page.locator('.refs-expanded .expanded-ref', { hasText: 'review/local' }).click({ button: 'right' })
+  await page.waitForSelector('.row-menu', { timeout: 5000 })
+  const localRefItems = await menuItems()
+  const localRefState = await page.evaluate(() => ({
+    selected: document.querySelector('.table-row.selected')?.dataset.rowSha ?? '',
+    expanded: document.querySelectorAll('.refs-expanded').length
+  }))
+  await closeMenu()
+  const localRefAfterClose = await page.evaluate(() => document.querySelectorAll('.refs-expanded').length)
+  checks.push({
+    name: `${scheme} expanded local ref right-click offers switch and keeps the list open`,
+    ok:
+      localRefItems.includes('Switch to review/local') &&
+      localRefState.selected === tipSha &&
+      localRefState.expanded === 1 &&
+      localRefAfterClose === 1,
+    detail: { labels: expandedLabels, items: localRefItems, state: localRefState, afterClose: localRefAfterClose, tipSha }
+  })
+  const expandedExcluded = {}
+  for (const [key, text] of [['remote', 'origin/main'], ['tag', 'tag: v2.0.0']]) {
+    await page.locator('.refs-expanded .expanded-ref', { hasText: text }).click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    expandedExcluded[key] = (await menuItems()).filter((item) => item.startsWith('Switch to '))
+    await closeMenu()
+  }
+  checks.push({
+    name: `${scheme} expanded remote and tag refs omit the switch item`,
+    ok:
+      Object.values(expandedExcluded).every((items) => items.length === 0) &&
+      expandedLabels.some((label) => label.includes('origin/main')) &&
+      expandedLabels.some((label) => label.includes('tag: v2.0.0')),
+    detail: { labels: expandedLabels, expandedExcluded }
+  })
+  await tipMore.click()
+  await page.waitForFunction(() => document.querySelectorAll('.refs-expanded').length === 0, undefined, { timeout: 5000 })
+
+  // AC-003: dirty workspace (untracked file) shows a warning, never the confirm dialog or a switch.
+  const switchesBeforeDirty = request.calls.filter((call) => call.name === 'branch.switch').length
+  await writeFile(join(dir, 'untracked-switch.txt'), 'dirty\n')
+  await page.locator('button[aria-label="Refresh"]').click()
+  await page.waitForSelector('.table-row.wip', { timeout: 10000 })
+  await badgeOf('Feature branch commit').click({ button: 'right' })
+  await page.waitForSelector('.row-menu', { timeout: 5000 })
+  await page.locator('.row-menu .popup-menu-item', { hasText: switchItemName }).click()
+  await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 })
+  const dirtyDialog = await page.evaluate(() => ({
+    title: document.querySelector('.dialog .dialog-title')?.textContent ?? '',
+    body: document.querySelector('.dialog .dialog-body')?.textContent ?? '',
+    buttons: [...document.querySelectorAll('.dialog .dialog-actions button')].map((button) => button.textContent ?? ''),
+    dialogs: document.querySelectorAll('.dialog').length,
+    inputs: document.querySelectorAll('.dialog input').length
+  }))
+  await page.screenshot({ path: join(outDir, `switch-warning-${scheme}.png`) })
+  const switchesAfterDirty = request.calls.filter((call) => call.name === 'branch.switch').length
+  const hostSwitchAfterDirty = request.hostCalls.filter((call) => call.method === 'git.switchBranch').length
+  const dirtyBranch = await branchNow()
+  checks.push({
+    name: `${scheme} dirty workspace warns without confirm or host switch`,
+    ok:
+      dirtyDialog.dialogs === 1 &&
+      dirtyDialog.title === 'Cannot switch branch' &&
+      dirtyDialog.body.includes('1 uncommitted changes') &&
+      dirtyDialog.body.includes('untracked') &&
+      JSON.stringify(dirtyDialog.buttons) === JSON.stringify(['Confirm']) &&
+      dirtyDialog.inputs === 0 &&
+      switchesAfterDirty === switchesBeforeDirty &&
+      hostSwitchAfterDirty === 0 &&
+      dirtyBranch === 'main',
+    detail: { dialog: dirtyDialog, switchesAfterDirty, hostSwitchAfterDirty, dirtyBranch }
+  })
+  await page.click('.dialog .dialog-actions button')
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  await rm(join(dir, 'untracked-switch.txt'), { force: true })
+  await page.locator('button[aria-label="Refresh"]').click()
+  await page.waitForFunction(() => document.querySelectorAll('.table-row.wip').length === 0, undefined, { timeout: 10000 })
+
+  // AC-004: clean workspace asks for confirmation; Cancel, Escape and overlay close without switching.
+  const openSwitchConfirm = async () => {
+    await badgeOf('Feature branch commit').click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    await page.locator('.row-menu .popup-menu-item', { hasText: switchItemName }).click()
+    await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 })
+  }
+  const switchesBeforeCancel = request.calls.filter((call) => call.name === 'branch.switch').length
+  await openSwitchConfirm()
+  const confirmDialog = await page.evaluate(() => ({
+    title: document.querySelector('.dialog .dialog-title')?.textContent ?? '',
+    body: document.querySelector('.dialog .dialog-body')?.textContent ?? '',
+    buttons: [...document.querySelectorAll('.dialog .dialog-actions button')].map((button) => button.textContent ?? ''),
+    dialogs: document.querySelectorAll('.dialog').length
+  }))
+  await page.screenshot({ path: join(outDir, `switch-confirm-${scheme}.png`) })
+  await page.locator('.dialog .dialog-actions button', { hasText: 'Cancel' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  const branchAfterCancel = await branchNow()
+  await openSwitchConfirm()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  await openSwitchConfirm()
+  await page.locator('.dialog-overlay').click({ position: { x: 4, y: 4 } })
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  const afterCancel = {
+    branch: await branchNow(),
+    switches: request.calls.filter((call) => call.name === 'branch.switch').length
+  }
+  checks.push({
+    name: `${scheme} clean workspace confirm dialog cancels without switching`,
+    ok:
+      confirmDialog.dialogs === 1 &&
+      confirmDialog.title === 'Switch branch' &&
+      confirmDialog.body === 'Switch to branch feature/switch-target?' &&
+      JSON.stringify(confirmDialog.buttons) === JSON.stringify(['Cancel', 'Confirm']) &&
+      branchAfterCancel === 'main' &&
+      afterCancel.branch === 'main' &&
+      afterCancel.switches === switchesBeforeCancel,
+    detail: { confirmDialog, branchAfterCancel, afterCancel, switchesBeforeCancel }
+  })
+
+  // AC-006: host refusal closes the confirm dialog and shows the single-button warning without a
+  // duplicate danger notice; Escape and the overlay both close the warning.
+  await writeFile(join(dir, '.git', 'MERGE_HEAD'), `${tipSha}\n`)
+  const rejectSwitch = async () => {
+    await openSwitchConfirm()
+    await page.click('.dialog .dialog-actions button:nth-child(2)')
+    await page.waitForFunction(
+      () => document.querySelector('.dialog .dialog-title')?.textContent === 'Cannot switch branch',
+      undefined,
+      { timeout: 5000 }
+    )
+  }
+  await rejectSwitch()
+  const rejectDialog = await page.evaluate(() => ({
+    title: document.querySelector('.dialog .dialog-title')?.textContent ?? '',
+    body: document.querySelector('.dialog .dialog-body')?.textContent ?? '',
+    buttons: [...document.querySelectorAll('.dialog .dialog-actions button')].map((button) => button.textContent ?? ''),
+    dialogs: document.querySelectorAll('.dialog').length,
+    dangerNotices: [...document.querySelectorAll('.notice.danger')].map((notice) => notice.textContent ?? '')
+  }))
+  const rejectBranch = await branchNow()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  await rejectSwitch()
+  await page.locator('.dialog-overlay').click({ position: { x: 4, y: 4 } })
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 5000 })
+  const rejectClosed = await page.evaluate(() => ({
+    dialogs: document.querySelectorAll('[role="alertdialog"]').length,
+    dangerNotices: document.querySelectorAll('.notice.danger').length
+  }))
+  await rm(join(dir, '.git', 'MERGE_HEAD'), { force: true })
+  checks.push({
+    name: `${scheme} host refusal closes confirm and shows the warning without a danger notice`,
+    ok:
+      rejectDialog.dialogs === 1 &&
+      rejectDialog.title === 'Cannot switch branch' &&
+      rejectDialog.body === 'Finish or abort the merge in progress before switching branches.' &&
+      JSON.stringify(rejectDialog.buttons) === JSON.stringify(['Confirm']) &&
+      rejectDialog.dangerNotices.length === 0 &&
+      rejectBranch === 'main' &&
+      rejectClosed.dialogs === 0 &&
+      rejectClosed.dangerNotices === 0,
+    detail: { rejectDialog, rejectBranch, rejectClosed }
+  })
+
+  // AC-005: confirmed switch locks the dialog while busy, runs the host checkout and refreshes.
+  const switchesBeforeSuccess = request.calls.filter((call) => call.name === 'branch.switch').length
+  holdNextSwitch = true
+  await openSwitchConfirm()
+  await page.click('.dialog .dialog-actions button:nth-child(2)')
+  const held = await waitUntil(() => gatedSwitch, 'branch.switch request did not start')
+  const busyState = await page.evaluate(() => ({
+    dialogs: document.querySelectorAll('.dialog').length,
+    buttons: [...document.querySelectorAll('.dialog .dialog-actions button')].map((button) => ({
+      text: button.textContent ?? '',
+      disabled: button.disabled
+    }))
+  }))
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(100)
+  await page.mouse.click(4, 4)
+  await page.waitForTimeout(100)
+  const busyLocked = await page.evaluate(() => document.querySelectorAll('.dialog').length)
+  checks.push({
+    name: `${scheme} confirm dialog stays locked while the switch request runs`,
+    ok:
+      busyState.dialogs === 1 &&
+      busyState.buttons.length === 2 &&
+      busyState.buttons.every((button) => button.disabled) &&
+      busyLocked === 1,
+    detail: { busyState, busyLocked }
+  })
+  await held.release()
+  await page.waitForFunction(() => document.querySelectorAll('[role="alertdialog"]').length === 0, undefined, { timeout: 10000 })
+  await page.waitForFunction(
+    () => [...document.querySelectorAll('.notice.accent')].some((notice) => notice.textContent?.includes('Switched to feature/switch-target.')),
+    undefined,
+    { timeout: 10000 }
+  )
+  await page.waitForFunction(
+    () => document.querySelector('.region-branch-name')?.textContent === 'feature/switch-target',
+    undefined,
+    { timeout: 10000 }
+  )
+  const successState = await page.evaluate(() => ({
+    notice: document.querySelector('.notice.accent')?.textContent ?? '',
+    headerBranch: document.querySelector('.region-branch-name')?.textContent ?? '',
+    dialogs: document.querySelectorAll('[role="alertdialog"]').length
+  }))
+  const successBranch = await branchNow()
+  const successCalls = request.calls.filter((call) => call.name === 'branch.switch')
+  await page.screenshot({ path: join(outDir, `switch-success-${scheme}.png`) })
+  checks.push({
+    name: `${scheme} confirmed switch reloads the graph and reports the new branch`,
+    ok:
+      successState.dialogs === 0 &&
+      successState.notice.includes('Switched to feature/switch-target.') &&
+      successState.headerBranch === 'feature/switch-target' &&
+      successBranch === 'feature/switch-target' &&
+      successCalls.length === switchesBeforeSuccess + 1 &&
+      JSON.stringify(successCalls.at(-1)?.input) ===
+        JSON.stringify({ workspaceId: 'ws-visual', repoKey: '', name: 'feature/switch-target' }),
+    detail: { successState, successBranch, successCalls: successCalls.map((call) => call.input) }
+  })
+  checks.push({ name: `${scheme} switch flow console`, ok: consoleErrors.length === 0, detail: consoleErrors })
+  await page.close()
 }
 
 async function verifyChangeAlignment(page, scheme, checks, outDir, mode) {
@@ -2898,6 +3282,16 @@ try {
     results.push({ scheme, out, templateBefore, templateAfter, templateDragged, templateReset, templateFitted, menuCopy, menuClosedByEscape, shownColumns, hiddenColumns, ...stats, consoleErrors })
     await page.close()
     await checkPagedMainline(browser, pagedFixture, scheme, checks, outDir)
+  }
+  // Branch-badge switch flow (DP-20261221-03): its own clean fixture per scheme keeps the shared
+  // dirty fixture and its existing checks untouched.
+  for (const scheme of ['dark', 'light']) {
+    const switchFixture = await makeSwitchFixture()
+    try {
+      await checkSwitchBranchFlow(browser, switchFixture, scheme, checks, outDir)
+    } finally {
+      await rm(switchFixture.dir, { recursive: true, force: true })
+    }
   }
   await browser.close()
   // Scrollbar checks (DP-20261202-02, TC-002): a dedicated instance without Playwright's default

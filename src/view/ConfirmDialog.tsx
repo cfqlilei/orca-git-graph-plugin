@@ -1,7 +1,8 @@
-// CMP-104 ConfirmDialog: one confirmation card for the destructive file action (plan
-// DP-20261208-01 §6.2.2). It reuses the name dialog's overlay/card styles but carries no input:
-// the discard copy states what happens to the file (index content restored, or untracked file
-// deleted), and while its action runs the dialog cannot be closed.
+// CMP-104 ConfirmDialog: one confirmation card for the destructive file action and the branch
+// switch dialogs (plan DP-20261208-01 §6.2.2, DP-20261221-03). It reuses the name dialog's
+// overlay/card styles but carries no input: the discard copy states what happens to the file
+// (index content restored, or untracked file deleted), and while its action runs the dialog cannot
+// be closed. A null cancelLabel renders the single-button warning mode.
 import { useEffect } from 'react'
 
 /** ConfirmDialog props. */
@@ -9,7 +10,8 @@ export interface ConfirmDialogProps {
   title: string
   body: string
   confirmLabel: string
-  cancelLabel: string
+  /** Cancel button label; null/undefined renders the single-button warning mode. */
+  cancelLabel?: string | null
   /** One write action in flight: the dialog cannot be closed or confirmed again. */
   busy: boolean
   onConfirm: () => void
@@ -45,9 +47,11 @@ export function ConfirmDialog(props: ConfirmDialogProps) {
         <strong className="dialog-title">{props.title}</strong>
         <span className="dialog-body">{props.body}</span>
         <div className="dialog-actions">
-          <button type="button" onClick={props.onCancel} disabled={props.busy}>
-            {props.cancelLabel}
-          </button>
+          {typeof props.cancelLabel === 'string' ? (
+            <button type="button" onClick={props.onCancel} disabled={props.busy}>
+              {props.cancelLabel}
+            </button>
+          ) : null}
           <button type="button" onClick={props.onConfirm} disabled={props.busy}>
             {props.confirmLabel}
           </button>

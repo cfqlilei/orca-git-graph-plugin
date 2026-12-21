@@ -33,7 +33,7 @@ import {
   wipVisibleOf
 } from '../state/select.mjs'
 import { compileSearch } from '../logic/search-matcher.mjs'
-import { rowMenuOf } from '../logic/row-menu.mjs'
+import { rowMenuOf, switchTargetOf } from '../logic/row-menu.mjs'
 import { fileMenuOf } from '../logic/file-menu.mjs'
 import { rowCopyTextOf } from '../logic/row-copy.mjs'
 import { regionHeadMetaOf } from '../logic/region-head.mjs'
@@ -78,10 +78,14 @@ export function App(props: AppProps) {
   const t = stringsFor(locale)
   /** Open columns menu anchor (viewport coordinates); null while the menu is closed. */
   const [columnsMenu, setColumnsMenu] = useState<{ x: number; y: number } | null>(null)
-  /** Open commit-row menu (row sha + clicked expanded ref + viewport anchor); null while closed. */
-  const [rowMenu, setRowMenu] = useState<{ sha: string; targetRef: string | null; x: number; y: number } | null>(null)
+  /** Open commit-row menu (row sha + clicked expanded ref + badge source + viewport anchor); null while closed. */
+  const [rowMenu, setRowMenu] = useState<{ sha: string; targetRef: string | null; fromBadge: boolean; x: number; y: number } | null>(null)
   /** Open branch-name dialog; create carries the row's full sha, switch starts empty. */
   const [dialog, setDialog] = useState<{ mode: 'create' | 'switch'; sha: string; error: string } | null>(null)
+  /** Pending branch-badge switch confirmation; null while none is shown. */
+  const [switchConfirm, setSwitchConfirm] = useState<{ name: string } | null>(null)
+  /** Branch-badge switch warning (dirty workspace or host refusal); null while none is shown. */
+  const [switchWarning, setSwitchWarning] = useState<{ body: string } | null>(null)
   /** Open WIP file-row menu (row path + area + viewport anchor); null while closed. */
   const [fileMenu, setFileMenu] = useState<{ path: string; area?: 'staged' | 'unstaged' | 'untracked'; x: number; y: number } | null>(null)
   /** Pending discard confirmation of one file row; null while none is shown. */
@@ -190,26 +194,33 @@ export function App(props: AppProps) {
   }
   /** The menu's row (null when the row left the window, e.g. after a workspace switch). */
   const menuRow = rowMenu === null ? null : (rowsBySha.get(rowMenu.sha) ?? null)
-  /** Expanded ref the open menu was requested from (null for a row-body right-click). */
+  /** Expanded ref the open menu was requested from (null for a row-body or badge right-click). */
   const menuTargetRef = rowMenu?.targetRef ?? null
+  /** Panel facts shared by the row-menu model, the switch target lookup and its select handler. */
+  const rowMenuContext = {
+    rootRepo: state.repoKey === '',
+    hasRemote: state.remoteUrl !== null,
+    hasWorkspacePath: state.workspacePath !== null,
+    busy: state.actionBusy,
+    writeSupported: state.writeSupported,
+    localBranches: branchLookup.names,
+    targetRef: menuTargetRef,
+    fromBadge: rowMenu?.fromBadge === true,
+    currentBranch: selectedRepo?.branch ?? null
+  }
+  /** Local branch the open menu may switch to (null when the menu targets none). */
+  const menuSwitchTarget = menuRow === null ? null : switchTargetOf(menuRow, rowMenuContext)
   /** Visible groups of the open row menu; empty while no row resolves. */
   const menuGroups: RowMenuItem[][] =
     menuRow === null
       ? []
-      : (
-          rowMenuOf(menuRow, {
-            rootRepo: state.repoKey === '',
-            hasRemote: state.remoteUrl !== null,
-            hasWorkspacePath: state.workspacePath !== null,
-            busy: state.actionBusy,
-            writeSupported: state.writeSupported,
-            localBranches: branchLookup.names,
-            targetRef: menuTargetRef
-          }) ?? []
-        ).map((group) =>
+      : (rowMenuOf(menuRow, rowMenuContext) ?? []).map((group) =>
           group.map((item) => ({
             id: item.id,
-            label: rowMenuLabels[item.id] ?? item.id,
+            label:
+              item.id === 'switchToBranch'
+                ? t.ui.rowMenuSwitchTo.replace('{name}', menuSwitchTarget ?? '')
+                : (rowMenuLabels[item.id] ?? item.id),
             disabled: item.disabled === true
           }))
         )
@@ -279,6 +290,10 @@ export function App(props: AppProps) {
       setDialog({ mode: 'create', sha: row.sha, error: '' })
     } else if (id === 'switchBranch') {
       setDialog({ mode: 'switch', sha: '', error: '' })
+    } else if (id === 'switchToBranch') {
+      if (menuSwitchTarget !== null) {
+        void beginSwitch(menuSwitchTarget)
+      }
     } else {
       copyRowText(
         rowCopyTextOf(id, row, {
@@ -288,6 +303,33 @@ export function App(props: AppProps) {
           targetRef: menuTargetRef
         })
       )
+    }
+  }
+
+  /** Branch-badge switch: read-only clean precheck, then confirm (clean) or warn (dirty/error). */
+  async function beginSwitch(name: string): Promise<void> {
+    const outcome = await controller.checkBranchSwitch(name)
+    if (!outcome.ok) {
+      if (outcome.reason !== '') {
+        setSwitchWarning({ body: outcome.reason })
+      }
+      return
+    }
+    setSwitchConfirm({ name })
+  }
+
+  /** Confirmed switch: success closes the dialog (the controller reloads the graph); a host
+   *  refusal closes the dialog, clears the duplicate danger notice and shows the warning dialog. */
+  async function confirmSwitch(): Promise<void> {
+    if (switchConfirm === null) {
+      return
+    }
+    const name = switchConfirm.name
+    const outcome = await controller.switchBranchTo(name)
+    setSwitchConfirm(null)
+    if (!outcome.ok && outcome.error !== '') {
+      controller.dismissActionNotice()
+      setSwitchWarning({ body: outcome.error })
     }
   }
 
@@ -563,6 +605,28 @@ export function App(props: AppProps) {
           onCancel={() => setDiscardTarget(null)}
         />
       ) : null}
+      {switchConfirm !== null ? (
+        <ConfirmDialog
+          title={t.ui.dialogSwitchTitle}
+          body={t.ui.switchConfirmBody.replace('{name}', switchConfirm.name)}
+          confirmLabel={t.ui.dialogConfirm}
+          cancelLabel={t.ui.dialogCancel}
+          busy={state.actionBusy || state.loading}
+          onConfirm={() => void confirmSwitch()}
+          onCancel={() => setSwitchConfirm(null)}
+        />
+      ) : null}
+      {switchWarning !== null ? (
+        <ConfirmDialog
+          title={t.ui.switchWarningTitle}
+          body={switchWarning.body}
+          confirmLabel={t.ui.dialogConfirm}
+          cancelLabel={null}
+          busy={false}
+          onConfirm={() => setSwitchWarning(null)}
+          onCancel={() => setSwitchWarning(null)}
+        />
+      ) : null}
       {state.revealedSha !== null ? (
         <div className="notice accent">
           <strong>{t.ui.shaRevealLabel}</strong>
@@ -708,8 +772,9 @@ export function App(props: AppProps) {
                   onColFitNow={(col) => controller.fitColumn(col)}
                   onToggleColumn={(col) => void controller.toggleColumn(col)}
                   onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
-                  onRowContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, x, y })}
-                  onRefContextMenu={(sha, ref, x, y) => setRowMenu({ sha, targetRef: ref, x, y })}
+                  onRowContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, fromBadge: false, x, y })}
+                  onBadgeContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, fromBadge: true, x, y })}
+                  onRefContextMenu={(sha, ref, x, y) => setRowMenu({ sha, targetRef: ref, fromBadge: false, x, y })}
                   onColResize={(colId, width) => void controller.setColWidth(colId, width)}
                 />
               )}

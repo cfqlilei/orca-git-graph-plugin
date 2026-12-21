@@ -24,6 +24,8 @@ export interface RefsCellProps {
   iconLabels: { head: string; pushed: string; worktree: string }
   /** Ref badge press: select the row and load its files, the same as the message press. */
   onBadgePress: () => void
+  /** Primary badge right-click: open the commit-row menu with the badge as its switch target. */
+  onBadgeContextMenu: (x: number, y: number) => void
   /** '+N' press (expand/collapse the full ref list). */
   onMorePress: () => void
 }
@@ -70,6 +72,12 @@ export function RefsCell(props: RefsCellProps) {
           className={`badge badge-primary badge-${props.primary.tone}`}
           title={props.primary.label}
           onClick={props.onBadgePress}
+          onContextMenu={(event) => {
+            // The badge right-click opens the commit-row menu with this badge as the switch target.
+            event.preventDefault()
+            event.stopPropagation()
+            props.onBadgeContextMenu(event.clientX, event.clientY)
+          }}
         >
           <StatusIcons flags={props.flags} labels={props.iconLabels} />
           <span className="badge-label">{props.primary.label}</span>

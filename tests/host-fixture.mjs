@@ -279,6 +279,19 @@ async function commitOf(repoPath, message) {
   return { ok: true, sha }
 }
 
+/**
+ * Switch one local branch (host git.switchBranch semantics): refuse while a merge is in progress,
+ * then check out the branch in the real repository (DP-20261221-03 test support).
+ */
+async function switchBranchOf(repoPath, name) {
+  const mergeHead = await stat(join(repoPath, '.git', 'MERGE_HEAD')).catch(() => null)
+  if (mergeHead !== null) {
+    throw new Error('Finish or abort the merge in progress before switching branches.')
+  }
+  await git(repoPath, 'checkout', name)
+  return { ok: true, branch: name }
+}
+
 /** Unstage one path set back to HEAD (host git.unstage semantics). */
 async function unstageFilesOf(repoPath, paths) {
   await git(repoPath, 'reset', '--', ...paths)
@@ -401,6 +414,8 @@ export function createGitBackedHost(root) {
     // and the fixed generation answer the commit box reads.
     'git.commit': (params) => commitOf(join(root, params.repo ?? ''), params.message),
     'git.generateCommitMessage': () => ({ success: true, message: 'fixture message' }),
+    // The branch-switch write (DP-20261221-03): a real checkout with the host's merge guard.
+    'git.switchBranch': (params) => switchBranchOf(root, params.name),
     // The worker's `file.openDiff` forwards here; the panel suite never opens a real editor tab.
     'editor.openDiff': () => ({ opened: true })
   }

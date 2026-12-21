@@ -85,6 +85,8 @@ export interface CommitTableProps {
   onOpenColumnsMenu: (x: number, y: number) => void
   /** Commit row context-menu request: select the row and anchor its menu at the pointer. */
   onRowContextMenu: (sha: string, x: number, y: number) => void
+  /** Primary badge context-menu request: select the row and anchor its menu at the pointer. */
+  onBadgeContextMenu: (sha: string, x: number, y: number) => void
   /** Expanded ref context-menu request: select the row, keep the list expanded and anchor its menu. */
   onRefContextMenu: (sha: string, ref: string, x: number, y: number) => void
   /** Commit one resized column width (px); the controller persists the layout map. */
@@ -323,6 +325,10 @@ export function CommitTable(props: CommitTableProps) {
                         worktree: props.labels.refsWorktree
                       }}
                       onBadgePress={() => props.onRowSelect(row.sha)}
+                      onBadgeContextMenu={(x, y) => {
+                        props.onRowSelect(row.sha)
+                        props.onBadgeContextMenu(row.sha, x, y)
+                      }}
                       onMorePress={() => props.onToggleRefsExpand(row.sha)}
                     />
                   )
