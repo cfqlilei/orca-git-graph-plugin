@@ -78,7 +78,9 @@ The plugin runs as a `trusted-worker` plugin, so the first install asks for
 `--approve <fingerprint>` (Orca prints it). Without a version tag Orca installs the newest
 `vX.Y.Z` tag. This release needs Orca 1.4.286 or newer (`engines.orca`): the row actions call the
 host's Git write API, and an older Orca refuses the install. The WIP staging actions additionally
-need host API 1.16; an older host hides them by the `git.stage` capability probe.
+need host API 1.16; an older host hides them by the `git.stage` capability probe. The focused
+workspace path (the footer path and copying the workspace path) needs host API 1.18 (Orca 1.4.416+
+or a matching fork build); an older host does not provide the path.
 
 ## Develop
 
