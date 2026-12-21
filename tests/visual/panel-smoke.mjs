@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
@@ -612,7 +612,7 @@ try {
     checks.push({
       name: `${scheme} commit history header shows the current branch and WIP short SHA`,
       ok:
-        headerBranch.strong === 'Commit history · fixture' &&
+        headerBranch.strong === `Commit history · ${basename(fixture)}` &&
         headerBranch.icon && headerBranch.iconHidden === 'true' && headerBranch.copyIcon &&
         headerBranch.name === 'main' && headerBranch.nameTitle === 'main' &&
         headerBranch.copyTitle === 'Copy branch name' && headerBranch.copyAria === 'Copy branch name' &&
@@ -2276,16 +2276,22 @@ try {
       expanded: document.querySelectorAll('.refs-expanded').length
     }))
     checks.push({ name: `${scheme} expanded ref selects and collapses`, ok: expandedState.selected === 1 && expandedState.highlighted === 0 && expandedState.expanded === 0, detail: { ...expandedState, sha: moreRow.sha } })
-    // Expanded-ref right-click menu (DP-20261221-02 TC-001 / TC-002): right-clicking an expanded
-    // remote ref opens the full commit-row menu, selects its row without collapsing the list, and
-    // copies the clicked ref's full name; Escape closes the menu and keeps the list expanded.
+    // Expanded-ref right-click menu (DP-20261221-02 TC-001 / TC-002): the HEAD row's '+N' expands
+    // its remote-tracking ref; right-clicking that item opens the full commit-row menu, selects
+    // its row without collapsing the list, and copies the clicked ref's full name; Escape closes
+    // the menu and keeps the list expanded.
+    const headCommitRow = page.locator('.table-row', {
+      has: page.locator('.message-cell', { hasText: 'Release [ready]' })
+    })
+    const headCommitSha = (await headCommitRow.getAttribute('data-row-sha')) ?? ''
+    const headCommitMore = headCommitRow.locator('.badge-more')
     await page.locator('.message-cell', { hasText: 'Mainline second commit' }).click()
     await page.waitForFunction(
       () => document.querySelector('.table-row.selected .message-cell')?.textContent === 'Mainline second commit',
       undefined,
       { timeout: 5000 }
     )
-    await morePress.click()
+    await headCommitMore.click()
     await page.waitForSelector('.refs-expanded .expanded-ref', { timeout: 5000 })
     const expandedLabels = await page.locator('.refs-expanded .expanded-ref').allTextContents()
     await page.locator('.refs-expanded .expanded-ref').first().click({ button: 'right' })
@@ -2293,17 +2299,19 @@ try {
     const refMenuState = await page.evaluate(() => ({
       items: [...document.querySelectorAll('.row-menu .popup-menu-item')].map((item) => item.textContent ?? ''),
       separators: document.querySelectorAll('.row-menu .popup-menu-separator').length,
-      selectedSha: document.querySelector('.table-row.selected .sha-cell')?.textContent?.trim() ?? '',
+      selectedSha: document.querySelector('.table-row.selected')?.dataset.rowSha ?? '',
       expanded: document.querySelectorAll('.refs-expanded').length
     }))
     checks.push({
       name: `${scheme} expanded ref right-click opens the row menu and keeps the list`,
       ok:
-        refMenuState.selectedSha === moreRow.sha &&
+        headCommitSha.length === 40 &&
+        expandedLabels.some((label) => label.includes('origin/main')) &&
+        refMenuState.selectedSha === headCommitSha &&
         refMenuState.expanded === 1 &&
         refMenuState.separators === 2 &&
         ['Copy branch name', 'Copy Git URL', 'Copy workspace path'].every((label) => refMenuState.items.includes(label)),
-      detail: { ...refMenuState, sha: moreRow.sha, labels: expandedLabels }
+      detail: { ...refMenuState, headCommitSha, labels: expandedLabels }
     })
     await page.click('.row-menu .popup-menu-item:has-text("Copy branch name")')
     await page.waitForFunction(
@@ -2338,7 +2346,7 @@ try {
       ok: refEscapeState.expanded === 1,
       detail: refEscapeState
     })
-    await morePress.click()
+    await headCommitMore.click()
     await page.waitForFunction(() => document.querySelectorAll('.refs-expanded').length === 0, undefined, { timeout: 5000 })
     await page.locator('.upper-body').evaluate((el) => {
       el.scrollTop = 0
