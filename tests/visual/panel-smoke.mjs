@@ -99,10 +99,10 @@ async function makeFixture() {
   // staging checks need to tell the row actions apart.
   await writeFile(join(dir, 'new.txt'), 'brand new\n')
   // Nested repository: the repository picker needs a second entry to prove a switch reloads the
-  // panel and resets the branch filter.
+  // panel and resets the branch filter; a distinct branch name proves the header branch follows it.
   const sub = join(dir, 'sub')
   await mkdir(sub)
-  await git(sub, 'init', '-b', 'main')
+  await git(sub, 'init', '-b', 'sub-trunk')
   await writeFile(join(sub, 'sub.txt'), 'sub\n')
   await git(sub, 'add', '.')
   await git(sub, 'commit', '-m', 'Sub repo commit')
@@ -126,6 +126,21 @@ function frameStubScript(locale = 'en') {
       if (set) for (const fn of set) fn(payload)
     }
     window.__dispatch = post
+    // Gesture copy probe: the panel copies through a hidden textarea + execCommand('copy');
+    // record each copied text and keep the command answer controllable for the failure path.
+    const copyProbe = { texts: [], result: true }
+    window.__copyProbe = copyProbe
+    const execCommand = document.execCommand.bind(document)
+    document.execCommand = (command) => {
+      if (command === 'copy') {
+        const textarea = [...document.querySelectorAll('body > textarea')].find(
+          (node) => node.style.position === 'fixed' && node.style.opacity === '0'
+        )
+        copyProbe.texts.push(textarea ? textarea.value : '')
+        return copyProbe.result
+      }
+      return execCommand(command)
+    }
     // A restore page seeds the map through an earlier init script (the panel reads storage once at
     // startup, so a reopened page with the persisted value is the reload-restore case).
     const storage = new Map(Object.entries(window.__seedStorage || {}))
@@ -567,6 +582,74 @@ try {
       detail: initial
     })
     await page.screenshot({ path: join(outDir, `current-branch-${scheme}.png`) })
+    // Commit-history header (DP-20261221-02 TC-005 / TC-007): the right-side branch cluster shows
+    // the checked-out branch with its copy button, and the title appends the selected commit's
+    // short SHA (WIP while the working-changes row is selected).
+    const headerBranch = await page.evaluate(() => {
+      const head = document.querySelector('.upper-region .region-head')
+      const cluster = head?.querySelector('.region-branch') ?? null
+      const name = cluster?.querySelector('.region-branch-name') ?? null
+      const copy = cluster?.querySelector('button.icon-button') ?? null
+      const sha = head?.querySelector('.region-sha') ?? null
+      const icon = cluster?.querySelector('svg.lucide-git-branch') ?? null
+      const branchRect = cluster?.getBoundingClientRect() ?? null
+      const headerRect = head?.getBoundingClientRect() ?? null
+      return {
+        strong: head?.querySelector('strong')?.textContent ?? null,
+        icon: icon !== null,
+        iconHidden: icon?.getAttribute('aria-hidden') ?? null,
+        copyIcon: copy?.querySelector('svg.lucide-copy') !== null && copy?.querySelector('svg.lucide-copy') !== undefined,
+        name: name?.textContent ?? null,
+        nameTitle: name?.getAttribute('title') ?? null,
+        copyTitle: copy?.getAttribute('title') ?? null,
+        copyAria: copy?.getAttribute('aria-label') ?? null,
+        copyDisabled: copy?.disabled ?? null,
+        shaText: sha?.textContent ?? null,
+        shaTitle: sha?.getAttribute('title') ?? null,
+        rightAligned: branchRect !== null && headerRect !== null && headerRect.right - branchRect.right <= 8
+      }
+    })
+    checks.push({
+      name: `${scheme} commit history header shows the current branch and WIP short SHA`,
+      ok:
+        headerBranch.strong === 'Commit history · fixture' &&
+        headerBranch.icon && headerBranch.iconHidden === 'true' && headerBranch.copyIcon &&
+        headerBranch.name === 'main' && headerBranch.nameTitle === 'main' &&
+        headerBranch.copyTitle === 'Copy branch name' && headerBranch.copyAria === 'Copy branch name' &&
+        headerBranch.copyDisabled === false &&
+        headerBranch.shaText === ' · WIP' && headerBranch.shaTitle === 'WIP' &&
+        headerBranch.rightAligned,
+      detail: headerBranch
+    })
+    // A long branch name ellipsizes inside the cluster and never pushes the copy button off the
+    // header row or squeezes the title below a legible width (TC-005-2 / TC-006-2).
+    const headerLongName = await page.evaluate(() => {
+      const head = document.querySelector('.upper-region .region-head')
+      const name = head?.querySelector('.region-branch-name')
+      const copy = head?.querySelector('.region-branch button.icon-button')
+      const strong = head?.querySelector('strong')
+      if (!head || !name || !copy || !strong) return null
+      const saved = name.textContent
+      name.textContent = 'feature/' + 'very-long-branch-name-'.repeat(6)
+      const headerRect = head.getBoundingClientRect()
+      const nameRect = name.getBoundingClientRect()
+      const copyRect = copy.getBoundingClientRect()
+      const strongRect = strong.getBoundingClientRect()
+      const state = {
+        clipped: name.scrollWidth > name.clientWidth,
+        ellipsis: getComputedStyle(name).textOverflow === 'ellipsis',
+        noOverflow: copyRect.right <= headerRect.right + 1 && copyRect.width >= 20,
+        titleKept: strongRect.width >= 100 && strongRect.right <= nameRect.left + 1,
+        maxWidthShare: nameRect.width <= headerRect.width * 0.46
+      }
+      name.textContent = saved
+      return state
+    })
+    checks.push({
+      name: `${scheme} long header branch name ellipsizes without squeezing the title`,
+      ok: headerLongName !== null && Object.values(headerLongName).every((value) => value === true),
+      detail: headerLongName
+    })
     await page.fill('input.search', 'RELEASE [')
     await page.waitForFunction(() => document.querySelectorAll('.table-row').length === 1)
     const hits = await page.locator('.message-cell').allTextContents()
@@ -1175,6 +1258,37 @@ try {
     await page.waitForTimeout(100)
     const rowMenuClosed = (await page.locator('.row-menu').count()) === 0
     checks.push({ name: `${scheme} row menu closes on Escape`, ok: rowMenuClosed, detail: rowMenuClosed })
+    // Remote-primary row menu (DP-20261221-02 TC-002 / TC-003): a commit whose primary badge is
+    // a remote-tracking ref offers Copy branch name and copies the full remote ref.
+    const remoteRow = page.locator('.table-row', {
+      has: page.locator('.message-cell', { hasText: 'Remote tracking commit' })
+    })
+    await remoteRow.click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    const remoteMenuItems = await page.locator('.row-menu .popup-menu-item').allTextContents()
+    await page.click('.row-menu .popup-menu-item:has-text("Copy branch name")')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.notice.accent')].some((notice) => notice.textContent.includes('Copied')),
+      undefined,
+      { timeout: 5000 }
+    )
+    const remoteCopyState = await page.evaluate(() => ({
+      notice: document.querySelector('.notice.accent')?.textContent ?? '',
+      texts: window.__copyProbe.texts
+    }))
+    checks.push({
+      name: `${scheme} remote primary badge row copies the full remote ref`,
+      ok:
+        remoteMenuItems.includes('Copy branch name') &&
+        remoteCopyState.texts.at(-1) === 'origin/old' &&
+        remoteCopyState.notice.includes('Copied'),
+      detail: { remoteMenuItems, ...remoteCopyState }
+    })
+    await page.click('.notice.accent .notice-dismiss')
+    await page.waitForFunction(() => document.querySelectorAll('.notice.accent').length === 0, undefined, { timeout: 5000 })
+    await page.locator('.upper-body').evaluate((el) => {
+      el.scrollTop = 0
+    })
     const wipClicked = await rightClickRow('wip')
     await page.waitForTimeout(150)
     const wipMenuCount = await page.locator('.row-menu').count()
@@ -2015,6 +2129,61 @@ try {
       selectedSha: document.querySelector('.table-row.selected .sha-cell')?.textContent?.trim() ?? ''
     }))
     checks.push({ name: `${scheme} badge press selects the row`, ok: badgeState.selected === 1 && badgeState.highlighted === 0 && badgeState.files > 0 && badgeState.notices === 0 && badgeRepeat.selected === 1 && badgeRepeat.highlighted === 0 && badgeRepeat.selectedSha === badgeRow.sha, detail: { ...badgeState, repeat: badgeRepeat, sha: badgeRow.sha } })
+    // Selected-commit short SHA in the header (DP-20261221-02 TC-007): selecting a commit switches
+    // the title suffix to its 7-char short SHA with the full commit id as the tooltip.
+    const headerSha = await page.evaluate(() => {
+      const sha = document.querySelector('.upper-region .region-head .region-sha')
+      const rowSha = document.querySelector('.table-row.selected')?.dataset.rowSha ?? ''
+      return {
+        rowSha,
+        text: sha?.textContent ?? null,
+        title: sha?.getAttribute('title') ?? null
+      }
+    })
+    checks.push({
+      name: `${scheme} header short SHA follows the selected commit`,
+      ok:
+        /^[0-9a-f]{40}$/.test(headerSha.rowSha) &&
+        headerSha.text === ` · ${headerSha.rowSha.slice(0, 7)}` &&
+        headerSha.title === headerSha.rowSha,
+      detail: headerSha
+    })
+    // Header branch copy (DP-20261221-02 TC-005): the copy button writes the branch name through
+    // the gesture clipboard path and shows the one-line result; a refused copy reports failure.
+    await page.click('.region-branch button.icon-button')
+    await page.waitForSelector('.notice.accent', { timeout: 5000 })
+    const branchCopy = await page.evaluate(() => ({
+      notice: document.querySelector('.notice.accent')?.textContent ?? '',
+      texts: window.__copyProbe.texts
+    }))
+    checks.push({
+      name: `${scheme} header branch copy writes the branch name`,
+      ok: branchCopy.texts.at(-1) === 'main' && branchCopy.notice.includes('Copied'),
+      detail: branchCopy
+    })
+    await page.evaluate(() => {
+      window.__copyProbe.result = false
+    })
+    await page.click('.region-branch button.icon-button')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.notice.danger')].some((notice) => notice.textContent.includes('Copy failed')),
+      undefined,
+      { timeout: 5000 }
+    )
+    const branchCopyFailed = await page.evaluate(() => ({
+      notice: [...document.querySelectorAll('.notice.danger')].map((notice) => notice.textContent),
+      texts: window.__copyProbe.texts
+    }))
+    checks.push({
+      name: `${scheme} header branch copy reports a refused copy`,
+      ok: branchCopyFailed.notice.some((text) => text.includes('Copy failed')) && branchCopyFailed.texts.at(-1) === 'main',
+      detail: branchCopyFailed
+    })
+    await page.evaluate(() => {
+      window.__copyProbe.result = true
+    })
+    await page.click('.notice.danger .notice-dismiss')
+    await page.waitForFunction(() => document.querySelectorAll('.notice').length === 0, undefined, { timeout: 5000 })
     // '+N' toggles the expanded list: open, close, then open again for the expanded-item press.
     const moreRow = await page.evaluate(() => {
       const rows = [...document.querySelectorAll('.table-row')]
@@ -2107,6 +2276,73 @@ try {
       expanded: document.querySelectorAll('.refs-expanded').length
     }))
     checks.push({ name: `${scheme} expanded ref selects and collapses`, ok: expandedState.selected === 1 && expandedState.highlighted === 0 && expandedState.expanded === 0, detail: { ...expandedState, sha: moreRow.sha } })
+    // Expanded-ref right-click menu (DP-20261221-02 TC-001 / TC-002): right-clicking an expanded
+    // remote ref opens the full commit-row menu, selects its row without collapsing the list, and
+    // copies the clicked ref's full name; Escape closes the menu and keeps the list expanded.
+    await page.locator('.message-cell', { hasText: 'Mainline second commit' }).click()
+    await page.waitForFunction(
+      () => document.querySelector('.table-row.selected .message-cell')?.textContent === 'Mainline second commit',
+      undefined,
+      { timeout: 5000 }
+    )
+    await morePress.click()
+    await page.waitForSelector('.refs-expanded .expanded-ref', { timeout: 5000 })
+    const expandedLabels = await page.locator('.refs-expanded .expanded-ref').allTextContents()
+    await page.locator('.refs-expanded .expanded-ref').first().click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    const refMenuState = await page.evaluate(() => ({
+      items: [...document.querySelectorAll('.row-menu .popup-menu-item')].map((item) => item.textContent ?? ''),
+      separators: document.querySelectorAll('.row-menu .popup-menu-separator').length,
+      selectedSha: document.querySelector('.table-row.selected .sha-cell')?.textContent?.trim() ?? '',
+      expanded: document.querySelectorAll('.refs-expanded').length
+    }))
+    checks.push({
+      name: `${scheme} expanded ref right-click opens the row menu and keeps the list`,
+      ok:
+        refMenuState.selectedSha === moreRow.sha &&
+        refMenuState.expanded === 1 &&
+        refMenuState.separators === 2 &&
+        ['Copy branch name', 'Copy Git URL', 'Copy workspace path'].every((label) => refMenuState.items.includes(label)),
+      detail: { ...refMenuState, sha: moreRow.sha, labels: expandedLabels }
+    })
+    await page.click('.row-menu .popup-menu-item:has-text("Copy branch name")')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.notice.accent')].some((notice) => notice.textContent.includes('Copied')),
+      undefined,
+      { timeout: 5000 }
+    )
+    const refCopyState = await page.evaluate(() => ({
+      notice: document.querySelector('.notice.accent')?.textContent ?? '',
+      copied: window.__copyProbe.texts.at(-1) ?? null,
+      expanded: document.querySelectorAll('.refs-expanded').length,
+      menuOpen: document.querySelectorAll('.row-menu').length
+    }))
+    checks.push({
+      name: `${scheme} expanded remote ref copies the full ref name`,
+      ok:
+        refCopyState.copied === 'origin/main' &&
+        refCopyState.notice.includes('Copied') &&
+        refCopyState.expanded === 1 &&
+        refCopyState.menuOpen === 0,
+      detail: refCopyState
+    })
+    await page.click('.notice.accent .notice-dismiss')
+    await page.waitForFunction(() => document.querySelectorAll('.notice.accent').length === 0, undefined, { timeout: 5000 })
+    await page.locator('.refs-expanded .expanded-ref').first().click({ button: 'right' })
+    await page.waitForSelector('.row-menu', { timeout: 5000 })
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.querySelectorAll('.row-menu').length === 0, undefined, { timeout: 5000 })
+    const refEscapeState = await page.evaluate(() => ({ expanded: document.querySelectorAll('.refs-expanded').length }))
+    checks.push({
+      name: `${scheme} Escape closes the expanded-ref menu and keeps the list`,
+      ok: refEscapeState.expanded === 1,
+      detail: refEscapeState
+    })
+    await morePress.click()
+    await page.waitForFunction(() => document.querySelectorAll('.refs-expanded').length === 0, undefined, { timeout: 5000 })
+    await page.locator('.upper-body').evaluate((el) => {
+      el.scrollTop = 0
+    })
     // Header interactions (DP-20261130-03): double-clicking the sha separator fits the column on
     // its left (datetime) to its content; the header menu opens on right-click, closes on Escape,
     // and its one item shows/hides the changes column (default hidden).
@@ -2217,6 +2453,15 @@ try {
       undefined,
       { timeout: 15000 }
     )
+    const subBranchState = await page.evaluate(() => ({
+      branch: document.querySelector('.upper-region .region-branch-name')?.textContent ?? null,
+      title: document.querySelector('.upper-region .region-branch-name')?.getAttribute('title') ?? null
+    }))
+    checks.push({
+      name: `${scheme} header branch follows the repository switch`,
+      ok: subBranchState.branch === 'sub-trunk' && subBranchState.title === 'sub-trunk',
+      detail: subBranchState
+    })
     const fetchControl = page.locator('.toolbar .fetch-button')
     await fetchControl.hover()
     const disabledFetch = await fetchControl.evaluate(el => ({
@@ -2242,6 +2487,12 @@ try {
       undefined,
       { timeout: 15000 }
     )
+    const rootBranchAfterSwitch = await page.locator('.upper-region .region-branch-name').textContent()
+    checks.push({
+      name: `${scheme} header branch restores when returning to the workspace root`,
+      ok: rootBranchAfterSwitch === 'main',
+      detail: rootBranchAfterSwitch
+    })
     checks.push({
       name: `${scheme} repository picker switches repositories and resets the branch filter`,
       ok:
@@ -2611,6 +2862,16 @@ try {
     await page.click('.upper-region .region-head button')
     await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 0, undefined, { timeout: 5000 })
     const upperHidden = await page.evaluate(() => document.querySelectorAll('.region-split').length)
+    const collapsedBranch = await page.evaluate(() => ({
+      split: document.querySelectorAll('.region-split').length,
+      cluster: document.querySelectorAll('.upper-region .region-branch').length,
+      name: document.querySelector('.upper-region .region-branch-name')?.textContent ?? null
+    }))
+    checks.push({
+      name: `${scheme} header branch stays visible while the upper region is collapsed`,
+      ok: collapsedBranch.split === 0 && collapsedBranch.cluster === 1 && collapsedBranch.name === 'main',
+      detail: collapsedBranch
+    })
     await page.click('.upper-region .region-head button')
     await page.waitForFunction(() => document.querySelectorAll('.region-split').length === 1, undefined, { timeout: 5000 })
     const upperShown = await page.evaluate(() => document.querySelectorAll('.region-split').length)

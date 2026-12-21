@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   badgeFlagsOf,
   clipTextByUnits,
+  copyBranchLabelOf,
   ellipsizeLabel,
   extraRefCount,
   fullRefsOf,
@@ -176,4 +177,26 @@ test('TC-003-3 异常：isHead 缺失时按非当前行处理且不抛错', () =
     '--refs-link': '#994f00',
     '--refs-link-w': '1px'
   })
+})
+
+// ---- DP-20261221-02 (REQ-002 / REQ-003): the copy-branch label shares the primary-ref
+// classification, so local branches, HEAD arrows and remote refs copy their full names while
+// tag-primary and empty lists have nothing to copy ----
+
+test('TC-004-1 正常：copyBranchLabelOf 按主徽标优先级取可复制分支名（HEAD 箭头/本地分支/远端）', () => {
+  assert.equal(copyBranchLabelOf(['HEAD -> main', 'main', 'origin/main'], LOCAL_BRANCHES), 'main')
+  assert.equal(copyBranchLabelOf(['develop'], LOCAL_BRANCHES), 'develop')
+  assert.equal(copyBranchLabelOf(['origin/main'], LOCAL_BRANCHES), 'origin/main')
+})
+
+test('TC-004-2 边界：斜杠本地分支与远端引用复制完整名称，tag 主徽标返回 null', () => {
+  assert.equal(copyBranchLabelOf(['feat/x'], LOCAL_BRANCHES), 'feat/x')
+  assert.equal(copyBranchLabelOf(['origin/feat/x'], LOCAL_BRANCHES), 'origin/feat/x')
+  assert.equal(copyBranchLabelOf(['tag: v1'], LOCAL_BRANCHES), null)
+  assert.equal(copyBranchLabelOf(['tag: v1', 'origin/main'], LOCAL_BRANCHES), null)
+})
+
+test('TC-004-3 异常：空 refs 返回 null，仅有游离 HEAD 返回 HEAD', () => {
+  assert.equal(copyBranchLabelOf([], LOCAL_BRANCHES), null)
+  assert.equal(copyBranchLabelOf(['HEAD'], LOCAL_BRANCHES), 'HEAD')
 })

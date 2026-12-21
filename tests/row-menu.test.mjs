@@ -60,13 +60,48 @@ test('TC-001-2 边界：非根仓库隐藏 fetch/pull 与创建/切换，复制�
   assert.deepEqual(idsOf(groups), [['copyBranch', 'copyTag', 'copySha'], ['copyRemote', 'copyPath']])
 })
 
-test('TC-001-2 边界：无分支主徽标不生成 copyBranch，无 tag 不生成 copyTag', () => {
+test('TC-001-2 边界：tag 主徽标与空 refs 不生成 copyBranch，远端主徽标生成，无 tag 不生成 copyTag', () => {
   const tagOnly = rowMenuOf(commitRow(['tag: v1']), ctxOf())
   assert.deepEqual(idsOf(tagOnly), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copyTag', 'copySha'], ['copyRemote', 'copyPath']])
   const remoteOnly = rowMenuOf(commitRow(['origin/main']), ctxOf())
-  assert.deepEqual(idsOf(remoteOnly), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copySha'], ['copyRemote', 'copyPath']])
+  assert.deepEqual(idsOf(remoteOnly), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copyBranch', 'copySha'], ['copyRemote', 'copyPath']])
   const bare = rowMenuOf(commitRow([]), ctxOf())
   assert.deepEqual(idsOf(bare), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copySha'], ['copyRemote', 'copyPath']])
+})
+
+// ---- DP-20261221-02 (REQ-002): remote-tracking refs copy their full ref name, and an expanded
+// ref right-click resolves the copy rule from the clicked ref ----
+
+test('TC-002-1 正常：远端主徽标与远端 targetRef 均生成 copyBranch', () => {
+  const remotePrimary = rowMenuOf(commitRow(['origin/main']), ctxOf())
+  assert.deepEqual(idsOf(remotePrimary), [
+    ['fetch', 'pull'],
+    ['createBranch', 'switchBranch', 'copyBranch', 'copySha'],
+    ['copyRemote', 'copyPath']
+  ])
+  const targetRemote = rowMenuOf(commitRow(['tag: v1']), ctxOf({ targetRef: 'origin/feat/x' }))
+  assert.deepEqual(idsOf(targetRemote), [
+    ['fetch', 'pull'],
+    ['createBranch', 'switchBranch', 'copyBranch', 'copyTag', 'copySha'],
+    ['copyRemote', 'copyPath']
+  ])
+})
+
+test('TC-002-2 边界：tag 行配合远端 targetRef 仍生成 copyBranch，tag targetRef 不生成，HEAD 与本地分支不变', () => {
+  assert.equal(idsOf(rowMenuOf(commitRow(['tag: v1']), ctxOf({ targetRef: 'origin/x' })))[1].includes('copyBranch'), true)
+  assert.equal(idsOf(rowMenuOf(commitRow(['HEAD -> main']), ctxOf({ targetRef: 'tag: v1' })))[1].includes('copyBranch'), false)
+  assert.equal(idsOf(rowMenuOf(commitRow(['HEAD -> main']), ctxOf()))[1].includes('copyBranch'), true)
+  assert.equal(idsOf(rowMenuOf(commitRow(['main']), ctxOf()))[1].includes('copyBranch'), true)
+  // An empty targetRef falls back to the row's own refs
+  assert.equal(idsOf(rowMenuOf(commitRow(['origin/main']), ctxOf({ targetRef: '' })))[1].includes('copyBranch'), true)
+})
+
+test('TC-002-3 异常：空 refs 且无 targetRef 不生成 copyBranch，WIP 无菜单，分组顺序与空组过滤不变', () => {
+  const bare = rowMenuOf(commitRow([]), ctxOf())
+  assert.deepEqual(idsOf(bare), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copySha'], ['copyRemote', 'copyPath']])
+  assert.equal(rowMenuOf({ ...commitRow(['origin/main']), kind: 'wip', sha: 'WIP' }, ctxOf({ targetRef: 'origin/main' })), null)
+  const noAddress = rowMenuOf(commitRow(['origin/main']), ctxOf({ hasRemote: false, hasWorkspacePath: false }))
+  assert.deepEqual(idsOf(noAddress), [['fetch', 'pull'], ['createBranch', 'switchBranch', 'copyBranch', 'copySha']])
 })
 
 test('TC-001-2 边界：斜杠命名的本地分支仍算分支主徽标', () => {

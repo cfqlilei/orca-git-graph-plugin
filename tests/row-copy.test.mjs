@@ -59,9 +59,42 @@ test('TC-014-2 边界：主徽标为 tag 时分支项为 null，首个 tag 仍�
   assert.equal(rowCopyTextOf('copyTag', row, ctx), 'v1.0.0')
 })
 
-test('TC-014-2 边界：主徽标为远端跟踪分支时分支项为 null', () => {
+test('TC-014-2 边界：主徽标为远端跟踪分支时复制完整引用', () => {
   const row = commitRow(['origin/main'])
-  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf()), null)
+  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf()), 'origin/main')
+})
+
+// ---- DP-20261221-02 (REQ-002): remote-tracking refs copy their full ref name, and an expanded
+// ref right-click resolves the copy text from the clicked ref ----
+
+test('TC-003-1 正常：远端主徽标与远端 targetRef 复制完整引用名称', () => {
+  assert.equal(rowCopyTextOf('copyBranch', commitRow(['origin/main']), ctxOf()), 'origin/main')
+  const row = commitRow(['HEAD -> main', 'main'])
+  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf({ targetRef: 'origin/feat/x' })), 'origin/feat/x')
+})
+
+test('TC-003-2 边界：targetRef 为本地分支或 HEAD 箭头返回分支名，tag 返回 null，地址与路径不受影响', () => {
+  const row = commitRow(['HEAD -> main'])
+  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf({ targetRef: 'develop' })), 'develop')
+  assert.equal(
+    rowCopyTextOf('copyBranch', row, ctxOf({ localBranches: new Set(['main', 'feat/local']), targetRef: 'feat/local' })),
+    'feat/local'
+  )
+  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf({ targetRef: 'HEAD -> main' })), 'main')
+  assert.equal(rowCopyTextOf('copyBranch', row, ctxOf({ targetRef: 'tag: v1' })), null)
+  assert.equal(rowCopyTextOf('copyRemote', row, ctxOf({ targetRef: 'tag: v1' })), REMOTE)
+  assert.equal(rowCopyTextOf('copyPath', row, ctxOf({ targetRef: 'tag: v1' })), PATH)
+})
+
+test('TC-003-3 异常：空 refs 与无 targetRef 的 tag 主徽标返回 null，空引用回落行 refs，未加载字段为 null', () => {
+  assert.equal(rowCopyTextOf('copyBranch', commitRow([]), ctxOf()), null)
+  assert.equal(rowCopyTextOf('copyBranch', commitRow(['tag: v1']), ctxOf()), null)
+  assert.equal(rowCopyTextOf('copyBranch', commitRow(['tag: v1']), ctxOf({ targetRef: 'origin/main' })), 'origin/main')
+  assert.equal(rowCopyTextOf('copyBranch', commitRow(['origin/main']), ctxOf({ targetRef: '' })), 'origin/main')
+  const unloaded = ctxOf({ remoteUrl: null, workspacePath: null, targetRef: 'origin/main' })
+  assert.equal(rowCopyTextOf('copyRemote', commitRow(['origin/main']), unloaded), null)
+  assert.equal(rowCopyTextOf('copyPath', commitRow(['origin/main']), unloaded), null)
+  assert.equal(rowCopyTextOf('copyUnknown', commitRow(['origin/main']), unloaded), null)
 })
 
 test('TC-014-2 边界：无 tag 时 tag 项为 null，无 refs 时分支项为 null', () => {
