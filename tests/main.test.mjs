@@ -376,6 +376,18 @@ test('TC-001-3 边界：文件夹工作区返回文件夹路径', async () => {
   assert.deepEqual(orca.hostCalls, [{ method: 'workspace.readContext', params: { includePath: true } }])
 })
 
+test('TC-001-3b 边界：文件夹项目工作区的 raw 路径型 id 同样返回宿主路径', async () => {
+  const orca = await activated({
+    apiMinor: 18,
+    answers: baseAnswers({
+      'workspace.readContext': { workspaceId: 'repo-1::/work/project', branch: null, displayName: 'project', terminals: [], path: '/work/project' }
+    })
+  })
+  const result = await orca.handlers.get('workspace.location')({}, ctx)
+  assert.deepEqual(result, { path: '/work/project' })
+  assert.deepEqual(orca.hostCalls, [{ method: 'workspace.readContext', params: { includePath: true } }])
+})
+
 test('TC-001-4 异常：缺 path 或无聚焦上下文时抛错（不猜路径）', async () => {
   const noPath = await activated({
     apiMinor: 18,
