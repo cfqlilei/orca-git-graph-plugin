@@ -15,6 +15,8 @@ export interface RowMenuContext {
   busy: boolean
   writeSupported: boolean
   localBranches: ReadonlySet<string>
+  /** Expanded ref right-clicked: the copy-branch rule reads it instead of the row refs. */
+  targetRef?: string | null
 }
 
 export declare function rowMenuOf(row: TableRowVM, ctx: RowMenuContext): RowMenuItem[][] | null

@@ -28,6 +28,8 @@ export interface BadgeFlags {
 }
 
 export declare function primaryRefOf(refs: string[], localBranches: ReadonlySet<string>): RefEntry | null
+/** Copyable branch label of a ref list: HEAD/local branch/remote primary label, null for tags/empty. */
+export declare function copyBranchLabelOf(refs: string[], localBranches: ReadonlySet<string>): string | null
 export declare function extraRefCount(refs: string[], localBranches: ReadonlySet<string>): number
 export declare function fullRefsOf(refs: string[], localBranches: ReadonlySet<string>): string[]
 export declare function badgeFlagsOf(entry: RefEntry | null, meta: BranchMeta | null): BadgeFlags

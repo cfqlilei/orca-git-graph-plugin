@@ -75,6 +75,23 @@ export function primaryRefOf(refs, localBranches) {
 }
 
 /**
+ * Copyable branch label of a ref list: the primary badge's label when it is a branch-bearing
+ * entry (HEAD arrow, local branch or remote-tracking ref). A tag primary or an empty list has no
+ * branch to copy. Shares primaryRefOf's classification so menu visibility and copy text stay one
+ * rule (DP-20261221-02 REQ-002 / REQ-003).
+ * @param {string[]} refs raw refs decoration
+ * @param {ReadonlySet<string>} localBranches local branch names of the repository
+ * @returns {string | null}
+ */
+export function copyBranchLabelOf(refs, localBranches) {
+  const primary = primaryRefOf(refs, localBranches)
+  if (primary === null || primary.kind === 'tag') {
+    return null
+  }
+  return primary.label
+}
+
+/**
  * Refs beyond the primary one (the '+N' count; arrow-duplicate deduped).
  * @param {string[]} refs raw refs decoration
  * @param {ReadonlySet<string>} localBranches local branch names of the repository

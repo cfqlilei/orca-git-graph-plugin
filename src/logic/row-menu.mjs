@@ -2,7 +2,7 @@
 // renders, filtered by the panel facts. Pure data so node --test covers every visibility rule; the
 // view only maps ids to localized labels. Write items need the workspace root repository (the host
 // write methods carry no repoPath), copies work everywhere.
-import { primaryRefOf } from './refs-cell.mjs'
+import { copyBranchLabelOf } from './refs-cell.mjs'
 
 /** Tag ref decoration prefix (the same one the refs cell classifies). */
 const TAG = 'tag: '
@@ -17,6 +17,7 @@ const TAG = 'tag: '
  * @param {boolean} ctx.busy whether one write action is in flight
  * @param {boolean} ctx.writeSupported whether the host offers the write surface
  * @param {ReadonlySet<string>} ctx.localBranches local branch names of the repository (ref classification)
+ * @param {string | null} [ctx.targetRef] expanded ref right-clicked: the copy-branch rule reads it instead of the row refs
  * @returns {Array<Array<{id: string, disabled?: boolean}>> | null} groups in fixed order (empty
  *   groups omitted); null for the WIP row, which carries no commit of its own
  */
@@ -36,8 +37,9 @@ export function rowMenuOf(row, ctx) {
   if (writes) {
     refs.push({ id: 'createBranch', disabled: ctx.busy }, { id: 'switchBranch', disabled: ctx.busy })
   }
-  const primary = primaryRefOf(row.refs, ctx.localBranches)
-  if (primary !== null && (primary.kind === 'head' || primary.kind === 'branch')) {
+  // An expanded-ref right-click names its own ref; otherwise the row's refs decide.
+  const branchRefs = typeof ctx.targetRef === 'string' && ctx.targetRef !== '' ? [ctx.targetRef] : row.refs
+  if (copyBranchLabelOf(branchRefs, ctx.localBranches) !== null) {
     refs.push({ id: 'copyBranch' })
   }
   if (row.refs.some((ref) => ref.startsWith(TAG))) {
