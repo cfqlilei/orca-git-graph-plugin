@@ -1011,6 +1011,41 @@ export function createController(ports) {
     }
   }
 
+  /**
+   * Read-only precheck before switching to a local branch (DP-20261221-03 UI-003): workspace root
+   * repository only and only while no write action is in flight; any working-tree change (staged,
+   * unstaged or untracked) blocks the switch with the localized dirty copy. Never takes the write
+   * gate or writes the action notice.
+   * @param {string} name target local branch name
+   * @returns {Promise<{ok: boolean, reason: string}>} outcome; reason is '' when there is nothing to show
+   */
+  async function checkBranchSwitch(name) {
+    const state = getState()
+    if (state.repoKey === null || state.repoKey !== '' || state.actionBusy) {
+      return { ok: false, reason: '' }
+    }
+    const session = sessionGen
+    try {
+      const wip = await api.request('wip.status', { workspaceId: state.workspaceId, repoKey: state.repoKey })
+      if (session !== sessionGen) {
+        return { ok: false, reason: '' }
+      }
+      const files = Array.isArray(wip?.files) ? wip.files : []
+      if (files.length > 0) {
+        return {
+          ok: false,
+          reason: strings().ui.switchDirtyWarning.replace('{count}', String(files.length))
+        }
+      }
+      return { ok: true, reason: '' }
+    } catch (error) {
+      if (session !== sessionGen) {
+        return { ok: false, reason: '' }
+      }
+      return { ok: false, reason: failureTextOf(error) }
+    }
+  }
+
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll,
@@ -1080,6 +1115,8 @@ export function createController(ports) {
       }
       return runAction('branch.switch', { name: branch }, strings().ui.actionSwitchDone.replace('{name}', branch), null)
     },
+    /** Read-only workspace-clean precheck before a branch-badge switch (no write gate taken). */
+    checkBranchSwitch,
     /** Stage one path set (a file, a directory's files or a whole change group). */
     async stagePaths(paths) {
       return runFileAction('files.stage', paths)

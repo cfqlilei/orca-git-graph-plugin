@@ -79,6 +79,11 @@ export interface Strings {
     rowMenuPull: string
     rowMenuCreateBranch: string
     rowMenuSwitchBranch: string
+    /** Branch-badge switch copy (DP-20261221-03). */
+    rowMenuSwitchTo: string
+    switchConfirmBody: string
+    switchWarningTitle: string
+    switchDirtyWarning: string
     rowMenuCopyBranch: string
     rowMenuCopyTag: string
     rowMenuCopySha: string

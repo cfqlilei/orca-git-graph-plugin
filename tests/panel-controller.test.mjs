@@ -2745,3 +2745,95 @@ test('TC-007 首次打开无 WIP 的仓库时，跨页定位非首页 HEAD', asy
   assert.deepEqual(h.getState().mainlineReveal, { sha: 'h1' })
   assert.equal(actionCalls(h, 'commit.files').at(-1).input.sha, 'h1')
 })
+
+// ---- DP-20261221-03 (REQ-003): read-only precheck before switching branches ----
+
+test('TC-003-1 正常：工作区有变更时 checkBranchSwitch 返回不干净原因且不发 branch.switch 不写状态', async () => {
+  const h = harness({
+    answers: baseAnswers({
+      'wip.status': {
+        files: [{ path: 'a.txt', area: 'unstaged' }],
+        summary: { add: 0, mod: 1, del: 0 }
+      }
+    })
+  })
+  await h.controller.loadAll()
+  const dispatchedBefore = h.dispatches.length
+  const outcome = await h.controller.checkBranchSwitch('feature')
+  assert.equal(outcome.ok, false)
+  assert.match(outcome.reason, /1/)
+  assert.match(outcome.reason, /uncommitted/)
+  assert.equal(actionCalls(h, 'branch.switch').length, 0, '预检不调用宿主切换')
+  assert.equal(h.getState().actionBusy, false, '预检不占用写槽')
+  assert.equal(h.getState().actionNotice, null, '预检不写顶部提示')
+  assert.equal(h.dispatches.length, dispatchedBefore, '预检是纯读取，不派发状态动作')
+})
+
+test('TC-003-2 边界：未跟踪文件同样判脏；干净返回 ok；非根仓库/忙态返回空原因', async () => {
+  const untracked = harness({
+    answers: baseAnswers({
+      'wip.status': {
+        files: [{ path: 'new.txt', area: 'untracked' }],
+        summary: { add: 1, mod: 0, del: 0 }
+      }
+    })
+  })
+  await untracked.controller.loadAll()
+  const dirtyOutcome = await untracked.controller.checkBranchSwitch('feature')
+  assert.equal(dirtyOutcome.ok, false)
+  assert.match(dirtyOutcome.reason, /1/)
+
+  const clean = harness({ answers: baseAnswers() })
+  await clean.controller.loadAll()
+  assert.deepEqual(await clean.controller.checkBranchSwitch('feature'), { ok: true, reason: '' })
+
+  await clean.controller.switchRepo('sub')
+  assert.deepEqual(await clean.controller.checkBranchSwitch('feature'), { ok: false, reason: '' }, '嵌套仓库不预检')
+
+  let releaseFetch
+  const gate = new Promise((resolve) => {
+    releaseFetch = resolve
+  })
+  const busy = harness({ answers: baseAnswers({ 'repo.fetch': async () => gate }) })
+  await busy.controller.loadAll()
+  const action = busy.controller.fetchRepo()
+  assert.equal(busy.getState().actionBusy, true, '前置：写动作在途')
+  const wipCallsBefore = actionCalls(busy, 'wip.status').length
+  assert.deepEqual(await busy.controller.checkBranchSwitch('feature'), { ok: false, reason: '' }, '忙碌态不预检')
+  assert.equal(actionCalls(busy, 'wip.status').length, wipCallsBefore, '忙碌态不发 wip.status')
+  releaseFetch({ ok: true })
+  await action
+})
+
+test('TC-003-3 异常：wip.status 抛错返回失败文本；会话切换后丢弃预检结果', async () => {
+  const answers = baseAnswers()
+  const h = harness({ answers })
+  await h.controller.loadAll()
+  answers['wip.status'] = new Error('status read failed')
+  assert.deepEqual(await h.controller.checkBranchSwitch('feature'), { ok: false, reason: 'status read failed' })
+  assert.equal(actionCalls(h, 'branch.switch').length, 0)
+
+  let releaseStatus
+  const gate = new Promise((resolve) => {
+    releaseStatus = resolve
+  })
+  const switched = harness({ answers: baseAnswers() })
+  await switched.controller.loadAll()
+  switched.api.calls.length = 0
+  const statusAnswers = switched.api
+  // Route the precheck's wip.status to a gate so the workspace switch can overtake it.
+  const originalRequest = statusAnswers.request.bind(statusAnswers)
+  statusAnswers.request = async (name, input) => {
+    if (name === 'wip.status') {
+      statusAnswers.calls.push({ name, input })
+      return gate
+    }
+    return originalRequest(name, input)
+  }
+  const pending = switched.controller.checkBranchSwitch('feature')
+  await flush()
+  switched.controller.onWorkspaceChanged({ context: contextOf('ws-2') })
+  await flush()
+  releaseStatus({ files: [], summary: { add: 0, mod: 0, del: 0 } })
+  assert.deepEqual(await pending, { ok: false, reason: '' }, '会话切换后预检结果作废')
+})

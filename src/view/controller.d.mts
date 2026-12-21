@@ -31,6 +31,12 @@ export interface ActionOutcome {
   error: string
 }
 
+/** Outcome of the read-only branch-switch precheck: reason is '' when there is nothing to show. */
+export interface SwitchPrecheckOutcome {
+  ok: boolean
+  reason: string
+}
+
 /** Controller actions the view layer binds to. */
 export interface PanelController {
   loadAll(): Promise<void>
@@ -54,6 +60,8 @@ export interface PanelController {
   createBranchAt(name: string, startPoint: string): Promise<ActionOutcome>
   /** Check out one existing local branch; the name dialog shows the outcome. */
   switchBranchTo(name: string): Promise<ActionOutcome>
+  /** Read-only workspace-clean precheck before switching to one local branch (no write gate). */
+  checkBranchSwitch(name: string): Promise<SwitchPrecheckOutcome>
   /** Stage one path set (a file, a directory's files or a whole change group). */
   stagePaths(paths: string[]): Promise<ActionOutcome>
   /** Unstage one path set (a file, a directory's files or a whole change group). */

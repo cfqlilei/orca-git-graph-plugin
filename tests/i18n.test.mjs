@@ -125,6 +125,7 @@ const UI_KEYS = [
   'rowMenuLabel',
   'rowMenuPull',
   'rowMenuSwitchBranch',
+  'rowMenuSwitchTo',
   'searchLabel',
   'searchPlaceholder',
   'selectedCommitLabel',
@@ -132,6 +133,9 @@ const UI_KEYS = [
   'showChangesColumn',
   'stageAll',
   'stageFile',
+  'switchConfirmBody',
+  'switchDirtyWarning',
+  'switchWarningTitle',
   'unstageAll',
   'unstageFile',
   'upperCollapseLabel',
@@ -475,4 +479,48 @@ test('TC-024-2 边界：两包 ui 键集完全一致（UI_KEYS 已同步）', ()
 test('TC-024-3 异常：未知 locale 回落 EN 的提交文案', () => {
   assert.equal(stringsFor('fr').ui.commitButton, 'Commit')
   assert.equal(stringsFor(undefined).ui.generateMessage, 'Generate commit message')
+})
+
+// ---- DP-20261221-03 (REQ-008): branch-switch copy in both packs ----
+
+test('TC-008-1 正常：切换分支四键在 en/zh 两包就位且值互不相同', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  const pairs = [
+    ['rowMenuSwitchTo', 'Switch to {name}', '切换到 {name}'],
+    ['switchConfirmBody', 'Switch to branch {name}?', '是否确定切换到 {name}？'],
+    ['switchWarningTitle', 'Cannot switch branch', '无法切换分支'],
+    [
+      'switchDirtyWarning',
+      'The current branch has {count} uncommitted changes (including untracked files). Commit or discard them before switching branches.',
+      '当前分支有 {count} 个未提交的更改（含未跟踪文件），请先提交或丢弃后再切换分支。'
+    ]
+  ]
+  for (const [key, enValue, zhValue] of pairs) {
+    assert.equal(en[key], enValue, `en.${key}`)
+    assert.equal(zh[key], zhValue, `zh.${key}`)
+    assert.equal(hasChinese(zh[key]), true, `zh.${key} 须含中文`)
+    assert.equal(hasChinese(en[key]), false, `en.${key} 不得含中文`)
+    assert.notEqual(en[key], zh[key], `${key} 两包值应不同`)
+  }
+})
+
+test('TC-008-2 边界：占位符 {name}/{count} 在两包一致并保留', () => {
+  const en = stringsFor('en').ui
+  const zh = stringsFor('zh-CN').ui
+  assert.equal(placeholdersOf(zh.rowMenuSwitchTo), placeholdersOf(en.rowMenuSwitchTo))
+  assert.equal(placeholdersOf(en.rowMenuSwitchTo), '{name}')
+  assert.equal(placeholdersOf(zh.switchConfirmBody), placeholdersOf(en.switchConfirmBody))
+  assert.equal(placeholdersOf(en.switchConfirmBody), '{name}')
+  assert.equal(placeholdersOf(zh.switchDirtyWarning), placeholdersOf(en.switchDirtyWarning))
+  assert.equal(placeholdersOf(en.switchDirtyWarning), '{count}')
+})
+
+test('TC-008-3 异常：缺失任一新键时键集门禁失败（校验用例本身有效）', () => {
+  const en = stringsFor('en')
+  const zh = stringsFor('zh-CN')
+  const mutilated = { ...zh, ui: { ...zh.ui } }
+  delete mutilated.ui.switchWarningTitle
+  assert.notEqual(keyList(mutilated.ui), keyList(en.ui), '删除新键后键集门禁必须失败')
+  assert.equal(keyList(zh.ui), keyList(en.ui), '真实两包键集一致')
 })

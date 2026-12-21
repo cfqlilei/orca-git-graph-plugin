@@ -17,6 +17,11 @@ export interface RowMenuContext {
   localBranches: ReadonlySet<string>
   /** Expanded ref right-clicked: the copy-branch rule reads it instead of the row refs. */
   targetRef?: string | null
+  /** Primary badge right-clicked: switchTargetOf reads the row's primary badge. */
+  fromBadge?: boolean
+  /** Checked-out branch of the selected repository (the switch target must differ from it). */
+  currentBranch?: string | null
 }
 
+export declare function switchTargetOf(row: TableRowVM, ctx: RowMenuContext): string | null
 export declare function rowMenuOf(row: TableRowVM, ctx: RowMenuContext): RowMenuItem[][] | null

@@ -3,7 +3,7 @@
 // TableRowVM plus the panel facts (root repository, remote, workspace path, busy, branch names).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { rowMenuOf } from '../src/logic/row-menu.mjs'
+import { rowMenuOf, switchTargetOf } from '../src/logic/row-menu.mjs'
 
 const SHA = 'a'.repeat(40)
 
@@ -136,8 +136,110 @@ test('TC-001-3 异常：重复调用不产生重复条目，组内顺序固定',
 test('TC-001-4 边界：宿主没有写能力时只留复制项', () => {
   const groups = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf({ writeSupported: false }))
   const ids = idsOf(groups).flat()
-  for (const id of ['fetch', 'pull', 'createBranch', 'switchBranch']) {
+  for (const id of ['fetch', 'pull', 'createBranch', 'switchBranch', 'switchToBranch']) {
     assert.equal(ids.includes(id), false, `${id} 无写能力时不得出现`)
   }
   assert.ok(ids.includes('copySha'), '复制项与写能力无关')
+})
+
+// ---- DP-20261221-03 (REQ-001 / REQ-002 / REQ-007): branch-switch item on local-branch refs ----
+
+test('TC-001-1 正常：主徽标右键本地非当前分支生成 switchToBranch 并排在 switchBranch 之后', () => {
+  const row = commitRow(['HEAD -> feat/x'])
+  const ctx = ctxOf({ localBranches: new Set(['main', 'feat/x']), currentBranch: 'main', fromBadge: true })
+  assert.equal(switchTargetOf(row, ctx), 'feat/x')
+  const groups = rowMenuOf(row, ctx)
+  assert.deepEqual(idsOf(groups), [
+    ['fetch', 'pull'],
+    ['createBranch', 'switchBranch', 'switchToBranch', 'copyBranch', 'copySha'],
+    ['copyRemote', 'copyPath']
+  ])
+  assert.equal(groups[1].find((item) => item.id === 'switchToBranch').disabled, false)
+})
+
+test('TC-001-1 正常：展开项 targetRef 本地非当前分支同样生成 switchToBranch', () => {
+  const row = commitRow(['HEAD -> main'])
+  const ctx = ctxOf({
+    localBranches: new Set(['main', 'review/isolated']),
+    currentBranch: 'main',
+    targetRef: 'review/isolated'
+  })
+  assert.equal(switchTargetOf(row, ctx), 'review/isolated')
+  assert.deepEqual(idsOf(rowMenuOf(row, ctx))[1], [
+    'createBranch',
+    'switchBranch',
+    'switchToBranch',
+    'copyBranch',
+    'copySha'
+  ])
+})
+
+test('TC-001-2 边界：主徽标为当前分支、fromBadge 缺省且无 targetRef 时不生成 switchToBranch', () => {
+  const arrowCurrent = commitRow(['HEAD -> main', 'main'])
+  const currentCtx = ctxOf({ currentBranch: 'main', fromBadge: true })
+  assert.equal(switchTargetOf(arrowCurrent, currentCtx), null)
+  assert.equal(idsOf(rowMenuOf(arrowCurrent, currentCtx))[1].includes('switchToBranch'), false)
+  const bareCurrent = commitRow(['main'])
+  assert.equal(switchTargetOf(bareCurrent, currentCtx), null)
+  assert.equal(idsOf(rowMenuOf(bareCurrent, currentCtx))[1].includes('switchToBranch'), false)
+  // A plain row right-click carries neither fromBadge nor targetRef: no switch item.
+  const plain = rowMenuOf(
+    commitRow(['HEAD -> feat/x']),
+    ctxOf({ localBranches: new Set(['main', 'feat/x']), currentBranch: 'main' })
+  )
+  assert.equal(idsOf(plain)[1].includes('switchToBranch'), false)
+})
+
+test('TC-001-3 异常：tag/远端/空 refs/非本地/WIP 均不生成 switchToBranch', () => {
+  const base = { localBranches: new Set(['main', 'feat/x']), currentBranch: 'main', fromBadge: true }
+  for (const refs of [['tag: v1'], ['origin/x'], [], ['not-local']]) {
+    const row = commitRow(refs)
+    assert.equal(switchTargetOf(row, ctxOf(base)), null, `refs ${JSON.stringify(refs)}`)
+    assert.equal(idsOf(rowMenuOf(row, ctxOf(base)))[1].includes('switchToBranch'), false)
+  }
+  const wip = { ...commitRow(['feat/x']), kind: 'wip', sha: 'WIP' }
+  assert.equal(rowMenuOf(wip, ctxOf(base)), null)
+  // Expanded targetRef must also be a local non-current branch.
+  const remoteTarget = ctxOf({ targetRef: 'origin/x', currentBranch: 'main', localBranches: new Set(['main']) })
+  assert.equal(switchTargetOf(commitRow(['tag: v1']), remoteTarget), null)
+  const currentTarget = ctxOf({ targetRef: 'main', currentBranch: 'main', localBranches: new Set(['main']) })
+  assert.equal(switchTargetOf(commitRow(['tag: v1']), currentTarget), null)
+})
+
+test('TC-007-1 正常：目标合法且空闲时 switchToBranch 可点', () => {
+  const ctx = ctxOf({ localBranches: new Set(['main', 'feat/x']), currentBranch: 'main', fromBadge: true })
+  const item = rowMenuOf(commitRow(['feat/x']), ctx).flat().find((entry) => entry.id === 'switchToBranch')
+  assert.deepEqual(item, { id: 'switchToBranch', disabled: false })
+})
+
+test('TC-007-2 边界：忙碌时 switchToBranch 禁用，非根仓库或无写能力时不出现', () => {
+  const base = { localBranches: new Set(['main', 'feat/x']), currentBranch: 'main', fromBadge: true }
+  const busy = rowMenuOf(commitRow(['feat/x']), ctxOf({ ...base, busy: true }))
+    .flat()
+    .find((entry) => entry.id === 'switchToBranch')
+  assert.equal(busy.disabled, true)
+  assert.equal(
+    idsOf(rowMenuOf(commitRow(['feat/x']), ctxOf({ ...base, rootRepo: false }))).flat().includes('switchToBranch'),
+    false
+  )
+  assert.equal(
+    idsOf(rowMenuOf(commitRow(['feat/x']), ctxOf({ ...base, writeSupported: false }))).flat().includes('switchToBranch'),
+    false
+  )
+})
+
+test('TC-007-3 异常：普通行右键不出现，既有菜单顺序与项回归不变', () => {
+  const row = commitRow(['HEAD -> main', 'tag: v1'])
+  const plain = rowMenuOf(row, ctxOf({ currentBranch: 'main' }))
+  assert.deepEqual(idsOf(plain), [
+    ['fetch', 'pull'],
+    ['createBranch', 'switchBranch', 'copyBranch', 'copyTag', 'copySha'],
+    ['copyRemote', 'copyPath']
+  ])
+  const currentBadge = rowMenuOf(
+    row,
+    ctxOf({ localBranches: new Set(['main', 'feat/x']), currentBranch: 'main', fromBadge: true })
+  )
+  assert.equal(idsOf(currentBadge)[1].includes('switchToBranch'), false, '当前分支主徽标不生成切换项')
+  assert.equal(idsOf(currentBadge)[1].includes('copyBranch'), true, '复制项保持')
 })
