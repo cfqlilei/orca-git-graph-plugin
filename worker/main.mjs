@@ -11,9 +11,9 @@
 // `host.call('git.*', { workspaceId })` on the workspace root repository, the file staging actions
 // from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` and the
 // commit actions from `host.call('git.commit'|'git.generateCommitMessage', { workspaceId, repo })`
-// on the addressed repository, the focused workspace path from the worker's own
-// `workspace.readContext` + `workspace.list` reads, and file diffs open through the host's editor
-// action, so local, SSH and paired workspaces share one path.
+// on the addressed repository, the focused workspace path from `workspace.readContext` with
+// `includePath` (host API 1.18), and file diffs open through the host's editor action, so local,
+// SSH and paired workspaces share one path.
 import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
@@ -27,6 +27,9 @@ export const OPEN_DIFF_CAPABILITY_METHOD = 'editor.openDiff'
 
 /** Host API minor the read surface needs: `git.history` plus `editor.openDiff`. */
 export const REQUIRED_HOST_API_MINOR = 13
+
+/** Host API minor that adds `includePath` to `workspace.readContext`. */
+export const WORKSPACE_PATH_API_MINOR = 18
 
 /** The one host git write method the panel probes; the write entries exist only where it does. */
 export const WRITE_CAPABILITY_METHOD = 'git.fetch'
@@ -237,22 +240,19 @@ export default async function activate(orca) {
     return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
   })
 
-  // Focused workspace path for the footer. The worker resolves the focus itself: the frame
-  // projection strips raw workspace ids (folder project workspaces, whose id embeds the path), so
-  // only the worker sees them. `workspace.readContext` and `workspace.list` agree on that id, and
-  // the row whose id matches exactly supplies the path; no focused workspace or no matching row is
-  // an error.
+  // Focused workspace path for the footer. The host resolves the focus itself (local, SSH, paired
+  // server or folder) and returns its path on the owner host when the worker asks with
+  // `includePath` (host API 1.18); a host without it cannot answer a path, so the call is refused
+  // instead of guessing through another list.
   orca.panels.handle('workspace.location', async () => {
-    const context = await orca.host.call('workspace.readContext')
-    if (!context || typeof context.workspaceId !== 'string') {
-      throw new Error('no focused workspace')
+    if (orca.api.minor < WORKSPACE_PATH_API_MINOR) {
+      throw new Error('host does not support workspace path (host API < 18)')
     }
-    const list = await orca.host.call('workspace.list', {})
-    const row = list.workspaces.find((item) => item.id === context.workspaceId)
-    if (!row) {
-      throw new Error(`workspace not listed: ${context.workspaceId}`)
+    const context = await orca.host.call('workspace.readContext', { includePath: true })
+    if (!context || typeof context.path !== 'string' || context.path === '') {
+      throw new Error('no focused workspace path')
     }
-    return { path: row.path }
+    return { path: context.path }
   })
 
   // Selected repository's remotes for the footer: a host without `git.remotes` (pre-1.14) answers
