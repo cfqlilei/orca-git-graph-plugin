@@ -340,3 +340,10 @@ export function repoOptionLabel(locale, name, relPath) {
   }
   return t === ZH ? `${name}（${relPath}）` : `${name} (${relPath})`
 }
+
+export function versionTitle(locale, version, commit, builtAt) {
+  const time = builtAt.slice(0, 19).replace('T', ' ') + ' UTC'
+  return stringsFor(locale) === ZH
+    ? `${version}\n提交：${commit}\n构建时间：${time}`
+    : `${version}\nCommit: ${commit}\nBuilt: ${time}`
+}

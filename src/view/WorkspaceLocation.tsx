@@ -4,6 +4,7 @@
 // transient copy feedback; the data comes from the store through App.
 import { ChevronDown, ChevronRight, Copy } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { versionTitle } from '../i18n.mjs'
 import { splitLocation } from '../logic/location-text.mjs'
 import { showRemoteToggle } from '../logic/remote-url.mjs'
 import { copyText } from './clipboard.mjs'
@@ -21,6 +22,7 @@ export interface WorkspaceLocationLabels {
 
 /** WorkspaceLocation props: the two metadata values plus the loading flag and labels. */
 export interface WorkspaceLocationProps {
+  locale: string
   path: string | null
   remoteUrl: string | null
   loading: boolean
@@ -35,6 +37,11 @@ interface CopyFeedback {
 
 /** Clipboard feedback lifetime (ms). */
 const FEEDBACK_MS = 1500
+
+declare const __PLUGIN_BUILD__: { version: string; commit: string; builtAt: string }
+const { version, commit, builtAt } = __PLUGIN_BUILD__
+const isDev = new URLSearchParams(window.location.search).get('rev')?.startsWith('dev-')
+const versionLabel = `v${version}${isDev ? '-dev' : ''}`
 
 /**
  * One location line: the head shrinks and ellipsizes, the tail (last segment or root) stays put,
@@ -55,7 +62,7 @@ function LocationText({ text, className }: { text: string; className: string }) 
  * Footer path row plus the optional remote row: copies through the click gesture and collapses
  * the remote row whenever the workspace or repository changes underneath it.
  */
-export function WorkspaceLocation({ path, remoteUrl, loading, labels }: WorkspaceLocationProps) {
+export function WorkspaceLocation({ locale, path, remoteUrl, loading, labels }: WorkspaceLocationProps) {
   const [expanded, setExpanded] = useState(false)
   const [feedback, setFeedback] = useState<CopyFeedback | null>(null)
   const feedbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -115,22 +122,25 @@ export function WorkspaceLocation({ path, remoteUrl, loading, labels }: Workspac
               <Copy />
             </button>
             {pathFeedback !== null ? <span className="location-feedback">{pathFeedback}</span> : null}
-            {showRemoteToggle(remoteUrl) ? (
-              <button
-                type="button"
-                className="icon-button location-toggle"
-                title={expanded ? labels.collapse : labels.expand}
-                aria-label={expanded ? labels.collapse : labels.expand}
-                aria-expanded={expanded}
-                onClick={() => setExpanded(!expanded)}
-              >
-                {expanded ? <ChevronDown /> : <ChevronRight />}
-              </button>
-            ) : null}
           </>
         ) : (
           <span className="location-path">{labels.loading}</span>
         )}
+        <span className="location-version" title={versionTitle(locale, versionLabel, commit, builtAt)}>
+          {versionLabel}
+        </span>
+        {!loading && path !== null && showRemoteToggle(remoteUrl) ? (
+          <button
+            type="button"
+            className="icon-button location-toggle"
+            title={expanded ? labels.collapse : labels.expand}
+            aria-label={expanded ? labels.collapse : labels.expand}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? <ChevronDown /> : <ChevronRight />}
+          </button>
+        ) : null}
       </div>
       {expanded && remoteUrl !== null ? (
         <div className="location-row remote-row">

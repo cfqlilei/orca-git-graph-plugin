@@ -873,6 +873,7 @@ export function App(props: AppProps) {
         ) : null}
       </main>
       <WorkspaceLocation
+        locale={locale}
         path={state.workspacePath}
         remoteUrl={state.remoteUrl}
         // A folder project workspace has a path but no frame workspace id, so the path itself says

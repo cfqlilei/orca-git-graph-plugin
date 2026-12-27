@@ -2,7 +2,7 @@
 // pack, key-set equivalence gate, zh* prefix matching, unknown-locale fallback to EN.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { repoOptionLabel, rowsShownLine, statLine, stringsFor } from '../src/i18n.mjs'
+import { repoOptionLabel, rowsShownLine, statLine, stringsFor, versionTitle } from '../src/i18n.mjs'
 
 /** Whether a string contains a Chinese character. */
 function hasChinese(value) {
@@ -523,4 +523,12 @@ test('TC-008-3 异常：缺失任一新键时键集门禁失败（校验用例�
   delete mutilated.ui.switchWarningTitle
   assert.notEqual(keyList(mutilated.ui), keyList(en.ui), '删除新键后键集门禁必须失败')
   assert.equal(keyList(zh.ui), keyList(en.ui), '真实两包键集一致')
+})
+
+test('版本提示保留版本后缀和源码短提交，按语言显示 UTC 构建时间', () => {
+  const time = '2026-01-02T03:04:05.678Z'
+  assert.equal(versionTitle('zh-CN', 'v1.2.3-dev', 'abc1234567', time),
+    'v1.2.3-dev\n提交：abc1234567\n构建时间：2026-01-02 03:04:05 UTC')
+  assert.equal(versionTitle('en', 'v1.2.3', 'abc1234567', time),
+    'v1.2.3\nCommit: abc1234567\nBuilt: 2026-01-02 03:04:05 UTC')
 })

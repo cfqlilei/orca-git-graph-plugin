@@ -5,6 +5,7 @@
 // It also guards the change-region file list on the real artifact (the in-panel diff was removed
 // in DP-20261130-04). Any failed check makes the script exit non-zero after printing the results.
 // Usage: node tests/visual/panel-smoke.mjs [--out <dir>]
+import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -242,14 +243,44 @@ function themeStyle(scheme) {
   return Object.entries(themeTokens[scheme]).map(([key, value]) => `--orca-${key}:${value}`).join(';')
 }
 
-async function serveArtifact(page, scheme) {
+async function serveArtifact(page, scheme, search = '') {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8').replace(
     '<html>',
     `<html class="${scheme}" style="${themeStyle(scheme)}">`
   )
-  const url = 'https://panel.test/index.html'
+  const url = 'https://panel.test/index.html' + search
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: html }))
   await page.goto(url)
+}
+
+async function checkFooterVersion(page, scheme, path) {
+  const dev = scheme === 'dark'
+  const version = JSON.parse(readFileSync(join(repoRoot, 'orca-plugin.json'), 'utf8')).version
+  const expected = 'v' + version + (dev ? '-dev' : '')
+  const badge = page.locator('.location-row .location-version')
+  await page.locator('.location-toggle').waitFor({ timeout: 5000 })
+  assert.deepEqual(await badge.allTextContents(), [expected])
+  await badge.hover()
+  const title = await badge.getAttribute('title')
+  assert.ok(title?.includes(expected))
+  assert.match(title, /\b[a-f0-9]{7,12}\b/i)
+  assert.match(title, /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/)
+  await page.evaluate(success => { window.__copyProbe.result = success }, dev)
+  await page.locator('.location-row .location-copy').click()
+  assert.equal(await page.evaluate(() => {
+    window.__copyProbe.result = true
+    return window.__copyProbe.texts.pop()
+  }), path)
+  assert.ok(await badge.evaluate(node => {
+    const row = node.parentElement
+    const feedback = row.querySelector('.location-feedback')
+    const toggle = row.querySelector('.location-toggle')
+    const rect = node.getBoundingClientRect()
+    return feedback && feedback.getBoundingClientRect().right <= rect.left &&
+      rect.right <= toggle.getBoundingClientRect().left && node.scrollWidth <= node.clientWidth &&
+      row.scrollWidth <= row.clientWidth && row.clientHeight === toggle.offsetHeight &&
+      getComputedStyle(node).color === getComputedStyle(row).color
+  }))
 }
 
 async function chooseMainline(page, label, sha) {
@@ -864,11 +895,12 @@ try {
       if (message.type() === 'error') consoleErrors.push(message.text())
     })
     page.on('pageerror', (error) => consoleErrors.push(String(error)))
-    await serveArtifact(page, scheme)
+    await serveArtifact(page, scheme, scheme === 'dark' ? '?rev=dev-fixture' : '?rev=abcdef123456&extra=dev-fixture')
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
     await page.setViewportSize({ width: 360, height: 900 })
     await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
+    await checkFooterVersion(page, scheme, fixture)
     const backgrounds = { dark: 'rgb(23, 23, 23)', light: 'color(srgb 0.980392 0.980392 0.980392)' }
     const narrow = await page.evaluate(() => ({
       width: document.getElementById('root').clientWidth,

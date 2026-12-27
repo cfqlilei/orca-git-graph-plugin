@@ -1317,14 +1317,19 @@ body.rows-resizing * {
 }
 
 .location-tail {
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
   flex: 0 0 auto;
 }
 
 /* The expand toggle stays on the row's right edge whichever path length precedes it; the copy
    button still follows the text itself. */
-.location-toggle {
+.location-version {
   margin-left: auto;
+  flex: none;
+  white-space: nowrap;
 }
 
 .location-feedback {

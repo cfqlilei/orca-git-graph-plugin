@@ -4,14 +4,19 @@
 // resource; the desktop guest allows the same inlined shape.
 // Usage: node build.mjs
 import { build } from 'esbuild'
+import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
+const { version } = JSON.parse(readFileSync(join(root, 'orca-plugin.json'), 'utf8'))
+if (typeof version !== 'string' || !version.trim()) throw new Error('Missing plugin version')
+const commit = execFileSync('git', ['--git-dir=.git', 'rev-parse', '--short=10', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+const builtAt = new Date().toISOString()
 
 /** Build id written into the artifact so a stale checkout is detectable in review. */
-const buildId = process.env.BUILD_ID ?? new Date().toISOString()
+const buildId = process.env.BUILD_ID ?? builtAt
 
 const result = await build({
   entryPoints: [join(root, 'src', 'view', 'index.tsx')],
@@ -21,7 +26,10 @@ const result = await build({
   target: ['chrome120', 'safari17'],
   minify: true,
   legalComments: 'none',
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: {
+    'process.env.NODE_ENV': '"production"',
+    __PLUGIN_BUILD__: JSON.stringify({ version, commit, builtAt })
+  },
   // The repo tsconfig points jsxImportSource at the host's `orca` module (components panels);
   // an html panel ships its own runtime, so the build pins React's automatic runtime instead.
   tsconfigRaw: { compilerOptions: { jsx: 'react-jsx', jsxImportSource: 'react' } },
