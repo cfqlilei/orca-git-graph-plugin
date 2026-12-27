@@ -2,6 +2,13 @@
 
 本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.10.1] - 2026-12-27
+
+### Changed
+
+- Clarify in the README and marketplace description that the graph requires a custom Orca build. Official Orca 1.4.324 lacks the required Git history and editor diff APIs.
+- Link the four upstream proposals and distinguish the installation minimum from runtime requirements.
+
 ## [0.10.0] - 2026-12-27
 
 ### Added

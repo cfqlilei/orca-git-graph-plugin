@@ -1,7 +1,7 @@
 {
   "name": "orca-git-graph-panel",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Build tooling for the Git Graph Orca plugin (the shipped artifact is panel.html).",
   "scripts": {
     "build": "node build.mjs",

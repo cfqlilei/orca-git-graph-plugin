@@ -1,5 +1,9 @@
 # Git Graph for Orca
 
+> **Requires a custom Orca build.** Official Orca 1.4.324 can install this plugin but cannot
+> load the commit graph. The panel stops before scanning repositories if either required
+> host method is missing. We verified the graph on Orca `1.4.422-cfq.1`.
+
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
 branch topology of every git repository in your workspace, with a change region whose files open
 as diffs in Orca's editor, staging actions on the working tree, a commit box for the staged
@@ -62,25 +66,29 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 
 ## Install
 
-From the mirrored GitHub repository (publisher key `cfqlilei.git-graph-panel`):
+Check your Orca build before installing. The manifest's `engines.orca` minimum of `1.4.286`
+is the installation floor. Loading the graph requires host API 1.13 or later with both
+`git.history` and `editor.openDiff`.
+
+| Feature | Required host support | Upstream PR |
+| --- | --- | --- |
+| Commit graph and history | `git.history` and the Git query APIs | [#53130](https://github.com/stablyai/orca/pull/53130) |
+| File diffs (also required to load the graph) | `editor.openDiff` | [#53727](https://github.com/stablyai/orca/pull/53727) |
+| Fetch, pull and branch actions | `git.fetch` and the Git write APIs | [#54847](https://github.com/stablyai/orca/pull/54847) |
+| Stage, unstage, discard and commit | `git.stage` (API 1.16) and `git.commit` (API 1.17) | [#61314](https://github.com/stablyai/orca/pull/61314) |
+
+The panel hides unsupported write actions. Showing and copying the focused workspace path
+also requires `workspace.readContext` with `includePath` (host API 1.18).
+
+On a compatible build, install `cfqlilei.git-graph-panel` from GitHub:
 
 ```bash
 orca plugin install https://github.com/cfqlilei/orca-git-graph-plugin.git#vX.Y.Z
 ```
 
-Or from the internal Git server:
-
-```bash
-orca plugin install <your-git-host>/orca-git-graph-plugin.git#vX.Y.Z
-```
-
-The plugin runs as a `trusted-worker` plugin, so the first install asks for
-`--approve <fingerprint>` (Orca prints it). Without a version tag Orca installs the newest
-`vX.Y.Z` tag. This release needs Orca 1.4.286 or newer (`engines.orca`): the row actions call the
-host's Git write API, and an older Orca refuses the install. The WIP staging actions additionally
-need host API 1.16; an older host hides them by the `git.stage` capability probe. The focused
-workspace path (the footer path and copying the workspace path) needs host API 1.18 (Orca 1.4.416+
-or a matching fork build); an older host does not provide the path.
+Replace `vX.Y.Z` with a release tag or omit `#vX.Y.Z` for the newest release.
+The first install asks you to approve the `trusted-worker` plugin. Review the requested
+access and follow Orca's `--approve <fingerprint>` prompt.
 
 ## Develop
 

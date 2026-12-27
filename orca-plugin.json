@@ -3,8 +3,8 @@
   "execution": "trusted-worker",
   "id": "git-graph-panel",
   "name": "Git Graph",
-  "version": "0.10.0",
-  "description": "A GitLens-style commit graph panel: multi-repo discovery, branch topology, change list and file diffs opened in Orca's editor, with fetch, pull and branch actions on the workspace root repository, staging (stage, unstage, discard) on every workspace repository, and a commit box with host-generated commit messages.",
+  "version": "0.10.1",
+  "description": "Requires a custom Orca build. Official Orca 1.4.324 can install this plugin but cannot load the graph. The multi-repository commit graph, change list and file diffs require git.history and editor.openDiff (stablyai/orca #53130, #53727). Optional host APIs enable fetch, pull and branch actions on the root repository (#54847), plus staging, unstaging, discarding changes and committing with host-generated messages in any repository (#61314). See the README for host requirements.",
   "engines": {
     "orca": ">=1.4.286"
   },
