@@ -1,11 +1,16 @@
 import { CloudDownload, FolderGit2, GitBranch, RefreshCw, Search } from 'lucide-react'
 import type { ChangeEvent } from 'react'
+import type { RepoInfo } from '../protocol'
+import type { PanelController, PickerRequest } from './controller.mjs'
+import { filterOptions } from '../logic/option-filter.mjs'
 import { SearchSelect } from './SearchSelect'
 
 /** Toolbar props. */
 export interface RepoBarProps {
   locale: string
-  repos: Array<{ key: string; name: string; relPath: string }>
+  repos: RepoInfo[]
+  loadRepoPage: PanelController['loadRepoPage']
+  loadBranchPage: PanelController['loadBranchPage']
   repoKey: string | null
   branches: Array<{ name: string; isHead: boolean }>
   branchFilter: string
@@ -31,7 +36,7 @@ export interface RepoBarProps {
     fetchRootOnly: string
   }
   repoLabelOf: (repo: { name: string; relPath: string }) => string
-  onRepoChange: (key: string) => void
+  onRepoChange: (repo: RepoInfo) => void
   onBranchChange: (branch: string) => void
   onRefresh: () => void
   /** Fetch the workspace root repository. */
@@ -39,17 +44,30 @@ export interface RepoBarProps {
   onSearchChange: (value: string) => void
 }
 
-function branchOptionsOf(branches: Array<{ name: string; isHead: boolean }>, labels: RepoBarProps['labels']) {
-  return [
-    { value: 'HEAD', label: labels.branchCurrent },
-    ...branches.map((branch) => ({
-      value: branch.name,
-      label: branch.isHead ? `${branch.name} · HEAD` : branch.name
-    }))
-  ]
-}
-
 export function RepoBar(props: RepoBarProps) {
+  const current = props.repos.find(repo => repo.key === props.repoKey)
+  const head = { value: 'HEAD', label: props.labels.branchCurrent }
+
+  async function branchPage(request: PickerRequest) {
+    const prefix = filterOptions([head], request.query).length
+    const { selected, ...rest } = request
+    const first = prefix === 1 && request.offset === 0
+    const { branches, total, revision, offset } = await props.loadBranchPage({
+      ...rest,
+      ...(selected && selected !== 'HEAD' ? { selected } : {}),
+      offset: Math.max(0, request.offset - prefix),
+      limit: Math.max(1, request.limit - Number(first))
+    })
+    const items = branches.map(branch => ({
+      value: branch.name, label: branch.isHead ? branch.name + ' · HEAD' : branch.name
+    }))
+    if (first && offset === 0) items.unshift(head)
+    return {
+      items: items.slice(0, request.limit), revision, total: total + prefix,
+      offset: first && offset === 0 ? 0 : offset + prefix
+    }
+  }
+
   /** Picker labels shared by both searchable dropdowns. */
   const pickerLabels = {
     placeholder: props.labels.optionSearchPlaceholder,
@@ -63,19 +81,25 @@ export function RepoBar(props: RepoBarProps) {
         ariaLabel={props.labels.repoSelect}
         value={props.repoKey}
         disabled={props.loading || props.repos.length === 0}
-        options={props.repos.map((repo) => ({ value: repo.key, label: props.repoLabelOf(repo) }))}
+        valueLabel={current ? props.repoLabelOf(current) : ''}
+        loadPage={async request => {
+          const { repos, ...page } = await props.loadRepoPage(request)
+          return { ...page, items: repos.map(repo => ({ value: repo.key, label: props.repoLabelOf(repo), repo })) }
+        }}
         labels={pickerLabels}
-        onChange={(key) => {
-          if (key !== props.repoKey) props.onRepoChange(key)
+        onChange={(key, option) => {
+          if (key !== props.repoKey && option.repo) props.onRepoChange(option.repo)
         }}
       />
       <SearchSelect
+        key={props.repoKey}
         className="branch-picker"
         icon={GitBranch}
         ariaLabel={props.labels.branchSelect}
         value={props.branchFilter}
         disabled={props.loading || (props.branches.length === 0 && !props.hasHead)}
-        options={branchOptionsOf(props.branches, props.labels)}
+        valueLabel={props.branchFilter === 'HEAD' ? head.label : props.branchFilter}
+        loadPage={branchPage}
         labels={pickerLabels}
         onChange={(branch) => props.onBranchChange(branch)}
       />

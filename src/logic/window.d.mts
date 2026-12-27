@@ -16,6 +16,7 @@ export interface WindowBlock {
   raw: number
   /** Visible rows after the search filter. */
   commits: LaneCommit[]
+  branches: import('../state/store.mjs').PanelState['branchList']
 }
 
 export declare function windowStartOf(blocks: WindowBlock[]): number

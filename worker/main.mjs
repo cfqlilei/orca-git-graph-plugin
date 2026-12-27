@@ -14,7 +14,7 @@
 // on the addressed repository, the focused workspace path from `workspace.readContext` with
 // `includePath` (host API 1.18), and file diffs open through the host's editor action, so local,
 // SSH and paired workspaces share one path.
-import { projectCommitFiles, projectHistory, projectRefs, projectRepos, projectStatus } from './host-project.mjs'
+import { projectCommitFiles, projectHistory, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
 const PAGE_DEFAULT_LIMIT = 50
@@ -25,8 +25,7 @@ export const GIT_CAPABILITY_METHOD = 'git.history'
 /** The host method that opens a file diff in an editor tab (DP-20261130-04 REQ-004). */
 export const OPEN_DIFF_CAPABILITY_METHOD = 'editor.openDiff'
 
-/** Host API minor the read surface needs: `git.history` plus `editor.openDiff`. */
-export const REQUIRED_HOST_API_MINOR = 13
+export const REQUIRED_HOST_API_MINOR = 19
 
 /** Host API minor that adds `includePath` to `workspace.readContext`. */
 export const WORKSPACE_PATH_API_MINOR = 18
@@ -118,6 +117,9 @@ export default async function activate(orca) {
   orca.panels.handle('ping', async () => ({
     ok:
       orca.host.has(GIT_CAPABILITY_METHOD) &&
+      orca.host.has('git.repoPage') &&
+      orca.host.has('git.branchPage') &&
+      orca.host.has('git.graphContext') &&
       orca.host.has(OPEN_DIFF_CAPABILITY_METHOD) &&
       orca.api.minor >= REQUIRED_HOST_API_MINOR,
     // The write surface arrived after the reads: a host can offer the panel without it.
@@ -150,22 +152,30 @@ export default async function activate(orca) {
     }
   }
 
-  // Repository discovery: the host scans the workspace and reports root-relative rows (REQ-005).
+  function pageParams(input) {
+    return {
+      workspaceId: workspaceOf(input),
+      offset: input.offset,
+      limit: input.limit,
+      query: input.query,
+      ...(input.selected !== undefined ? { selected: input.selected } : {}),
+      ...(input.revision !== undefined ? { revision: input.revision } : {})
+    }
+  }
+
   orca.panels.handle('repos.scan', async (input) => {
-    return projectRepos(await orca.host.call('git.workspaceRepos', { workspaceId: workspaceOf(input) }))
+    const { items, offset, total, revision } = await orca.host.call('git.repoPage', {
+      ...pageParams(input),
+      ...(input.locale === 'zh' ? { locale: 'zh' } : {})
+    })
+    return { ...projectRepos({ repos: items, revision }), offset, total }
   })
 
-  // Branch and tag list: the host status supplies the current branch name (isHead); the same
-  // git.refs answer also projects the pushed/worktree facts the refs badge status icons read, so the
-  // host calls stay exactly git.refs + git.status.
   orca.panels.handle('branches.list', async (input) => {
-    const workspaceId = workspaceOf(input)
-    const repo = repoOf(input)
-    const [refs, status] = await Promise.all([
-      orca.host.call('git.refs', { workspaceId, repo }),
-      orca.host.call('git.status', { workspaceId, repo })
-    ])
-    return projectRefs(refs, status.branch ?? '', status.upstream)
+    const { items, offset, total, revision } = await orca.host.call('git.branchPage', {
+      ...pageParams(input), repo: repoOf(input)
+    })
+    return { branches: items, offset, total, revision }
   })
 
   // Commit graph paged load: one host history page, then the worker's own search filter and cursor.
@@ -174,11 +184,6 @@ export default async function activate(orca) {
     const repo = repoOf(input)
     const cursor = typeof input.cursor === 'number' && input.cursor > 0 ? input.cursor : 0
     const limit = typeof input.limit === 'number' && input.limit > 0 ? input.limit : PAGE_DEFAULT_LIMIT
-    const [repos, refs] = await Promise.all([
-      orca.host.call('git.workspaceRepos', { workspaceId }),
-      orca.host.call('git.refs', { workspaceId, repo })
-    ])
-    const branch = repos.repos.find((row) => row.relPath === repo)?.branch ?? ''
     const history = await orca.host.call('git.history', {
       workspaceId,
       repo,
@@ -189,7 +194,11 @@ export default async function activate(orca) {
       ...(input.includeStatistics === true ? { includeStatistics: true } : {}),
       ...(cursor > 0 ? { skip: cursor } : {})
     })
-    return projectHistory(history, { refs, repos, repo, branch, cursor, search: input.search })
+    const context = await orca.host.call('git.graphContext', {
+      workspaceId, repo, shas: history.commits.map(commit => commit.sha), reuseSnapshot: cursor > 0,
+      ...(input.branch !== undefined ? { branch: input.branch } : {})
+    })
+    return projectHistory(history, { ...context, cursor, search: input.search })
   })
 
   // Commit file list: commits via the host commit comparison; 'WIP' reads the working-tree status.

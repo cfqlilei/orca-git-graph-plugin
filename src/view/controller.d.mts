@@ -37,10 +37,26 @@ export interface SwitchPrecheckOutcome {
   reason: string
 }
 
+export interface PickerRequest {
+  offset: number
+  limit: number
+  query: string
+  selected?: string
+  revision?: string
+}
+
+interface PickerPage {
+  total: number
+  offset: number
+  revision: string
+}
+
 /** Controller actions the view layer binds to. */
 export interface PanelController {
   loadAll(): Promise<void>
-  switchRepo(key: string): Promise<void>
+  loadRepoPage(request: PickerRequest): Promise<PickerPage & { repos: import('../protocol').RepoInfo[] }>
+  loadBranchPage(request: PickerRequest): Promise<PickerPage & { branches: import('../state/store.mjs').PanelState['branchList'] }>
+  switchRepo(key: string, repo: import('../protocol').RepoInfo): Promise<void>
   switchBranch(branch: string): Promise<void>
   /** Scroll near the bottom: append one older block (guard: idle direction and remaining history). */
   loadOlderBlock(): Promise<void>

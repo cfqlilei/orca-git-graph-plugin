@@ -14,8 +14,6 @@ export interface RepoInfo {
   branch: string | null
   /** HEAD commit sha; null for an empty repository. */
   head: string | null
-  /** Whether it is a submodule (.git is a gitfile into the parent's .git/modules/). */
-  isSubmodule: boolean
 }
 
 /** Commit row (graph.load output; lanes are computed by pure panel-side functions, not shipped). */

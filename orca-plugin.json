@@ -4,7 +4,7 @@
   "id": "git-graph-panel",
   "name": "Git Graph",
   "version": "0.10.1",
-  "description": "Requires a custom Orca build. Official Orca 1.4.324 can install this plugin but cannot load the graph. The multi-repository commit graph, change list and file diffs require git.history and editor.openDiff (stablyai/orca #53130, #53727). Optional host APIs enable fetch, pull and branch actions on the root repository (#54847), plus staging, unstaging, discarding changes and committing with host-generated messages in any repository (#61314). See the README for host requirements.",
+  "description": "Requires a custom Orca build. Official Orca 1.4.324 can install this plugin but cannot load the graph. The multi-repository commit graph, change list and file diffs require host API 1.19 with git.repoPage, git.branchPage, git.graphContext, git.history and editor.openDiff (stablyai/orca #53130, #53727). Optional host APIs enable fetch, pull and branch actions on the root repository (#54847), plus staging, unstaging, discarding changes and committing with host-generated messages in any repository (#61314). See the README for host requirements.",
   "engines": {
     "orca": ">=1.4.286"
   },

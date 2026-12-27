@@ -55,7 +55,7 @@ export interface PanelState {
   remoteUrl: string | null
   /** Repository key the remoteUrl belongs to (null before the first remote read). */
   remoteRepoKey: string | null
-  repos: Array<{ key: string; name: string; relPath: string; branch: string | null; head: string | null; isSubmodule: boolean }>
+  repos: import('../protocol').RepoInfo[]
   repoKey: string | null
   branchList: Array<{ name: string; sha: string; isHead: boolean; pushed: boolean; worktree: boolean }>
   upstreamSha: string | null

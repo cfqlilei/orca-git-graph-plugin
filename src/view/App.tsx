@@ -511,7 +511,10 @@ export function App(props: AppProps) {
   return (
     <div className="panel">
       <RepoBar
+        key={state.workspaceId}
         locale={locale}
+        loadRepoPage={controller.loadRepoPage}
+        loadBranchPage={controller.loadBranchPage}
         repos={state.repos}
         repoKey={state.repoKey}
         branches={state.branchList}
@@ -534,7 +537,7 @@ export function App(props: AppProps) {
           writeUnsupported: t.ui.writeUnsupported
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
-        onRepoChange={(key) => void controller.switchRepo(key)}
+        onRepoChange={(repo) => void controller.switchRepo(repo.key, repo)}
         onBranchChange={(branch) => void controller.switchBranch(branch)}
         onRefresh={() => void controller.loadAll()}
         fetchEnabled={state.writeSupported}

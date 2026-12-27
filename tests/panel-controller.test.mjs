@@ -61,7 +61,7 @@ function workspaceAnswers() {
       repos: [{ key: '', name: `repo-${input.workspaceId}`, relPath: '', branch: 'main', head: `commit-${input.workspaceId}`, isSubmodule: false }],
       revision: 'r'
     }),
-    'branches.list': (input) => ({
+    graphContext: (input) => ({
       branches: [{ name: 'main', sha: `commit-${input.workspaceId}`, isHead: true }, { name: 'feature', sha: `commit-${input.workspaceId}`, isHead: false }],
       tags: []
     }),
@@ -88,7 +88,7 @@ function sharedHeadAnswers(overrides = {}) {
       repos: [{ key: '', name: `repo-${input.workspaceId}`, relPath: '', branch: 'main', head: 'shared-sha', isSubmodule: false }],
       revision: 'r'
     }),
-    'branches.list': () => ({
+    graphContext: () => ({
       branches: [{ name: 'main', sha: 'shared-sha', isHead: true }],
       tags: []
     }),
@@ -123,10 +123,12 @@ function harness(options = {}) {
       if (answer instanceof Error) {
         throw answer
       }
-      if (typeof answer === 'function') {
-        return answer(input)
+      const data = typeof answer === 'function' ? await answer(input) : answer ?? {}
+      if (name === 'graph.load') {
+        const context = options.answers?.graphContext
+        return { ...(typeof context === 'function' ? context(input) : context), ...data }
       }
-      return answer ?? {}
+      return data
     },
     async loadGraph(input) {
       return api.request('graph.load', input)
@@ -188,7 +190,7 @@ function baseAnswers(overrides = {}) {
     'workspace.location': () => ({ path: '/ws/focused' }),
     'repo.remote': (input) => ({ remotes: [{ name: 'origin', url: `git@${input.workspaceId}` }] }),
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h1', isSubmodule: false }], revision: 'r' },
-    'branches.list': {
+    graphContext: {
       branches: [{ name: 'main', sha: 'h1', isHead: true }],
       tags: []
     },
@@ -242,7 +244,7 @@ test('TC-008-1 正常：loadAll 读上下文 → ping → 扫仓 → 默认根�
   assert.equal(state.commits.length, 1)
   assert.equal(state.selectedSha, 'h1', '默认选中 HEAD 行')
   const names = h.api.calls.map((call) => call.name)
-  assert.deepEqual(names.slice(0, 6), ['workspace.location', 'ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'])
+  assert.deepEqual(names.slice(0, 5), ['workspace.location', 'ping', 'repos.scan', 'graph.load', 'wip.status'])
   const files = h.api.calls.find((call) => call.name === 'commit.files')
   assert.deepEqual(files.input, { workspaceId: 'ws-1', repoKey: '', sha: 'h1' })
   assert.equal(h.getState().files.status, 'ready')
@@ -279,7 +281,7 @@ test('TC-008-1 附：空仓清空选择并保持空态；默认选根仓而非�
     answers: baseAnswers({
       'repos.scan': { repos: [{ key: 'sub', name: 'sub', relPath: 'sub', branch: 'main', head: null, isSubmodule: false }], revision: 'r' },
       'graph.load': { commits: [], nextCursor: null, revision: 'r' },
-      'branches.list': { branches: [], tags: [] }
+      graphContext: { branches: [], tags: [] }
     })
   })
   await empty.controller.loadAll()
@@ -303,7 +305,7 @@ test('TC-008-1 附：WIP 可见时默认选中 WIP 行且复用 wip.status 不�
 test('TC-003 切换同名分支时完整历史和真实 HEAD 均不变', async () => {
   const branches = [{ name: 'main', sha: 'h1', isHead: true }, { name: 'all', sha: 'a1' }, { name: 'current', sha: 'c1' }]
   const h = harness({ answers: baseAnswers({
-    'branches.list': { branches },
+    graphContext: { branches },
     'graph.load': { commits: [row('a1'), row('h1'), row('c1')], nextCursor: null }
   }) })
   await h.controller.loadAll()
@@ -394,7 +396,7 @@ test('TC-008-2 附：切分支锚定筛选并重置会话；切仓库重置分�
 
 test('TC-006 WIP 保持真实归属，手动切主线清空搜索并选中真实提交', async () => {
   const h = harness({ answers: baseAnswers({
-    'branches.list': { branches: [{ name: 'main', sha: 'h1', isHead: true }, { name: 'feature', sha: 'f1' }] },
+    graphContext: { branches: [{ name: 'main', sha: 'h1', isHead: true }, { name: 'feature', sha: 'f1' }] },
     'graph.load': { commits: [row('h1', 'h0'), row('f1', 'h0'), row('h0')], nextCursor: null },
     'wip.status': wipWithFile()
   }) })
@@ -430,7 +432,7 @@ test('TC-007 跨千条定位，回首页后可追加至最后一页且种子与�
   let tip = 'c1077'
   const h = harness({ answers: baseAnswers({
     'repos.scan': { repos: [{ key: '', relPath: '', head: 'c0' }] },
-    'branches.list': () => ({ branches: [{ name: 'work/b', sha: tip }] }),
+    graphContext: () => ({ branches: [{ name: 'work/b', sha: tip }] }),
     'graph.load': ({ cursor, limit }) => ({
       commits: commits.slice(cursor, cursor + limit),
       nextCursor: cursor + limit < commits.length ? cursor + limit : null
@@ -474,7 +476,7 @@ test('TC-007 跨千条定位，回首页后可追加至最后一页且种子与�
 test('TC-007 已删除分支、缺失提交和停滞游标明确报错并清空旧详情', async () => {
   for (const [branches, nextCursor] of [[[], null], [[{ name: 'b', sha: 'missing' }], null], [[{ name: 'b', sha: 'missing' }], 0]]) {
     const h = harness({ answers: baseAnswers({
-      'branches.list': { branches },
+      graphContext: { branches },
       'graph.load': { commits: [row('h1')], nextCursor }
     }) })
     await h.controller.loadAll()
@@ -491,7 +493,7 @@ test('TC-007 已删除分支、缺失提交和停滞游标明确报错并清空�
 test('TC-009 主线定位期间再次切换，丢弃旧分支的后续页', async () => {
   let finish
   const h = harness({ answers: baseAnswers({
-    'branches.list': { branches: [{ name: 'b', sha: 'tip' }] },
+    graphContext: { branches: [{ name: 'b', sha: 'tip' }] },
     'graph.load': ({ cursor }) => cursor === 0
       ? { commits: [row('h1')], nextCursor: 200 }
       : new Promise(resolve => { finish = resolve })
@@ -618,7 +620,7 @@ test('TC-003-2 边界：含 WIP 的空块裁顶后种子纳入 WIP 父边；空�
   const h = harness({
     answers: baseAnswers({
       'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'h-missing', isSubmodule: false }], revision: 'r' },
-      'branches.list': { branches: [{ name: 'main', sha: 'h-missing', isHead: true }], tags: [] },
+      graphContext: { branches: [{ name: 'main', sha: 'h-missing', isHead: true }], tags: [] },
       'wip.status': {
         files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
         summary: { add: 0, mod: 1, del: 0 }
@@ -715,7 +717,7 @@ test('D-08 异常：裁顶后窗口带种子布局；窗口不含最新块时不
   const h = harness({
     answers: baseAnswers({
       'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'm0', isSubmodule: false }], revision: 'r' },
-      'branches.list': { branches: [{ name: 'main', sha: 'm0', isHead: true }], tags: [] },
+      graphContext: { branches: [{ name: 'main', sha: 'm0', isHead: true }], tags: [] },
       'wip.status': {
         files: [{ path: 'a.txt', staged: null, unstaged: 'M', untracked: false }],
         summary: { add: 0, mod: 1, del: 0 }
@@ -960,7 +962,7 @@ test('TC-012-3 异常：统计重拉失败复位忙碌位、报错并保持窗�
 function endlessWithHeadAnswers() {
   return baseAnswers({
     'repos.scan': { repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head: 'c0', isSubmodule: false }], revision: 'r' },
-    'branches.list': { branches: [{ name: 'main', sha: 'c0', isHead: true }], tags: [] },
+    graphContext: { branches: [{ name: 'main', sha: 'c0', isHead: true }], tags: [] },
     'graph.load': endlessAnswers()
   })
 }
@@ -1307,7 +1309,7 @@ test('TC-002-5 边界：fitColumn 已有覆盖时还原预设宽度（删除覆�
 test('TC-004-1 正常：fitColumn refs 计入当前页最大图标宽', async () => {
   const h = harness({
     answers: baseAnswers({
-      'branches.list': {
+      graphContext: {
         branches: [{ name: 'main', sha: 'h1', isHead: true, pushed: true, worktree: true }],
         tags: []
       }
@@ -1349,8 +1351,8 @@ test('TC-201-1 正常：切换工作区自动跟随并重载新工作区的根�
   assert.deepEqual(state.files.files.map((file) => file.path), ['ws-2.txt'], '下区来自新工作区')
   const switched = h.api.calls.slice(before)
   assert.deepEqual(
-    switched.map((call) => call.name).slice(0, 6),
-    ['workspace.location', 'ping', 'repos.scan', 'branches.list', 'graph.load', 'wip.status'],
+    switched.map((call) => call.name).slice(0, 5),
+    ['workspace.location', 'ping', 'repos.scan', 'graph.load', 'wip.status'],
     '切换后从工作区路径与能力探针开始重载'
   )
   for (const call of switched.filter((item) => item.name !== 'workspace.location')) {
@@ -2584,7 +2586,7 @@ test('TC-022-1 正常：提交成功后整页重载并选中新 HEAD', async () 
         repos: [{ key: '', name: 'repo', relPath: '', branch: 'main', head, isSubmodule: false }],
         revision: 'r'
       }),
-      'branches.list': () => ({ branches: [{ name: 'main', sha: head, isHead: true }], tags: [] }),
+      graphContext: () => ({ branches: [{ name: 'main', sha: head, isHead: true }], tags: [] }),
       'graph.load': () => ({ commits: [row(head)], nextCursor: null, revision: 'r' }),
       'wip.status': () => wip,
       'files.stage': { ok: true },
@@ -2678,7 +2680,7 @@ test('TC-003-3 异常：storage 写失败保留内存比例并给出偏好提示
 test('TC-010 loaded upstream flows into clipped window layout seeds', async () => {
   const h = harness({
     answers: baseAnswers({
-      'branches.list': { branches: [], tags: [], upstreamSha: 'tracked' },
+      graphContext: { branches: [], tags: [], upstreamSha: 'tracked' },
       'graph.load': ({ cursor }) => ({
         commits: cursor === 0 ? [row('h1', 'first', 'tracked')] : [row('c' + cursor)],
         nextCursor: cursor < 1000 ? cursor + 200 : null,
@@ -2695,7 +2697,7 @@ test('TC-010 loaded upstream flows into clipped window layout seeds', async () =
 test('TC-009 搜索先于主线定位返回时，旧定位结果不再覆盖搜索窗口', async () => {
   let finish
   const h = harness({ answers: baseAnswers({
-    'branches.list': { branches: [{ name: 'b', sha: 'tip' }] },
+    graphContext: { branches: [{ name: 'b', sha: 'tip' }] },
     'graph.load': ({ cursor, search }) => {
       if (search) return { commits: [row('found')], nextCursor: null }
       if (!cursor) return { commits: [row('h1')], nextCursor: 200 }
@@ -2723,7 +2725,7 @@ test('TC-009 刷新发现主线删除时不沿用旧提交详情', async () => {
   await h.controller.loadAll()
   await h.controller.switchBranch('main')
   assert.equal(h.getState().selectedSha, 'h1')
-  answers['branches.list'] = { branches: [] }
+  answers.graphContext = { branches: [] }
   await h.controller.loadAll()
   assert.equal(h.getState().error?.kind, 'readFailed')
   assert.equal(h.getState().selectedSha, null)
@@ -2836,4 +2838,13 @@ test('TC-003-3 异常：wip.status 抛错返回失败文本；会话切换后丢
   await flush()
   releaseStatus({ files: [], summary: { add: 0, mod: 0, del: 0 } })
   assert.deepEqual(await pending, { ok: false, reason: '' }, '会话切换后预检结果作废')
+})
+
+test('首次只取定位仓库，未展开选择器不加载分支列表', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  assert.equal(h.api.calls.find(call => call.name === 'repos.scan').input.limit, 1)
+  assert.equal(h.api.calls.some(call => call.name === 'branches.list'), false)
+  await h.controller.loadBranchPage({ offset: 200, limit: 10, query: 'feat' })
+  assert.deepEqual(h.api.calls.at(-1).input, { workspaceId: 'ws-1', repoKey: '', offset: 200, limit: 10, query: 'feat' })
 })

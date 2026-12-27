@@ -155,7 +155,7 @@ test('TC-014-1 正常：branchSwitch 重置搜索/选中/高亮/下区，保留�
   const dirty = run([
     { type: 'repoLoaded', repoKey: '', branchList },
     { type: 'setColWidth', colId: 'refs', width: 200 },
-    { type: 'windowLoaded', blocks: [{ start: 0, raw: 200, commits: [{ sha: 'h1', parents: [] }] }], commits: [{ sha: 'h1', parents: [] }], hasMoreOlder: false, windowSeed: null },
+    { type: 'windowLoaded', blocks: [{ start: 0, raw: 200, branches: branchList, commits: [{ sha: 'h1', parents: [] }] }], commits: [{ sha: 'h1', parents: [] }], hasMoreOlder: false, windowSeed: null },
     { type: 'searchInput', value: 'abc' },
     { type: 'selectRow', sha: 'h1' },
     { type: 'toggleRefsExpand', sha: 'h1' },

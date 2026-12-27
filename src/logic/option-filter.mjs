@@ -1,6 +1,3 @@
-// Searchable picker filter (DP-20261201-03 REQ-003): the branch and repository dropdowns hold their
-// full option lists in the panel state, so filtering is one local, pure computation shared by both.
-
 /**
  * Filter picker options by a free-text query: the query is trimmed and compared lower-case against
  * each option's label or value (containment); an empty query keeps every option in render order.

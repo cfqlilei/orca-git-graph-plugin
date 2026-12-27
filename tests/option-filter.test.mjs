@@ -1,6 +1,3 @@
-// TC-015 picker filter (DP-20261201-03 REQ-003): the branch and repository pickers filter their
-// already-loaded option lists locally, over the label or the value, case-insensitively, keeping
-// the render order (the lists are fully in the panel state, so no request is involved).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { filterOptions } from '../src/logic/option-filter.mjs'

@@ -1,12 +1,6 @@
 // Host git answers → panel protocol shapes (P4: the six panel handlers are thin projections over
 // `host.call('git.*')`). Pure functions: no git, no fs, no host (TC-004).
 
-/** Host ref categories that name a branch (the local-branch list source). */
-const BRANCH_CATEGORY = 'branches'
-
-/** Host ref category naming a remote-tracking branch. */
-const REMOTE_CATEGORY = 'remote branches'
-
 /** Host status word → the single letter the panel shows (git name-status style). */
 const STATUS_LETTER = {
   added: 'A',
@@ -77,16 +71,6 @@ export function projectRepos(answer) {
   return { repos, revision: answer.revision }
 }
 
-/** The checked-out branch of one repository ('' when detached), from the repos answer. */
-function branchOfRepo(reposAnswer, repo) {
-  return reposAnswer.repos.find((row) => row.relPath === repo)?.branch ?? ''
-}
-
-/** Tag names of one refs answer. */
-function tagsOf(refsAnswer) {
-  return refsAnswer.refs.filter((ref) => ref.category === 'tags').map((ref) => ref.name)
-}
-
 /**
  * Search matcher over the host history page: fields AND together, case and regex toggles apply.
  * @param {{text: string, caseSensitive?: boolean, fields?: Array<'message'|'author'>, regex?: boolean}} search
@@ -129,12 +113,11 @@ export function filterCommits(commits, search) {
  * graph.load projection: host history → CommitRow page. Cursor advances by the raw page length,
  * so a locally filtered page never rewinds paging; `hasMore` stays the host's own answer.
  * @param {{commits: Array, hasMore: boolean}} history host git.history answer
- * @param {{refs: {refs: Array}, repos: {repos: Array}, repo: string, cursor: number, search?: object}} context
+ * @param {{branch: string, head: string|null, tags: string[], branches: Array, upstreamSha: string|null, cursor: number, search?: object}} context
  * @returns {{commits: Array, nextCursor: number|null, revision: string|null}}
  */
 export function projectHistory(history, context) {
-  const branch = branchOfRepo(context.repos, context.repo)
-  const tags = tagsOf(context.refs)
+  const { branch, tags, branches, upstreamSha } = context
   const rows = filterCommits(history.commits, context.search).map((commit) => ({
     sha: commit.sha,
     parents: commit.parents,
@@ -148,61 +131,10 @@ export function projectHistory(history, context) {
   return {
     commits: rows,
     nextCursor: history.hasMore ? context.cursor + history.commits.length : null,
-    revision: context.repos.repos.find((row) => row.relPath === context.repo)?.head ?? null
+    revision: context.head,
+    branches,
+    upstreamSha
   }
-}
-
-/**
- * Whether one remote-tracking ref marks this branch tip as pushed: the ref name is
- * `<single-segment remote>/<branch>` and it points at the same commit. A remote name carrying '/'
- * (e.g. `team/origin/main`) does not match, so an ambiguous match never claims a push.
- * @param {{name: string, revision: string|null}} remoteRef host remote-tracking ref
- * @param {{name: string, revision: string|null}} branchRef local branch ref
- * @returns {boolean}
- */
-function isPushedToRemote(remoteRef, branchRef) {
-  const suffix = `/${branchRef.name}`
-  if (!remoteRef.name.endsWith(suffix)) {
-    return false
-  }
-  const prefix = remoteRef.name.slice(0, -suffix.length)
-  return prefix !== '' && !prefix.includes('/') && remoteRef.revision === branchRef.revision
-}
-
-/**
- * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries the fields the refs
- * badge consumes: its name, tip sha, checked-out flag, whether a same-named remote-tracking ref
- * carries the same tip (the pushed icon) and whether a worktree checks it out (the folder icon).
- * The host reports a flag, never the checkout's path, so the panel cannot learn where it lives.
- * @param {{refs: Array}} refsAnswer host git.refs answer
- * @param {string} branch the checked-out branch ('' when detached)
- * @param {{hasUpstream: boolean, upstreamName: string|null}|null} upstream
- * @returns {{branches: Array, tags: Array, upstreamSha: string|null}}
- */
-export function projectRefs(refsAnswer, branch, upstream) {
-  const branches = []
-  const tags = []
-  const remoteRefs = refsAnswer.refs.filter((ref) => ref.category === REMOTE_CATEGORY)
-  for (const ref of refsAnswer.refs) {
-    if (ref.category === 'tags') {
-      tags.push({ name: ref.name, sha: ref.revision })
-      continue
-    }
-    if (ref.category !== BRANCH_CATEGORY) {
-      continue
-    }
-    branches.push({
-      name: ref.name,
-      sha: ref.revision,
-      isHead: ref.name === branch,
-      pushed: remoteRefs.some((remote) => isPushedToRemote(remote, ref)),
-      worktree: ref.worktree === true
-    })
-  }
-  const upstreamSha = branch && upstream?.hasUpstream && upstream.upstreamName
-    ? remoteRefs.find(ref => ref.name === upstream.upstreamName)?.revision ?? null
-    : null
-  return { branches, tags, upstreamSha }
 }
 
 /**

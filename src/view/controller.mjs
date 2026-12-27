@@ -144,7 +144,7 @@ export function createController(ports) {
    * @returns {{start: number, raw: number, commits: Array}}
    */
   function blockOf(result, cursor) {
-    return { start: cursor, raw: rawOf(result, cursor), commits: result.commits }
+    return { start: cursor, raw: rawOf(result, cursor), commits: result.commits, branches: result.branches }
   }
 
   /** Visible rows of a whole window (the render input). */
@@ -204,6 +204,7 @@ export function createController(ports) {
       workspaceId: state.workspaceId,
       repoKey: state.repoKey,
       cursor,
+      branch: state.branchFilter,
       limit: BLOCK_ROWS,
       includeStatistics: state.visibleColumns.changes,
       search: searchParamOf(compiled)
@@ -345,13 +346,12 @@ export function createController(ports) {
 
   async function loadRepo(key, gen, manual = false) {
     const state = getState()
-    const [branchesResult, graphResult, wipResult] = await Promise.all([
-      api.request('branches.list', { workspaceId: state.workspaceId, repoKey: key }),
+    const [graphResult, wipResult] = await Promise.all([
       api.request('graph.load', graphInput(0)),
       api.request('wip.status', { workspaceId: state.workspaceId, repoKey: key })
     ])
     if (stale(gen)) return
-    dispatch({ type: 'repoLoaded', repoKey: key, branchList: branchesResult.branches, upstreamSha: branchesResult.upstreamSha })
+    dispatch({ type: 'repoLoaded', repoKey: key, branchList: graphResult.branches, upstreamSha: graphResult.upstreamSha })
     dispatch({ type: 'wipLoaded', wip: wipResult })
     const latest = getState()
     const head = headShaOf(latest)
@@ -494,7 +494,7 @@ export function createController(ports) {
         stage: ping?.stage === true,
         commit: ping?.commit === true
       })
-      const scan = await api.request('repos.scan', { workspaceId: context.workspaceId })
+      const scan = await loadRepoPage({ offset: 0, limit: 1, query: '', selected: getState().repoKey ?? '' })
       if (stale(gen)) {
         return
       }
@@ -1046,10 +1046,23 @@ export function createController(ports) {
     }
   }
 
+  function loadRepoPage(page) {
+    return api.request('repos.scan', {
+      ...page, workspaceId: getState().workspaceId,
+      ...(locale().toLowerCase().startsWith('zh') ? { locale: 'zh' } : {})
+    })
+  }
+
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll,
-    switchRepo(key) {
+    loadRepoPage,
+    loadBranchPage(page) {
+      const { workspaceId, repoKey } = getState()
+      return api.request('branches.list', { ...page, workspaceId, repoKey })
+    },
+    switchRepo(key, repo) {
+      if (repo) dispatch({ type: 'reposLoaded', repos: [repo] })
       return changeView({ type: 'repoSwitch', repoKey: key })
     },
     async switchBranch(branch) {

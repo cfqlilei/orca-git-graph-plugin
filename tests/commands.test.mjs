@@ -196,7 +196,7 @@ test('TC-006-1 正常：wip.status 合并 staged/unstaged/untracked 并聚合文
   assert.deepEqual(status.lineStats, { insertions: 3, deletions: 1 })
 })
 
-test('TC-006-1 正常：branches.list 返回分支/tag，分支项含 pushed 与 worktree', async () => {
+test('TC-006-1 正常：branches.list 返回分支，图页返回标签装饰，分支项含 pushed 与 worktree', async () => {
   const root = await tmpRoot()
   // origin baseline + clone one ahead and one behind
   const origin = await initRepo(join(root, 'origin'))
@@ -208,16 +208,15 @@ test('TC-006-1 正常：branches.list 返回分支/tag，分支项含 pushed 与
   await exec('git', ['fetch', 'origin'], { cwd: clone, env: { ...process.env, ...GIT_ENV } })
   await git(clone, 'tag', 'v1.0.0')
   const { call } = await handlersFor(clone)
-  const { branches, tags } = await call('branches.list', { repoKey: '' })
+  const { branches } = await call('branches.list', { repoKey: '', offset: 0, limit: 10, query: '' })
   const mainBranch = branches.find((b) => b.name === 'main')
   assert.ok(mainBranch, '应含 main 分支')
   assert.deepEqual(Object.keys(mainBranch).sort(), ['isHead', 'name', 'pushed', 'sha', 'worktree'])
   assert.equal(mainBranch.isHead, true)
   assert.equal(mainBranch.pushed, false, 'clone 领先 origin/main 一个提交，尖端不一致即未推送')
   assert.equal(mainBranch.worktree, true, '当前工作区检出了该分支')
-  assert.equal(tags.length, 1)
-  assert.equal(tags[0].name, 'v1.0.0')
-  assert.match(tags[0].sha, /^[0-9a-f]{40}$/)
+  const { commits } = await call('graph.load', { repoKey: '' })
+  assert.ok(commits.find(row => row.sha === mainBranch.sha).refs.includes('tag: v1.0.0'))
 })
 
 test('TC-006-2 边界：空仓（零提交）graph.load 返回空页不报错', async () => {

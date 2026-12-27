@@ -1,3 +1,4 @@
+import { projectRefs } from './host-fixture.mjs'
 // TC-004 projection part: host git answers projected into the panel protocol shapes.
 // Target: worker/host-project.mjs (pure functions; no git, no fs)
 import { test } from 'node:test'
@@ -6,7 +7,6 @@ import {
   filterCommits,
   projectCommitFiles,
   projectHistory,
-  projectRefs,
   projectRepos,
   projectStatus
 } from '../worker/host-project.mjs'
@@ -66,9 +66,7 @@ test('TC-004-1 正常：repos 投影保留 relPath 作为 repoKey，不暴露绝
 
 test('TC-004-1 正常：history 投影取 refs 列表重建 HEAD 箭头与 tag 前缀装饰', () => {
   const page = projectHistory(historyAnswer(), {
-    refs: refsAnswer(),
-    repos: reposAnswer(),
-    repo: '',
+    tags: ['v1'], head: SHA2, branch: 'main', branches: [], upstreamSha: null,
     cursor: 0
   })
   assert.equal(page.commits.length, 2)
@@ -92,9 +90,7 @@ test('TC-004-1 正常：history 投影取 refs 列表重建 HEAD 箭头与 tag �
 
 test('TC-004-2 边界：hasMore 时 nextCursor 按已消费的原始行数推进（搜索过滤不吞行）', () => {
   const page = projectHistory(historyAnswer(true), {
-    refs: refsAnswer(),
-    repos: reposAnswer(),
-    repo: '',
+    tags: ['v1'], head: SHA2, branch: 'main', branches: [], upstreamSha: null,
     cursor: 100,
     search: { text: 'first', caseSensitive: false, fields: ['message'], regex: false }
   })
@@ -301,9 +297,7 @@ test('TC-004-2 边界：空仓历史（零提交）投影为空页，revision �
   const page = projectHistory(
     { commits: [], hasMore: false },
     {
-      refs: { refs: [] },
-      repos: { repos: [{ relPath: '', name: 'empty', branch: 'main', head: null }], revision: '' },
-      repo: '',
+      tags: [], head: null, branch: 'main', branches: [], upstreamSha: null,
       cursor: 0
     }
   )

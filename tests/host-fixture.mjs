@@ -1,9 +1,10 @@
-// Test-only stand-ins for the host git methods and workspace context (host API minor 18), shared
+// Test-only stand-ins for the host git methods and workspace context (host API minor 19), shared
 // by the worker tests (canned answers) and the panel suites (answers computed from a real temp git
 // repo). Production code never imports this file: it exists so no test needs the worker to run git
 // itself.
 import { readdir, rm, stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { repoOptionLabel } from '../src/i18n.mjs'
 import { git } from './helpers.mjs'
 
 /**
@@ -374,6 +375,25 @@ async function workspaceReposOf(root) {
  */
 export function createGitBackedHost(root) {
   const calls = []
+  function pageOf(rows, params, key) {
+    const query = params.query.trim().toLowerCase()
+    const matches = rows.filter(item => {
+      const label = 'relPath' in item
+        ? repoOptionLabel(params.locale, item.name, item.relPath)
+        : item.name + (item.isHead ? ' · HEAD' : '')
+      return key(item).toLowerCase().includes(query) || label.toLowerCase().includes(query)
+    })
+    const position = matches.findIndex(item => key(item) === params.selected)
+    const offset = position < 0 ? params.offset : Math.max(0, position - Math.floor(params.limit / 3))
+    return { items: matches.slice(offset, offset + params.limit), total: matches.length, offset, revision: 'r' }
+  }
+
+  async function contextOf(params) {
+    const path = join(root, params.repo)
+    const [refs, status] = await Promise.all([refsOf(path), statusOf(path)])
+    return { head: status.head, branch: status.branch ?? '', ...projectRefs(refs, status.branch, status.upstream) }
+  }
+
   const answers = {
     'workspace.readContext': (params) => ({
       workspaceId: 'ws-visual',
@@ -383,9 +403,17 @@ export function createGitBackedHost(root) {
       ...(params?.includePath === true ? { path: root } : {})
     }),
     'git.remotes': () => ({ remotes: [{ name: 'origin', url: 'git@example.com:acme/fixture.git' }] }),
-    'git.workspaceRepos': () => workspaceReposOf(root),
+    'git.repoPage': async params => pageOf((await workspaceReposOf(root)).repos, params, item => item.relPath),
+    'git.branchPage': async params => pageOf((await contextOf(params)).branches, params, item => item.name),
+    'git.graphContext': async params => {
+      const context = await contextOf(params)
+      return {
+        ...context,
+        tags: context.tags.filter(tag => params.shas.includes(tag.sha)).map(tag => tag.name),
+        branches: context.branches.filter(item => item.isHead || item.name === params.branch || params.shas.includes(item.sha))
+      }
+    },
     'git.history': (params) => historyOf(join(root, params.repo ?? ''), params),
-    'git.refs': (params) => refsOf(join(root, params.repo ?? '')),
     'git.status': (params) => statusOf(join(root, params.repo ?? '')),
     'git.commitFiles': (params) => commitFilesOf(join(root, params.repo ?? ''), params.sha),
     'git.diff': (params) => diffOf(join(root, params.repo ?? ''), params),
@@ -423,4 +451,63 @@ export function createGitBackedHost(root) {
       }
     }
   }
+}
+
+/** Host ref categories that name a branch (the local-branch list source). */
+const BRANCH_CATEGORY = 'branches'
+
+/** Host ref category naming a remote-tracking branch. */
+const REMOTE_CATEGORY = 'remote branches'
+
+/**
+ * Whether one remote-tracking ref marks this branch tip as pushed: the ref name is
+ * `<single-segment remote>/<branch>` and it points at the same commit. A remote name carrying '/'
+ * (e.g. `team/origin/main`) does not match, so an ambiguous match never claims a push.
+ * @param {{name: string, revision: string|null}} remoteRef host remote-tracking ref
+ * @param {{name: string, revision: string|null}} branchRef local branch ref
+ * @returns {boolean}
+ */
+function isPushedToRemote(remoteRef, branchRef) {
+  const suffix = `/${branchRef.name}`
+  if (!remoteRef.name.endsWith(suffix)) {
+    return false
+  }
+  const prefix = remoteRef.name.slice(0, -suffix.length)
+  return prefix !== '' && !prefix.includes('/') && remoteRef.revision === branchRef.revision
+}
+
+/**
+ * branches.list projection: host refs → BranchInfo/TagInfo. A branch carries the fields the refs
+ * badge consumes: its name, tip sha, checked-out flag, whether a same-named remote-tracking ref
+ * carries the same tip (the pushed icon) and whether a worktree checks it out (the folder icon).
+ * The host reports a flag, never the checkout's path, so the panel cannot learn where it lives.
+ * @param {{refs: Array}} refsAnswer host git.refs answer
+ * @param {string} branch the checked-out branch ('' when detached)
+ * @param {{hasUpstream: boolean, upstreamName: string|null}|null} upstream
+ * @returns {{branches: Array, tags: Array, upstreamSha: string|null}}
+ */
+export function projectRefs(refsAnswer, branch, upstream) {
+  const branches = []
+  const tags = []
+  const remoteRefs = refsAnswer.refs.filter((ref) => ref.category === REMOTE_CATEGORY)
+  for (const ref of refsAnswer.refs) {
+    if (ref.category === 'tags') {
+      tags.push({ name: ref.name, sha: ref.revision })
+      continue
+    }
+    if (ref.category !== BRANCH_CATEGORY) {
+      continue
+    }
+    branches.push({
+      name: ref.name,
+      sha: ref.revision,
+      isHead: ref.name === branch,
+      pushed: remoteRefs.some((remote) => isPushedToRemote(remote, ref)),
+      worktree: ref.worktree === true
+    })
+  }
+  const upstreamSha = branch && upstream?.hasUpstream && upstream.upstreamName
+    ? remoteRefs.find(ref => ref.name === upstream.upstreamName)?.revision ?? null
+    : null
+  return { branches, tags, upstreamSha }
 }

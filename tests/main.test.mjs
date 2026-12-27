@@ -27,7 +27,7 @@ function fakeOrca(options = {}) {
     posted,
     logs,
     hostCalls: calls,
-    api: { major: 1, minor: options.apiMinor ?? 15 },
+    api: { major: 1, minor: options.apiMinor ?? 19 },
     panels: {
       handle(name, handler) {
         handlers.set(name, handler)
@@ -70,18 +70,18 @@ function baseAnswers(overrides = {}) {
     // generation read rides the same probe.
     'git.commit': { ok: true, sha: SHA2 },
     'git.generateCommitMessage': { success: true, message: 'fixture message' },
-    'git.workspaceRepos': {
-      repos: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
-      revision: 'r1'
+    'git.repoPage': {
+      items: [{ relPath: '', name: 'root', branch: 'main', head: SHA2 }],
+      revision: 'r1', total: 1, offset: 0
     },
-    'git.refs': {
-      refs: [
-        { id: 'refs/heads/main', name: 'main', revision: SHA2, category: 'branches', worktree: true },
-        { id: 'refs/heads/feat', name: 'feat', revision: SHA1, category: 'branches', worktree: false },
-        { id: 'refs/remotes/origin/main', name: 'origin/main', revision: SHA2, category: 'remote branches', worktree: false },
-        { id: 'refs/tags/v1', name: 'v1', revision: SHA1, category: 'tags', worktree: false }
-      ]
+    'git.branchPage': {
+      items: [
+        { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: true },
+        { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: false }
+      ],
+      revision: 'r1', total: 2, offset: 0
     },
+    'git.graphContext': { branch: 'main', head: SHA2, tags: ['v1'], branches: [], upstreamSha: SHA2, mainlineSha: SHA2 },
     'git.history': {
       commits: [
         { sha: SHA2, parents: [SHA1], author: 'alice', timestamp: 0, subject: 'second', refs: ['main'] },
@@ -150,8 +150,8 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   })
 })
 
-test('TC-004-1 正常：minor=15 时 ping ok，graph.load 默认不请求统计', async () => {
-  const orca = await activated({ answers: baseAnswers(), apiMinor: 15 })
+test('TC-004-1 正常：minor=19 时 ping ok，graph.load 默认不请求统计', async () => {
+  const orca = await activated({ answers: baseAnswers(), apiMinor: 19 })
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
@@ -257,20 +257,20 @@ test('TC-012-3 异常：宿主全缺时 ping ok=false 且 stage=false，不发�
   assert.deepEqual(orca.hostCalls, [])
 })
 
-test('TC-004-1 正常：repos.scan 走 git.workspaceRepos，repoKey 取 relPath', async () => {
+test('TC-004-1 正常：repos.scan 走 git.repoPage，repoKey 取 relPath', async () => {
   const orca = await activated({
     answers: baseAnswers({
-      'git.workspaceRepos': {
-        repos: [
+      'git.repoPage': {
+        items: [
           { relPath: '', name: 'root', branch: 'main', head: SHA2 },
           { relPath: 'sub', name: 'sub', branch: null, head: null }
         ],
-        revision: 'r1'
+        revision: 'r1', total: 2, offset: 0
       }
     })
   })
-  const result = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
-  assert.deepEqual(orca.hostCalls, [{ method: 'git.workspaceRepos', params: { workspaceId: 'ws-1' } }])
+  const result = await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1', query: '', offset: 0, limit: 10 }, ctx)
+  assert.deepEqual(orca.hostCalls, [{ method: 'git.repoPage', params: { workspaceId: 'ws-1', query: '', offset: 0, limit: 10 } }])
   assert.deepEqual(result.repos.map((repo) => repo.key), ['', 'sub'])
   assert.equal(result.revision, 'r1')
 })
@@ -316,15 +316,15 @@ test('TC-004-2 边界：搜索在 worker 内本地过滤，hasMore 与 nextCurso
   assert.equal(page.nextCursor, 2)
 })
 
-test('TC-005-1 正常：branches.list 走 git.refs + git.status，分支项投影 name/sha/isHead/pushed/worktree', async () => {
+test('TC-005-1 正常：branches.list 走 git.branchPage，分支项投影 name/sha/isHead/pushed/worktree', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
-  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.refs', 'git.status'], '宿主调用仍为两项')
+  const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '', query: '', offset: 0, limit: 10 }, ctx)
+  assert.deepEqual(orca.hostCalls.map((item) => item.method), ['git.branchPage'])
   assert.deepEqual(result.branches, [
     { name: 'main', sha: SHA2, isHead: true, pushed: true, worktree: true },
     { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: false }
   ])
-  assert.deepEqual(result.tags, [{ name: 'v1', sha: SHA1 }])
+  assert.equal(result.total, 2)
 })
 
 test('TC-005-2 边界：wip.status 走 git.status，返回结构不含 branchInfo', async () => {
@@ -478,7 +478,7 @@ test('TC-004-3 异常：host 返回 unavailable 原样抛给面板（不本地�
 
 test('TC-004-1 正常：worker 不再向面板推送 graph.changed', async () => {
   const orca = await activated({ answers: baseAnswers() })
-  await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1' }, ctx)
+  await orca.handlers.get('repos.scan')({ workspaceId: 'ws-1', query: '', offset: 0, limit: 10 }, ctx)
   await orca.handlers.get('graph.load')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
   assert.deepEqual(orca.posted, [])
 })
@@ -705,13 +705,35 @@ test('TC-023-6 正常：commit.generateMessage 走 git.generateCommitMessage，�
   })
 })
 
-test('TC-010 branches.list carries only the configured tracking revision with no extra host calls', async () => {
-  const answers = baseAnswers()
-  answers['git.status'].upstream.upstreamName = 'team/release/next'
-  answers['git.refs'].refs.push({ name: 'team/release/next', category: 'remote branches', revision: SHA1 })
-  const orca = await activated({ answers })
-  const result = await orca.handlers.get('branches.list')({ workspaceId: 'ws-1', repoKey: '' }, ctx)
-  assert.equal(result.upstreamSha, SHA1)
-  assert.deepEqual(orca.hostCalls.map(call => call.method), ['git.refs', 'git.status'])
-  assert.equal(result.branches.find(branch => branch.isHead).sha, SHA2)
+test('分页能力缺失时拒绝加载，不调用整表接口', async () => {
+  for (const method of ['git.repoPage', 'git.branchPage', 'git.graphContext']) {
+    const answers = baseAnswers()
+    delete answers[method]
+    const orca = await activated({ answers })
+    assert.equal((await orca.handlers.get('ping')({}, ctx)).ok, false)
+    assert.deepEqual(orca.hostCalls, [])
+  }
+})
+
+test('分页选择器转发窗口、检索条件和定位键，图页只查当前提交上下文', async () => {
+  const page = { offset: 9, limit: 3, query: 'feat', revision: 'r' }
+  const item = { name: 'feat', sha: SHA1, isHead: false, pushed: false, worktree: true }
+  const orca = await activated({ apiMinor: 19, answers: baseAnswers({
+    'git.repoPage': { items: [{ relPath: 'sub', name: 'sub', head: SHA1, branch: 'feat' }], total: 111, offset: 9, revision: 'r' },
+    'git.branchPage': { items: [item], total: 42, offset: 9, revision: 'r' },
+    'git.graphContext': { head: SHA2, branch: 'main', tags: [], branches: [item], upstreamSha: SHA1, mainlineSha: SHA1 }
+  }) })
+  const repos = await orca.handlers.get('repos.scan')({ workspaceId: 'w', ...page, selected: '' }, ctx)
+  assert.equal(repos.total, 111)
+  assert.equal(repos.repos[0].key, 'sub')
+  const branches = await orca.handlers.get('branches.list')({ workspaceId: 'w', repoKey: 'sub', ...page }, ctx)
+  assert.equal(branches.total, 42)
+  assert.deepEqual(branches.branches, [item])
+  const graph = await orca.handlers.get('graph.load')({ workspaceId: 'w', repoKey: 'sub', branch: 'feat' }, ctx)
+  assert.deepEqual(graph.branches, [item])
+  assert.equal(graph.upstreamSha, SHA1)
+  assert.deepEqual(orca.hostCalls.map(({method}) => method), ['git.repoPage', 'git.branchPage', 'git.history', 'git.graphContext'])
+  assert.deepEqual(orca.hostCalls[0].params, { workspaceId: 'w', ...page, selected: '' })
+  assert.deepEqual(orca.hostCalls[1].params, { workspaceId: 'w', repo: 'sub', ...page })
+  assert.deepEqual(orca.hostCalls[3].params, { workspaceId: 'w', repo: 'sub', shas: [SHA2, SHA1], reuseSnapshot: false, branch: 'feat' })
 })

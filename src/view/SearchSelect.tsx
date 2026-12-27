@@ -1,17 +1,14 @@
-// CMP-001a SearchSelect: the searchable picker behind the branch and repository dropdowns. The
-// trigger button opens a viewport-clamped panel with a filter input and the matching option list
-// (the pure option-filter module), so both toolbar pickers share one implementation. Keyboard:
-// ArrowUp/Down cycle the active option, Enter picks it (or the first match when none is active),
-// Escape or a pointer press outside closes the panel.
+import type { PickerRequest } from './controller.mjs'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { filterOptions } from '../logic/option-filter.mjs'
+import { mergeWindow, missingRange, nextIndex, pickerWindow, type PickerWindow } from '../logic/picker-window.mjs'
 
 /** One picker option: the callback value and the label the trigger and list show. */
 export interface SearchSelectOption {
   value: string
   label: string
+  repo?: import('../protocol').RepoInfo
 }
 
 /** SearchSelect props. */
@@ -21,14 +18,15 @@ export interface SearchSelectProps {
   ariaLabel: string
   /** Current value; null while no selection exists (repository picker before the first load). */
   value: string | null
-  /** Options in render order (already localized). */
-  options: SearchSelectOption[]
+  valueLabel: string
+  loadPage: (request: PickerRequest) =>
+    Promise<{ items: SearchSelectOption[]; total: number; offset: number; revision: string }>
   disabled: boolean
   /** Filter input placeholder and the empty-result copy. */
   labels: { placeholder: string; noMatch: string }
   /** Extra root class: the toolbar pickers carry their fixed width through it. */
   className?: string
-  onChange: (value: string) => void
+  onChange: (value: string, option: SearchSelectOption) => void
 }
 
 /** Fixed panel box: left/top/width/max-height clamped inside the viewport. */
@@ -52,26 +50,123 @@ export function SearchSelect(props: SearchSelectProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  const filtered = filterOptions(props.options, query)
-  /** Current value label: the matching option's label, else the raw value (a deleted branch). */
-  const currentLabel = props.options.find((option) => option.value === props.value)?.label ?? props.value ?? ''
-
-  // Place the panel under the trigger, inside the viewport, and focus the filter input on open.
+  const listRef = useRef<HTMLDivElement>(null)
+  const loader = useRef(props.loadPage)
+  const [data, setData] = useState<PickerWindow<SearchSelectOption> | null>(null)
+  const [error, setError] = useState('')
+  const [rowHeight, setRowHeight] = useState(24)
+  const initialTop = useRef<number | null>(null)
   useLayoutEffect(() => {
-    if (!open) {
-      return
+    if (listRef.current && initialTop.current !== null) {
+      listRef.current.scrollTop = initialTop.current
+      initialTop.current = null
     }
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (rect === undefined) {
-      return
+  }, [data])
+  const pendingEnter = useRef<number | null>(null)
+  useLayoutEffect(() => { loader.current = props.loadPage })
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current
+    if (!open || !trigger) return
+    const measure = () => {
+      const rect = trigger.getBoundingClientRect()
+      const margin = 8
+      const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2)
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))
+      const top = Math.max(margin, Math.min(rect.bottom + 4, window.innerHeight - 200))
+      setBox({ left, top, width, maxHeight: window.innerHeight - top - margin })
     }
-    const margin = 8
-    const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2)
-    const left = Math.min(Math.max(rect.left, margin), window.innerWidth - width - margin)
-    const top = Math.min(rect.bottom + 4, window.innerHeight - 200)
-    setBox({ left, top, width, maxHeight: Math.max(120, window.innerHeight - top - margin) })
+    measure()
     inputRef.current?.focus()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
   }, [open])
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const input = inputRef.current
+    if (!open || !list || !input) return
+    let disposed = false
+    let loading = false
+    let cache: PickerWindow<SearchSelectOption> | null = null
+    let frame = 0
+    const itemHeight = Math.ceil(parseFloat(getComputedStyle(input).lineHeight)) + 6
+    setRowHeight(itemHeight)
+    setData(null)
+    setError('')
+    pendingEnter.current = null
+    initialTop.current = null
+    list.scrollTop = 0
+
+    const height = () => Math.max(1, window.innerHeight - 8 - list.getBoundingClientRect().top - 5)
+    const range = (total: number) => pickerWindow(list.scrollTop, height(), itemHeight, total)
+
+    const fill = async () => {
+      if (disposed || loading) return
+      const size = Math.ceil(height() / itemHeight)
+      const gap = cache ? missingRange(cache.rows, range(cache.total)) : [0, 3 * size]
+      if (!gap) {
+        if (cache) {
+          const [start, end] = range(cache.total)
+          if (cache.rows.size > end - start) {
+            cache = mergeWindow(cache, { ...cache, offset: 0, items: [] }, [start, end])
+            setData(cache)
+          }
+        }
+        return
+      }
+      loading = true
+      try {
+        const selected = !cache && !query && props.value !== null ? props.value : undefined
+        const page = await loader.current({
+          offset: gap[0], limit: Math.min(500, gap[1] - gap[0]), query,
+          ...(selected !== undefined ? { selected } : {}),
+          ...(cache ? { revision: cache.revision } : {})
+        })
+        if (disposed) return
+        if (!page.items.length && page.offset < page.total) throw new Error('Invalid picker page')
+        const position = selected === undefined ? -1 : page.items.findIndex(item => item.value === selected)
+        if (position >= 0) {
+          const index = page.offset + position
+          setActiveIndex(index)
+          if (index >= size) {
+            const top = Math.min((index - Math.floor(size / 2)) * itemHeight,
+              Math.max(0, page.total * itemHeight - height()))
+            cache = mergeWindow(cache, page, pickerWindow(top, height(), itemHeight, page.total))
+            setData(cache)
+            initialTop.current = top
+            return
+          }
+        }
+        cache = mergeWindow(cache, page, range(page.total))
+        setData(cache)
+        schedule()
+      } catch (reason) {
+        if (!disposed) {
+          disposed = true
+          setError(reason instanceof Error ? reason.message : String(reason))
+        }
+      } finally {
+        loading = false
+      }
+    }
+    const schedule = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fill)
+    }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(list)
+    list.addEventListener('scroll', schedule)
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      disposed = true
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      list.removeEventListener('scroll', schedule)
+      window.removeEventListener('resize', schedule)
+    }
+  }, [open, query, props.value])
 
   // An outside pointer press closes the panel without selecting; Escape closes it from anywhere.
   useEffect(() => {
@@ -109,8 +204,9 @@ export function SearchSelect(props: SearchSelectProps) {
     if (option === undefined) {
       return
     }
+    pendingEnter.current = null
     setOpen(false)
-    props.onChange(option.value)
+    props.onChange(option.value, option)
   }
 
   /** Filter input change: the filtered list restarts with no active option. */
@@ -119,26 +215,33 @@ export function SearchSelect(props: SearchSelectProps) {
     setActiveIndex(-1)
   }
 
-  /** List keyboard: ArrowUp/Down cycle, Enter takes the active (or first) option. */
+  useEffect(() => {
+    if (open && pendingEnter.current !== null && data) {
+      choose(data.rows.get(pendingEnter.current))
+    }
+  }, [open, data])
+
   function onInputKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    if (event.nativeEvent.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      if (filtered.length === 0) {
-        return
+      pendingEnter.current = null
+      const list = listRef.current
+      if (!list || !data?.total) return
+      const index = nextIndex(activeIndex, event.key === 'ArrowDown' ? 1 : -1, data.total)
+      setActiveIndex(index)
+      const top = index * rowHeight
+      if (top < list.scrollTop) list.scrollTop = top
+      else if (top + rowHeight > list.scrollTop + list.clientHeight) {
+        list.scrollTop = top + rowHeight - list.clientHeight
       }
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      setActiveIndex((current) => {
-        const next = current + step
-        if (next < 0) {
-          return filtered.length - 1
-        }
-        return next % filtered.length
-      })
-      return
-    }
-    if (event.key === 'Enter') {
+    } else if (event.key === 'Enter') {
       event.preventDefault()
-      choose(filtered[activeIndex] ?? filtered[0])
+      const index = Math.max(activeIndex, 0)
+      const option = data?.rows.get(index)
+      if (!option && data && listRef.current) listRef.current.scrollTop = index * rowHeight
+      pendingEnter.current = index
+      choose(option)
     }
   }
 
@@ -151,11 +254,11 @@ export function SearchSelect(props: SearchSelectProps) {
         aria-label={props.ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        disabled={props.disabled || props.options.length === 0}
+        disabled={props.disabled}
         onClick={() => (open ? setOpen(false) : openPanel())}
       >
         <props.icon />
-        <span className="search-select-value">{currentLabel}</span>
+        <span className="search-select-value">{props.valueLabel}</span>
         <ChevronDown className="search-select-caret" />
       </button>
       {open ? (
@@ -173,24 +276,32 @@ export function SearchSelect(props: SearchSelectProps) {
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={onInputKeyDown}
           />
-          <div className="search-select-list" role="listbox" aria-label={props.ariaLabel}>
-            {filtered.length === 0 ? (
+          <div ref={listRef} className="search-select-list" aria-busy={!data && !error} role="listbox" aria-label={props.ariaLabel}>
+            {error ? <span role="alert">{error}</span> : !data ? (
+              <span role="status">…</span>
+            ) : data.total === 0 ? (
               <span className="search-select-empty">{props.labels.noMatch}</span>
             ) : (
-              filtered.map((option, index) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="option"
-                  aria-selected={option.value === props.value}
-                  className={index === activeIndex ? 'search-select-option active' : 'search-select-option'}
-                  data-value={option.value}
-                  onMouseEnter={() => setActiveIndex(index)}
-                  onClick={() => choose(option)}
-                >
-                  {option.label}
-                </button>
-              ))
+              <div style={{ position: 'relative', height: data.total * rowHeight }}>
+                {Array.from(data.rows, ([index, option]) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="option"
+                    title={option.label}
+                    aria-posinset={index + 1}
+                    aria-setsize={data.total}
+                    aria-selected={option.value === props.value}
+                    className={index === activeIndex ? 'search-select-option active' : 'search-select-option'}
+                    style={{ top: index * rowHeight, height: rowHeight }}
+                    data-value={option.value}
+                    onMouseMove={() => setActiveIndex(index)}
+                    onClick={() => choose(option)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         </div>

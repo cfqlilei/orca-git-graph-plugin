@@ -634,13 +634,14 @@ body.rows-resizing * {
 }
 
 .search-select-list {
-  display: flex;
-  flex-direction: column;
+  overflow-anchor: none;
   min-height: 0;
   overflow-y: auto;
 }
 
 .search-select-option {
+  position: absolute;
+  left: 0;
   display: block;
   width: 100%;
   border: none;

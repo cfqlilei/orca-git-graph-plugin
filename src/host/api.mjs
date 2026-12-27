@@ -85,6 +85,7 @@ export function loadGraphInput(params) {
     cursor: params.cursor,
     limit: params.limit
   }
+  if (params.branch && params.branch !== 'HEAD') input.branch = params.branch
   if (params.includeStatistics === true) {
     input.includeStatistics = true
   }

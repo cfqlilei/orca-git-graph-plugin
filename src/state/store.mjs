@@ -165,6 +165,7 @@ export function reduce(state, action) {
       // window (REQ-013).
       const next = {
         ...state,
+        branchList: [...new Map(action.blocks.flatMap(block => block.branches ?? []).map(branch => [branch.name, branch])).values()],
         blocks: action.blocks,
         commits: action.commits,
         hasMoreOlder: action.hasMoreOlder === true,

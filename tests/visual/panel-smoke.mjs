@@ -2808,6 +2808,7 @@ try {
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
     const pickerSurface = await page.locator('.search-select-input').evaluate(el => getComputedStyle(el).backgroundColor)
     checks.push({ name: `${scheme} picker search uses input surface`, ok: pickerSurface === expected.field, detail: pickerSurface })
+    await page.waitForSelector('.repo-picker .search-select-option')
     const repoOptions = await page.locator('.search-select-option').allTextContents()
     // Picker widths (toolbar width tokens): the repository (worktree name) picker and the branch
     // picker below both keep 250px, trigger and dropdown panel alike.
@@ -2896,6 +2897,7 @@ try {
     })
     await page.click('[aria-label="Mainline"]')
     await page.waitForSelector('.search-select-panel', { timeout: 5000 })
+    await page.waitForSelector('.branch-picker .search-select-option')
     const options = await page.locator('.search-select-option').allTextContents()
     const reviewSha = (await git(fixture, 'rev-parse', 'review/isolated')).trim()
     // Branch picker width (toolbar width token): 250px on trigger and panel.
