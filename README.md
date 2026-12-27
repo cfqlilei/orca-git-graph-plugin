@@ -1,8 +1,11 @@
 # Git Graph for Orca
 
-> **Requires a custom Orca build.** Official Orca 1.4.324 can install this plugin but cannot
-> load the commit graph. The panel stops before scanning repositories if either required
-> host method is missing. We verified the graph on Orca `1.4.422-cfq.1`.
+> **Requires the [custom Orca fork](https://github.com/cfqlilei/orca).**
+> Official Orca 1.4.324 can install Git Graph but cannot load the graph.
+> Tested with [Orca 1.4.422-cfq.4 (source)](https://github.com/cfqlilei/orca/tree/b62ff546d57b57c4ae0f33452ce8793650410e2e).
+> Check [Orca releases](https://github.com/cfqlilei/orca/releases) for host builds.
+> At the time of the Git Graph 0.11.0 release, the fork had no published binaries.
+> [Git Graph releases](https://github.com/cfqlilei/orca-git-graph-plugin/releases) are separate.
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
 branch topology of every git repository in your workspace, with a change region whose files open
@@ -67,8 +70,8 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 ## Install
 
 Check your Orca build before installing. The manifest's `engines.orca` minimum of `1.4.286`
-is the installation floor. Loading the graph requires host API 1.13 or later with both
-`git.history` and `editor.openDiff`.
+is the installation floor. Loading the graph requires host API 1.19 or later with
+`git.repoPage`, `git.branchPage`, `git.graphContext`, `git.history` and `editor.openDiff`.
 
 | Feature | Required host support | Upstream PR |
 | --- | --- | --- |

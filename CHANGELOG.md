@@ -2,6 +2,21 @@
 
 本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.0] - 2026-12-28
+
+### Compatibility
+
+Requires the [custom Orca fork](https://github.com/cfqlilei/orca) with host API 1.19.
+Official Orca 1.4.324 cannot load the graph. Tested on [1.4.422-cfq.4 (source)](https://github.com/cfqlilei/orca/tree/b62ff546d57b57c4ae0f33452ce8793650410e2e).
+The [host releases page](https://github.com/cfqlilei/orca/releases) has no binary for this build at publication.
+Install the plugin on a compatible host with `orca plugin install https://github.com/cfqlilei/orca-git-graph-plugin.git#v0.11.0`.
+
+### Changed
+
+- Place Fetch and Refresh next to the repository picker, with the branch picker and search on the second row. Both pickers now share the same width.
+- Load repositories and branches in pages as you scroll.
+- Show the plugin version and build information in the footer.
+
 ## [0.10.1] - 2026-12-27
 
 ### Changed
