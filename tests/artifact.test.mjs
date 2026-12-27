@@ -215,3 +215,11 @@ test('TC-007 图形列不再安装横向滚动条、滚轮拦截或滚动跟随'
   assert.equal(/translateX|props\.offset/.test(cell), false)
   assert.match(html, /\.graph-cell\{[^}]*clip-path:inset\(-1px 0 -1px -6px\)/)
 })
+
+test('筛选栏键盘顺序与双行布局一致，两个下拉框保留完整名称', () => {
+  const toolbar = readFileSync(join(repoRoot, 'src/view/RepoBar.tsx'), 'utf8')
+  const picker = readFileSync(join(repoRoot, 'src/view/SearchSelect.tsx'), 'utf8')
+  const controls = [...toolbar.matchAll(/aria-?[Ll]abel=\{props\.labels\.(\w+)\}/g)].map(match => match[1])
+  assert.deepEqual(controls, ['repoSelect', 'fetchButton', 'refresh', 'branchSelect', 'searchLabel'])
+  assert.match(picker, /title=\{props\.valueLabel\}/)
+})

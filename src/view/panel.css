@@ -79,8 +79,8 @@ input {
 
 .search-field {
   position: relative;
-  flex: 1 1 160px;
-  min-width: 120px;
+  grid-column: 2 / -1;
+  min-width: 0;
 }
 
 .search-field .lucide {
@@ -111,8 +111,8 @@ input.search {
   background: var(--panel-header-bg);
   padding: 6px;
   border-radius: 6px;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 70%) max-content minmax(30px, 1fr);
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
@@ -588,11 +588,6 @@ body.rows-resizing * {
 .search-select {
   display: inline-flex;
   min-width: 0;
-}
-
-.search-select.repo-picker,
-.search-select.branch-picker {
-  width: min(250px, (100% - 6px) / 2);
 }
 
 .search-select-trigger {

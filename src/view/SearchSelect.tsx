@@ -24,7 +24,6 @@ export interface SearchSelectProps {
   disabled: boolean
   /** Filter input placeholder and the empty-result copy. */
   labels: { placeholder: string; noMatch: string }
-  /** Extra root class: the toolbar pickers carry their fixed width through it. */
   className?: string
   onChange: (value: string, option: SearchSelectOption) => void
 }
@@ -251,6 +250,7 @@ export function SearchSelect(props: SearchSelectProps) {
         type="button"
         ref={triggerRef}
         className="search-select-trigger"
+        title={props.valueLabel}
         aria-label={props.ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}

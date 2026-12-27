@@ -91,18 +91,6 @@ export function RepoBar(props: RepoBarProps) {
           if (key !== props.repoKey && option.repo) props.onRepoChange(option.repo)
         }}
       />
-      <SearchSelect
-        key={props.repoKey}
-        className="branch-picker"
-        icon={GitBranch}
-        ariaLabel={props.labels.branchSelect}
-        value={props.branchFilter}
-        disabled={props.loading || (props.branches.length === 0 && !props.hasHead)}
-        valueLabel={props.branchFilter === 'HEAD' ? head.label : props.branchFilter}
-        loadPage={branchPage}
-        labels={pickerLabels}
-        onChange={(branch) => props.onBranchChange(branch)}
-      />
       {/* Write actions need the workspace root repository: a nested selection disables the button
           and explains why through its tooltip. */}
       <button
@@ -124,6 +112,18 @@ export function RepoBar(props: RepoBarProps) {
       <button type="button" className="icon-button" title={props.labels.refresh} aria-label={props.labels.refresh} disabled={props.loading} onClick={props.onRefresh}>
         <RefreshCw />
       </button>
+      <SearchSelect
+        key={props.repoKey}
+        className="branch-picker"
+        icon={GitBranch}
+        ariaLabel={props.labels.branchSelect}
+        value={props.branchFilter}
+        disabled={props.loading || (props.branches.length === 0 && !props.hasHead)}
+        valueLabel={props.branchFilter === 'HEAD' ? head.label : props.branchFilter}
+        loadPage={branchPage}
+        labels={pickerLabels}
+        onChange={(branch) => props.onBranchChange(branch)}
+      />
       <label className="search-field">
         <Search />
         <input

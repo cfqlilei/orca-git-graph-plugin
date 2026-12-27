@@ -898,8 +898,28 @@ try {
     await serveArtifact(page, scheme, scheme === 'dark' ? '?rev=dev-fixture' : '?rev=abcdef123456&extra=dev-fixture')
     // Wait until the first page of commits has drawn (the table rows appear)
     await page.waitForSelector('.table-row', { timeout: 15000 })
+    const checkToolbarLayout = async () => {
+      const layout = await page.locator('.toolbar').evaluate(bar => {
+        const [repo, fetch, refresh, branch, search] = Array.from(bar.children, el => el.getBoundingClientRect())
+        return {
+          width: bar.clientWidth,
+          aligned: repo.x === branch.x && repo.width === branch.width && fetch.x === search.x,
+          rows: repo.y === fetch.y && fetch.y === refresh.y && branch.y === search.y && branch.y > repo.bottom,
+          gaps: [fetch.x - repo.right, refresh.x - fetch.right, search.x - branch.right],
+          share: repo.width / (search.right - repo.left),
+          overflow: bar.scrollWidth - bar.clientWidth
+        }
+      })
+      checks.push({
+        name: `${scheme} two-row toolbar at ${layout.width}px`,
+        ok: layout.aligned && layout.rows && layout.gaps.every(gap => gap === 6) &&
+          Math.abs(layout.share - 0.7) < 0.01 && layout.overflow === 0,
+        detail: layout
+      })
+    }
     await page.setViewportSize({ width: 360, height: 900 })
     await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
+    await checkToolbarLayout()
     await checkFooterVersion(page, scheme, fixture)
     const backgrounds = { dark: 'rgb(23, 23, 23)', light: 'color(srgb 0.980392 0.980392 0.980392)' }
     const narrow = await page.evaluate(() => ({
@@ -917,6 +937,7 @@ try {
     })
     await page.setViewportSize({ width: 900, height: 1355 })
     await page.waitForSelector('.table-row .sha-cell', { timeout: 5000 })
+    await checkToolbarLayout()
     const toolbar = await page.evaluate(() => {
       const controls = document.querySelectorAll('.toolbar input.search, .toolbar > :is(select, button), .toolbar .search-select-trigger')
       const colors = Array.from(controls, el => getComputedStyle(el).backgroundColor)
@@ -2842,8 +2863,6 @@ try {
     checks.push({ name: `${scheme} picker search uses input surface`, ok: pickerSurface === expected.field, detail: pickerSurface })
     await page.waitForSelector('.repo-picker .search-select-option')
     const repoOptions = await page.locator('.search-select-option').allTextContents()
-    // Picker widths (toolbar width tokens): the repository (worktree name) picker and the branch
-    // picker below both keep 250px, trigger and dropdown panel alike.
     const repoPickerWidths = await page.evaluate(() => {
       const picker = document.querySelector('.search-select.repo-picker')
       const trigger = picker?.querySelector('.search-select-trigger')
@@ -2864,8 +2883,8 @@ try {
       detail: repoOptions
     })
     checks.push({
-      name: `${scheme} repository picker keeps its 250px width`,
-      ok: repoPickerWidths.trigger === 250 && repoPickerWidths.panel === 250,
+      name: `${scheme} repository picker expands with its panel`,
+      ok: repoPickerWidths.trigger > 250 && repoPickerWidths.panel === repoPickerWidths.trigger,
       detail: repoPickerWidths
     })
     await page.click('[aria-label="Repository"]')
@@ -2932,7 +2951,6 @@ try {
     await page.waitForSelector('.branch-picker .search-select-option')
     const options = await page.locator('.search-select-option').allTextContents()
     const reviewSha = (await git(fixture, 'rev-parse', 'review/isolated')).trim()
-    // Branch picker width (toolbar width token): 250px on trigger and panel.
     const branchPickerWidths = await page.evaluate(() => {
       const picker = document.querySelector('.search-select.branch-picker')
       const trigger = picker?.querySelector('.search-select-trigger')
@@ -2943,8 +2961,8 @@ try {
       }
     })
     checks.push({
-      name: `${scheme} branch picker keeps its 250px width`,
-      ok: branchPickerWidths.trigger === 250 && branchPickerWidths.panel === 250,
+      name: `${scheme} branch picker expands with its panel`,
+      ok: branchPickerWidths.trigger > 250 && branchPickerWidths.panel === branchPickerWidths.trigger,
       detail: branchPickerWidths
     })
     await page.fill('.search-select-input', 'review/isolated')
