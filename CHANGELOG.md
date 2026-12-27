@@ -2,6 +2,17 @@
 
 本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- Show the current branch with a copy button and the selected commit's short SHA in the commit history header.
+- Copy branch names from expanded refs and switch branches from the badge menu with workspace checks and confirmation.
+
+### Fixed
+
+- Read the focused workspace path from the host for the footer and copy action when host API 1.18 is available.
+
 ## [0.9.0] - 2026-12-14
 
 ### 新增
