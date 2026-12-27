@@ -1212,12 +1212,12 @@ export function createController(ports) {
       dispatch({ type: 'setRegionSplit', share })
       await persist('layout.regionSplit', getState().regionShare)
     },
-    /**
-     * Toggle one column's visibility and persist it: showing the changes column re-fetches the
-     * loaded window block by block (its statistics ride the graph.load request), hiding only
-     * re-renders (DP-20261130-03 REQ-004 / REQ-005). An unknown column id changes nothing.
-     * @param {string} colId column id ('changes' is the only toggleable one)
-     */
+    async moveColumn(from, to) {
+      const before = getState().columnOrder
+      dispatch({ type: 'moveColumn', from, to })
+      const after = getState().columnOrder
+      if (after !== before) await persist('layout.columnOrder', after)
+    },
     async toggleColumn(colId) {
       const before = getState().visibleColumns
       dispatch({ type: 'toggleColumn', column: colId })
@@ -1227,9 +1227,7 @@ export function createController(ports) {
       }
       await persist('layout.visibleColumns', after)
       const state = getState()
-      // Only turning a column on changes what the window must carry: the per-commit statistics
-      // ride the graph.load request, so the loaded blocks have none. Hiding costs no request.
-      if (state.repoKey !== null && after[colId] === true) {
+      if (colId === 'changes' && state.repoKey !== null && after.changes) {
         await reloadWindowStatistics()
       }
     },

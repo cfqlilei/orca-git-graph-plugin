@@ -8,8 +8,7 @@ import {
   formatDatetime,
   HANDLE_SLOT_PX,
   MESSAGE_CHAR_MAX,
-  MIN_WIDTHS,
-  fitTableWidths
+  MIN_WIDTHS
 } from '../src/logic/table-metrics.mjs'
 
 test('TC-002-1 正常：严格 ISO 时间输出 yyyy/mm/dd hh:mm 带年份', () => {
@@ -30,19 +29,6 @@ test('TC-004-1 各列基准宽满足独立最小宽', () => {
   for (const [col, width] of Object.entries(BASE_WIDTHS)) assert.ok(width >= MIN_WIDTHS[col])
   assert.equal(BASE_WIDTHS.datetime, 118)
   assert.equal(BASE_WIDTHS.refs, 150)
-})
-
-test('TC-002 窄面板收缩图形列不改手动宽度，放宽后恢复', () => {
-  const widths = Object.freeze({ ...BASE_WIDTHS, graph: 891, message: null })
-  const narrow = fitTableWidths(360, widths)
-  assert.deepEqual(narrow, { refs: 150, graph: 80, message: null, changes: 40 })
-  assert.deepEqual(fitTableWidths(230, widths, 'graph'), { refs: 56, graph: 44, message: null, changes: 40 })
-  assert.deepEqual(fitTableWidths(1600, widths), widths)
-})
-
-test('TC-004-2 窄面板优先收缩到列地板，保留消息和图形列', () => {
-  const widths = fitTableWidths(100, { ...BASE_WIDTHS, graph: 22, message: 300 })
-  assert.deepEqual(widths, { refs: 48, graph: 44, message: 72, changes: 40 })
 })
 
 test('TC-001-2 边界：新收缩地板常量 refs48/message72/author40/datetime88/sha48/changes40', () => {
@@ -101,26 +87,4 @@ test('TC-004-1 正常：grow 模式消息按钮保守字符上限常量为 64', 
 test('DP-09-2 边界：badgeCharBudget 为单位数预算（8px/单位，与 autofit unitsOf 同口径）', () => {
   assert.equal(badgeCharBudget(200), 25)
   assert.equal(badgeCharBudget(48), 6)
-})
-
-test('TC-008 窄面板优先保留分支、图、提交和文件数，恢复宽度不改变用户设置', async () => {
-  const { fitTableWidths } = await import('../src/logic/table-metrics.mjs')
-  const widths = Object.freeze({ refs: 150, graph: 62, message: null, author: 96, datetime: 118, sha: 72, changes: 120 })
-  assert.deepEqual(fitTableWidths(960, widths), widths)
-  const narrow = fitTableWidths(360, widths)
-  assert.deepEqual(Object.keys(narrow).sort(), ['changes', 'graph', 'message', 'refs'])
-  assert.equal(narrow.message, null)
-  assert.equal(narrow.changes, 40)
-  const { changes, ...hidden } = widths
-  assert.equal('changes' in fitTableWidths(360, hidden), false)
-  assert.equal('changes' in fitTableWidths(960, hidden), false)
-  for (const input of [widths, hidden, { ...widths, refs: 500, graph: 430, message: 560 }]) {
-    const fitted = fitTableWidths(360, input)
-    const values = Object.values(fitted)
-    const occupied = values.reduce((sum, width) => sum + (width ?? 72), 0) + 6 * (values.length - 1)
-    assert.ok(occupied <= 360, JSON.stringify(fitted))
-    assert.ok(fitted.refs >= 48 && fitted.graph >= 44)
-    assert.ok(fitted.message === null || fitted.message >= 72)
-  }
-  assert.deepEqual(fitTableWidths(960, widths), widths)
 })

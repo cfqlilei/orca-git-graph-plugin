@@ -104,8 +104,8 @@ export interface PanelController {
   setFileView(view: 'tree' | 'list'): Promise<void>
   /** Commit one region splitter release/step: dispatch the share, then persist layout.regionSplit. */
   setRegionSplit(share: number): Promise<void>
-  /** Toggle one column's visibility, persist it and reload the current page (unknown ids no-op). */
-  toggleColumn(colId: string): Promise<void>
+  moveColumn(from: import('../state/store.mjs').MovableColumn, to: import('../state/store.mjs').MovableColumn): Promise<void>
+  toggleColumn(colId: import('../state/store.mjs').ToggleColumn): Promise<void>
   /** Dismiss the full-SHA notice (no-op when none is shown). */
   dismissShaReveal(): void
   onGitChanged(payload: { workspaceId?: string; repoId?: string }): void

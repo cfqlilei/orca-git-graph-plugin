@@ -5,11 +5,6 @@
 /** Column ids carrying a dedicated minimum width. */
 export const COL_IDS = ['refs', 'message', 'author', 'datetime', 'sha', 'changes']
 
-/**
- * Per-column shrink floors (px): how far a column may compress before its content clips further
- * (REQ-001, revamp 2). Columns shrink to these floors instead of holding content lower bounds, so
- * the table never overflows the panel horizontally.
- */
 export const MIN_WIDTHS = { refs: 48, message: 72, author: 40, datetime: 88, sha: 48, changes: 40 }
 
 export const GRAPH_MIN_PX = 44
@@ -25,32 +20,6 @@ export function graphMaxWidthOf(contentWidth) {
  * three-character CJK name with margin, sha 72 a 7-digit short code.
  */
 export const BASE_WIDTHS = { refs: 150, author: 96, datetime: 118, sha: 72, changes: 120 }
-
-export function fitTableWidths(available, widths, dragging) {
-  const fitted = { ...widths, graph: Math.max(GRAPH_MIN_PX, widths.graph) }
-  const gap = 6
-  let overflow = Object.values(fitted).reduce((sum, width) => sum + (width ?? MIN_WIDTHS.message) + gap, -gap) - available
-  for (const col of ['sha', 'author', 'datetime']) {
-    if (overflow <= 0) return fitted
-    if (col !== dragging && fitted[col] !== undefined) {
-      overflow -= fitted[col] + gap
-      delete fitted[col]
-    }
-  }
-  if (overflow > 0 && fitted.changes !== undefined) {
-    overflow -= fitted.changes - MIN_WIDTHS.changes
-    fitted.changes = MIN_WIDTHS.changes
-  }
-  for (const col of ['message', 'graph', 'refs', dragging]) {
-    if (overflow <= 0) break
-    if (fitted[col] == null) continue
-    const min = col === 'graph' ? GRAPH_MIN_PX : MIN_WIDTHS[col]
-    const shrink = Math.min(overflow, Math.max(0, fitted[col] - min))
-    fitted[col] -= shrink
-    overflow -= shrink
-  }
-  return fitted
-}
 
 /**
  * Handle-slot width (px): the first-class grid cell inserted after refs / message / datetime /

@@ -103,16 +103,11 @@ test('TC-009-1 正常：产物含底部路径与远端新文案，不再含旧�
 // ---- DP-20261201-02 (REQ-001 / REQ-002 / REQ-004): the upper scroll body hugs the region border,
 // while the lower body and the panel frame keep their current padding ----
 
-test('TC-001-4 正常：产物上区覆盖块贴边并裁剪横向溢出', () => {
+test('TC-001-4 正常：产物上区覆盖块贴边并允许横向滚动', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
-  // esbuild keeps the source declaration order inside a rule: overflow-anchor -> padding ->
-  // overflow-x. The upper override must not touch the vertical `overflow: auto` from the shared
-  // rule, so only the horizontal axis is overridden.
-  assert.match(
-    html,
-    /\.upper-body\{[^}]*overflow-anchor:none[^}]*padding:0 0 6px[^}]*overflow-x:hidden/,
-    '上区覆盖块应贴边内边距并裁剪横向溢出'
-  )
+  assert.match(html, /\.upper-body\{[^}]*overflow-anchor:none[^}]*padding:0 0 6px/)
+  assert.doesNotMatch(html, /\.upper-body\{[^}]*overflow-x:(?:hidden|clip|scroll)/)
+  assert.match(html, /\.upper-body[^{}]*:hover::-webkit-scrollbar-thumb\{[^}]*background-color:color-mix/)
   // The last column's resize handle must sit fully inside the table: the 6px target keeps its
   // size, but its right edge no longer overhangs the table border, so the table cannot gain
   // horizontal scroll width (esbuild minified form, checked against the built artifact).

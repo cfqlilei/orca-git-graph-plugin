@@ -32,13 +32,18 @@ export interface PanelError {
   retryable: boolean
 }
 
+export type ToggleColumn = 'author' | 'datetime' | 'sha' | 'changes'
+export type MovableColumn = 'message' | ToggleColumn
+export declare const TOGGLEABLE_COLUMNS: readonly ToggleColumn[]
+
 /** One restored layout field set. */
 export interface PersistedLayout {
   colWidths: Record<string, number>
   upperCollapsed: boolean
   lowerCollapsed: boolean
   fileView: string
-  visibleColumns: { changes: boolean }
+  visibleColumns: Record<ToggleColumn, boolean>
+  columnOrder: MovableColumn[]
   /** Lower region's share of the two stacked regions (DP-20261209-02; default 0.25). */
   regionShare: number
 }
@@ -112,8 +117,8 @@ export interface PanelState {
   upperCollapsed: boolean
   lowerCollapsed: boolean
   fileView: 'tree' | 'list'
-  /** Change-column visibility (persisted; default hides the changes column). */
-  visibleColumns: { changes: boolean }
+  visibleColumns: Record<ToggleColumn, boolean>
+  columnOrder: MovableColumn[]
   /** Lower region's share of the two stacked regions (persisted; default 0.25 = the old 3:1). */
   regionShare: number
   theme: 'light' | 'dark'

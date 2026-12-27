@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
@@ -7,26 +7,23 @@ import type {
 import { LANE_SLOT_PX, type GlyphLine } from '../logic/lane-layout.mjs'
 import { LineStats } from './LineStats'
 import type { Scene } from '../graph/scene.mjs'
+import type { MovableColumn, ToggleColumn } from '../state/store.mjs'
 import type { TableRowVM } from '../state/rows.mjs'
 import type { BadgeFlags, RefEntry, RefsLinkStyle } from '../logic/refs-cell.mjs'
 import { leftColumnOf, RESIZE_KEY_STEP_PX, resizeWidth } from '../logic/col-autofit.mjs'
 import { changesTextOf, changesTitleOf } from '../logic/changes-cell.mjs'
 import { pagingLabel } from '../logic/scroll-window.mjs'
-import { fitTableWidths, GRAPH_MIN_PX, graphMaxWidthOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
+import { GRAPH_MIN_PX, graphMaxWidthOf, MIN_WIDTHS } from '../logic/table-metrics.mjs'
 import { GraphCell } from './GraphCell'
 import { RefsCell } from './RefsCell'
 
 /** Fixed column ids carrying a width (message grows unless fitted or dragged). */
-type ColId = 'refs' | 'message' | 'author' | 'datetime' | 'sha' | 'changes'
-
-/** One header column id (the graph column resizes too, but carries no metric width). */
+type ColId = 'refs' | MovableColumn
 type HeadColId = ColId | 'graph'
 
-/** Column ids the visibility toggle knows (the changes column is the only toggleable one). */
-type ToggleColId = 'changes'
-
-/** Every header column in render order (the resize-handle set). */
-const HEAD_COLS: ReadonlyArray<HeadColId> = ['refs', 'graph', 'message', 'author', 'datetime', 'sha', 'changes']
+function movable(col: HeadColId): col is MovableColumn {
+  return col !== 'refs' && col !== 'graph'
+}
 
 /** CommitTable props. */
 export interface CommitTableProps {
@@ -47,7 +44,8 @@ export interface CommitTableProps {
   emptyTitle: string
   emptyDesc: string
   /** Visibility of the toggleable columns (the changes column defaults to hidden). */
-  visibleColumns: { changes: boolean }
+  visibleColumns: Record<ToggleColumn, boolean>
+  columnOrder: MovableColumn[]
   /** Changes-cell tooltip words (localized 'files changed' unit and separator). */
   changesTitleWords: { unit: string; gap: string }
   /** Locale-resolved labels. */
@@ -79,8 +77,7 @@ export interface CommitTableProps {
   onToggleRefsExpand: (sha: string) => void
   onColFitPress: (colId: HeadColId) => void
   onColFitNow: (colId: HeadColId) => void
-  /** Column-visibility toggle (the columns menu's one item). */
-  onToggleColumn: (colId: ToggleColId) => void
+  onMoveColumn: (from: MovableColumn, to: MovableColumn) => void
   /** Header context-menu request with viewport coordinates (the caller anchors its menu). */
   onOpenColumnsMenu: (x: number, y: number) => void
   /** Commit row context-menu request: select the row and anchor its menu at the pointer. */
@@ -103,7 +100,7 @@ function gridTemplate(cols: ReadonlyArray<HeadColId>, widthOf: (colId: HeadColId
   return cols
     .map((colId) => {
       const width = widthOf(colId)
-      return width === null ? 'minmax(0, 1fr)' : `${width}px`
+      return width === null ? `minmax(${MIN_WIDTHS.message}px, 1fr)` : `${width}px`
     })
     .join(' ')
 }
@@ -115,7 +112,7 @@ export function CommitTable(props: CommitTableProps) {
   const dragRef = useRef<{ colId: HeadColId; startX: number; startWidth: number } | null>(null)
   /** Live drag width; the table renders it until pointerup commits or pointercancel discards. */
   const [preview, setPreview] = useState<{ colId: HeadColId; width: number } | null>(null)
-  const rootRef = useRef<HTMLDivElement | null>(null)
+  const moving = useRef<MovableColumn | null>(null)
   // A panel unmount mid-drag must not leave the body cursor stuck on col-resize
   useEffect(() => () => document.body.classList.remove('col-resizing'), [])
   /** Width of the header cell a handle belongs to (its live rendered width). */
@@ -125,26 +122,15 @@ export function CommitTable(props: CommitTableProps) {
     colId === 'graph' ? GRAPH_MIN_PX : MIN_WIDTHS[colId]
   const resizedWidth = (colId: HeadColId, start: number, delta: number) =>
     resizeWidth(start, delta, minWidthOf(colId), colId === 'graph' ? graphMax : undefined)
-  const [available, setAvailable] = useState(Infinity)
-  useLayoutEffect(() => {
-    const root = rootRef.current
-    if (!root) return
-    const measure = () => setAvailable(root.clientWidth)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(root)
-    return () => observer.disconnect()
-  }, [props.loading, props.empty])
-  const { changes, ...fixed } = props.widths
-  const widths = fitTableWidths(available, {
-    ...fixed,
-    graph: props.graphWidth,
-    ...(props.visibleColumns.changes ? { changes } : {}),
-    ...(preview && { [preview.colId]: preview.width })
-  }, preview?.colId)
+  const widths = { ...props.widths, graph: props.graphWidth, ...(preview && { [preview.colId]: preview.width }) }
   const graphWidth = widths.graph
-  const visibleCols = HEAD_COLS.filter((col) => col in widths)
-  const template = { gridTemplateColumns: gridTemplate(visibleCols, (col) => widths[col] ?? null) }
+  const visibleCols: HeadColId[] = [
+    'refs', 'graph', ...props.columnOrder.filter((col) => col === 'message' || props.visibleColumns[col])
+  ]
+  const template = { gridTemplateColumns: gridTemplate(visibleCols, (col) => widths[col]) }
+  const trackWidth = visibleCols.reduce((sum, col) => sum + (widths[col] ?? MIN_WIDTHS.message), 0)
+  const minWidth = `calc(${trackWidth}px + ${visibleCols.length - 1} * var(--column-gap))`
+
   /** End the gesture: clear the preview, the drag record and the body cursor class. */
   function finishDrag(): void {
     dragRef.current = null
@@ -220,14 +206,6 @@ export function CommitTable(props: CommitTableProps) {
   if (props.loading) {
     return <div className="table-state">{props.labels.loading}</div>
   }
-  if (props.empty) {
-    return (
-      <div className="table-state">
-        <strong>{props.emptyTitle}</strong>
-        <span>{props.emptyDesc}</span>
-      </div>
-    )
-  }
   /** Footer status of the scroll window (older load in flight / end of history / nothing). */
   const footerText = pagingLabel({
     loadingKind: props.loadingKind,
@@ -236,7 +214,7 @@ export function CommitTable(props: CommitTableProps) {
     allLoadedLabel: props.labels.allLoaded
   })
   return (
-    <div className="commit-table" ref={rootRef}>
+    <div className="commit-table" style={{ minWidth }}>
       <div
         className="table-head"
         style={template}
@@ -246,10 +224,29 @@ export function CommitTable(props: CommitTableProps) {
         }}
       >
         {visibleCols.map((col) => (
-          <div key={col} className={col === 'refs' ? 'col-head col-head-refs' : 'col-head'}>
+          <div
+            key={col}
+            className={col === 'refs' ? 'col-head col-head-refs' : 'col-head'}
+            onDragOver={(event) => {
+              if (moving.current && movable(col)) event.preventDefault()
+            }}
+            onDrop={(event) => {
+              if (!moving.current || !movable(col)) return
+              event.preventDefault()
+              props.onMoveColumn(moving.current, col)
+              moving.current = null
+            }}
+          >
             <button
               type="button"
               className="col-name"
+              draggable={movable(col)}
+              onDragStart={(event) => {
+                if (!movable(col)) return
+                moving.current = col
+                event.dataTransfer.effectAllowed = 'move'
+              }}
+              onDragEnd={() => { moving.current = null }}
               title={props.labels.colFit}
               onClick={() => props.onColFitPress(col)}
             >
@@ -275,7 +272,12 @@ export function CommitTable(props: CommitTableProps) {
           </div>
         ))}
       </div>
-      {props.lines.map((line, index) => {
+      {props.empty ? (
+        <div className="table-state">
+          <strong>{props.emptyTitle}</strong>
+          <span>{props.emptyDesc}</span>
+        </div>
+      ) : props.lines.map((line, index) => {
         const row = props.rowsBySha.get(line.sha ?? '')
         if (!row) {
           return null
@@ -408,7 +410,7 @@ export function CommitTable(props: CommitTableProps) {
           </div>
         )
       })}
-      {footerText === null ? null : (
+      {props.empty || footerText === null ? null : (
         <div className="paging">
           <span className="muted">{footerText}</span>
         </div>

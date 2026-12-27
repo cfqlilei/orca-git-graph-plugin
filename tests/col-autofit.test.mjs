@@ -145,3 +145,10 @@ test('TC-004-2 边界：不传 extraPx 时宽度与既有口径逐字节一致',
 test('TC-004-3 异常：文本很长时仍封顶 AUTOFIT_MAX_PX', () => {
   assert.equal(autofitWidth([{ refs: 'x'.repeat(200) }], 'refs', 3 * REFS_ICON_PX + 2 * REFS_ICON_GAP_PX), AUTOFIT_MAX_PX)
 })
+
+test('重排并隐藏相邻列后，双击手柄使用当前可见顺序', () => {
+  const visible = ['refs', 'graph', 'datetime', 'message', 'sha']
+  assert.equal(leftColumnOf(visible, 'message'), 'datetime')
+  assert.equal(leftColumnOf(visible, 'sha'), 'message')
+  assert.equal(leftColumnOf(visible, 'author'), null)
+})

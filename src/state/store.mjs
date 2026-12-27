@@ -13,11 +13,14 @@ export const PERSIST_KEYS = [
   'layout.lowerCollapsed',
   'layout.fileView',
   'layout.visibleColumns',
+  'layout.columnOrder',
   'layout.regionSplit'
 ]
 
-/** Column ids the visibility toggle knows; every other id is ignored. */
-const TOGGLEABLE_COLUMNS = new Set(['changes'])
+const DEFAULT_VISIBILITY = { author: true, datetime: true, sha: true, changes: false }
+export const TOGGLEABLE_COLUMNS = Object.keys(DEFAULT_VISIBILITY)
+const DEFAULT_ORDER = ['message', ...TOGGLEABLE_COLUMNS]
+
 const DEFAULT_BRANCH_FILTER = 'HEAD'
 
 /** Allowed file-area views. */
@@ -91,7 +94,8 @@ export function initialPanelState(persisted = {}) {
     upperCollapsed: persisted.upperCollapsed ?? false,
     lowerCollapsed: persisted.lowerCollapsed ?? false,
     fileView: persisted.fileView ?? 'tree',
-    visibleColumns: persisted.visibleColumns ?? { changes: false },
+    visibleColumns: persisted.visibleColumns ?? { ...DEFAULT_VISIBILITY },
+    columnOrder: persisted.columnOrder ?? [...DEFAULT_ORDER],
     // Lower region's share of the two stacked regions (DP-20261209-02); restore validates/clamps.
     regionShare: persisted.regionShare ?? DEFAULT_LOWER_SHARE,
     theme: persisted.theme ?? 'dark'
@@ -283,8 +287,17 @@ export function reduce(state, action) {
     // clamp here keeps a direct dispatch from writing an illegal value).
     case 'setRegionSplit':
       return { ...state, regionShare: clampShare(action.share) }
+    case 'moveColumn': {
+      const from = state.columnOrder.indexOf(action.from)
+      const to = state.columnOrder.indexOf(action.to)
+      if (from < 0 || to < 0 || from === to) return state
+      const columnOrder = [...state.columnOrder]
+      columnOrder.splice(from, 1)
+      columnOrder.splice(to, 0, action.from)
+      return { ...state, columnOrder }
+    }
     case 'toggleColumn': {
-      if (!TOGGLEABLE_COLUMNS.has(action.column)) {
+      if (!TOGGLEABLE_COLUMNS.includes(action.column)) {
         return state
       }
       return {
@@ -305,13 +318,20 @@ export function reduce(state, action) {
  * Restore the persisted layout fields from storage values: unknown or malformed entries fall back
  * to their defaults so a stale key never breaks the panel.
  * @param {Record<string, unknown>} values storage reads by PERSIST_KEYS
- * @returns {{colWidths: Record<string, number>, upperCollapsed: boolean, lowerCollapsed: boolean, fileView: string, visibleColumns: {changes: boolean}, regionShare: number}}
+ * @returns {import("./store.mjs").PersistedLayout}
  */
 export function restorePanelState(values) {
   const colWidths = values['layout.colWidths']
   const upperCollapsed = values['layout.upperCollapsed']
   const fileView = values['layout.fileView']
-  const visibleColumns = values['layout.visibleColumns']
+  const saved = values['layout.visibleColumns']
+  const visibleColumns = { ...DEFAULT_VISIBILITY }
+  for (const col of TOGGLEABLE_COLUMNS) {
+    if (typeof saved?.[col] === 'boolean') visibleColumns[col] = saved[col]
+  }
+  const order = values['layout.columnOrder']
+  const validOrder = Array.isArray(order) && order.length === DEFAULT_ORDER.length &&
+    DEFAULT_ORDER.every((col) => order.includes(col))
   const regionSplit = values['layout.regionSplit']
   return {
     colWidths:
@@ -323,9 +343,8 @@ export function restorePanelState(values) {
     upperCollapsed: upperCollapsed === true,
     lowerCollapsed: values['layout.lowerCollapsed'] === true,
     fileView: typeof fileView === 'string' && FILE_VIEWS.has(fileView) ? fileView : 'tree',
-    visibleColumns: {
-      changes: visibleColumns !== null && typeof visibleColumns === 'object' && visibleColumns.changes === true
-    },
+    visibleColumns,
+    columnOrder: validOrder ? [...order] : [...DEFAULT_ORDER],
     // Only a finite number is a layout value; anything else falls back to the default split.
     regionShare:
       typeof regionSplit === 'number' && Number.isFinite(regionSplit)

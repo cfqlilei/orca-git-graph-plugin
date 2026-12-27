@@ -548,11 +548,11 @@ export function App(props: AppProps) {
         <ColumnsMenu
           x={columnsMenu.x}
           y={columnsMenu.y}
-          changesVisible={state.visibleColumns.changes}
-          labels={{ title: t.ui.columnsMenuTitle, showChanges: t.ui.showChangesColumn }}
-          onToggleChanges={() => {
+          visibleColumns={state.visibleColumns}
+          labels={{ title: t.ui.columnsMenuTitle, ...t.columns, changes: t.ui.showChangesColumn }}
+          onToggle={(col) => {
             setColumnsMenu(null)
-            void controller.toggleColumn('changes')
+            void controller.toggleColumn(col)
           }}
           onClose={() => setColumnsMenu(null)}
         />
@@ -773,7 +773,8 @@ export function App(props: AppProps) {
                     controller.colFitPress(col)
                   }}
                   onColFitNow={(col) => controller.fitColumn(col)}
-                  onToggleColumn={(col) => void controller.toggleColumn(col)}
+                  columnOrder={state.columnOrder}
+                  onMoveColumn={(from, to) => void controller.moveColumn(from, to)}
                   onOpenColumnsMenu={(x, y) => setColumnsMenu({ x, y })}
                   onRowContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, fromBadge: false, x, y })}
                   onBadgeContextMenu={(sha, x, y) => setRowMenu({ sha, targetRef: null, fromBadge: true, x, y })}

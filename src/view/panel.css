@@ -344,30 +344,24 @@ main.main {
   flex: 0 0 auto;
 }
 
-/* The anchor-row compensation owns the scroll position: browser scroll anchoring would double it.
-   The upper table hugs the region border (no top/side padding). At the default widths the table has
-   no horizontal overflow — the last column's handle sits inside the table (rule below) — so the
-   hidden horizontal overflow only guards the case where a fixed column is dragged wider than the
-   body, which would otherwise add a horizontal scrollbar.
-   DP-20261201-02 REQ-001/REQ-002/REQ-003. */
+/* 行锚点由分页逻辑补偿，横纵滚动均使用上区已有的自动溢出和悬停滑块。 */
 .upper-body {
   overflow-anchor: none;
   padding: 0 0 6px;
-  overflow-x: hidden;
 }
 
 /* ---- commit table ---- */
 .commit-table {
+  --column-gap: 6px;
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
 
 .table-head,
 .table-row {
   display: grid;
   align-items: center;
-  gap: 6px;
+  gap: var(--column-gap);
   min-height: 24px;
   min-width: 0;
 }
@@ -378,6 +372,10 @@ main.main {
   z-index: 1;
   background: var(--panel-header-bg);
   border-bottom: 1px solid var(--orca-border, #444);
+}
+
+.col-name[draggable="true"] {
+  cursor: grab;
 }
 
 .col-name {

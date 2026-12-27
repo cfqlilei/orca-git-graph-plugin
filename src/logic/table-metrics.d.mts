@@ -9,8 +9,6 @@ export declare const GRAPH_MIN_PX: number
 export declare const GRAPH_DEFAULT_PX: number
 export declare function graphMaxWidthOf(contentWidth: number): number
 export declare const BASE_WIDTHS: Record<Exclude<MetricColId, 'message'>, number>
-type TableWidths = { refs: number; graph: number; message: number | null; author?: number; datetime?: number; sha?: number; changes?: number }
-export declare function fitTableWidths(available: number, widths: TableWidths, dragging?: keyof TableWidths): TableWidths
 /** Handle-slot width (px): first-class grid cell shared by all three row skeletons. */
 export declare const HANDLE_SLOT_PX: number
 /** Approximate per-character width (px) of the refs badge text (acceptance fixes REQ-001). */

@@ -1236,7 +1236,7 @@ test('TC-004-1 正常：显示变更列持久化并重载当前页（统计随�
   assert.equal(h.getState().visibleColumns.changes, true)
   const write = (h.api.storageWrites ?? []).at(-1)
   assert.equal(write.key, 'layout.visibleColumns')
-  assert.deepEqual(write.value, { changes: true })
+  assert.deepEqual(write.value, { author: true, datetime: true, sha: true, changes: true })
   const shownCall = h.api.calls.filter((call) => call.name === 'graph.load').at(-1)
   assert.equal(shownCall.input.includeStatistics, true, '显示后按统计请求')
   assert.equal(h.api.calls.filter((call) => call.name === 'graph.load').length, before + 1, '显示即重载当前页')
@@ -2847,4 +2847,31 @@ test('首次只取定位仓库，未展开选择器不加载分支列表', async
   assert.equal(h.api.calls.some(call => call.name === 'branches.list'), false)
   await h.controller.loadBranchPage({ offset: 200, limit: 10, query: 'feat' })
   assert.deepEqual(h.api.calls.at(-1).input, { workspaceId: 'ws-1', repoKey: '', offset: 200, limit: 10, query: 'feat' })
+})
+
+test('提交信息加宽、排序和显隐均独立持久化，重开后恢复且不请求额外统计', async () => {
+  const h = harness({ answers: baseAnswers() })
+  await h.controller.loadAll()
+  const loads = () => h.api.calls.filter((call) => call.name === 'graph.load').length
+  const before = loads()
+  await h.controller.setColWidth('message', 640)
+  await h.controller.setColWidth('author', 151)
+  await h.controller.moveColumn('datetime', 'message')
+  for (const id of ['author', 'datetime', 'sha']) await h.controller.toggleColumn(id)
+  assert.equal(loads(), before)
+  const writes = h.api.storageWrites
+  const storage = Object.fromEntries(writes.map(({ key, value }) => [key, value]))
+  const restored = harness({ answers: baseAnswers(), storage })
+  await restored.controller.loadAll()
+  const order = ['datetime', 'message', 'author', 'sha', 'changes']
+  assert.deepEqual(restored.getState().columnOrder, order)
+  assert.deepEqual(restored.getState().visibleColumns, { author: false, datetime: false, sha: false, changes: false })
+  await restored.controller.toggleColumn('author')
+  assert.deepEqual(restored.getState().visibleColumns, { author: true, datetime: false, sha: false, changes: false })
+  assert.deepEqual(restored.getState().colWidths, { message: 640, author: 151 })
+  assert.deepEqual(restored.getState().columnOrder, order)
+  const count = writes.length
+  await h.controller.moveColumn('graph', 'author')
+  await h.controller.moveColumn('author', 'author')
+  assert.equal(writes.length, count)
 })

@@ -876,6 +876,70 @@ async function extremeChannel(decodePage, shot, region, direction) {
   )
 }
 
+async function checkColumnLayout(page, browser, request, scheme, checks, outDir) {
+  await page.setViewportSize({ width: 980, height: 640 })
+  const names = page.locator('.col-name')
+  await names.nth(4).dragTo(names.nth(2), { targetPosition: { x: 12, y: 6 } })
+  await page.waitForFunction(() => window.__storage.get('layout.columnOrder')?.[0] === 'datetime', null, { timeout: 5000 })
+  const handle = await page.locator('.col-resize').nth(3).boundingBox()
+  await page.mouse.move(handle.x + 3, handle.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + 203, handle.y + 8, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForFunction(() => window.__storage.get('layout.colWidths')?.message > 0)
+  const layout = target => target.evaluate(() => {
+    const body = document.querySelector('.upper-body')
+    const headers = [...document.querySelectorAll('.col-head')]
+    const row = document.querySelector('.table-row:not(.wip)')
+    return {
+      names: headers.map(header => header.textContent.trim()).join(','),
+      aligned: ['refs', 'graph', 'datetime', 'message', 'author', 'sha'].filter(id => row.querySelector('.' + id + '-cell'))
+        .every((id, i) => Math.abs(row.querySelector('.' + id + '-cell').getBoundingClientRect().left - headers[i].getBoundingClientRect().left) < 1),
+      width: row.querySelector('.message-cell').clientWidth,
+      left: body.scrollLeft,
+      overflow: body.scrollWidth - body.clientWidth
+    }
+  })
+  const wide = await layout(page)
+  await page.locator('.upper-body').hover()
+  await page.mouse.wheel(160, 0)
+  await page.waitForFunction(() => document.querySelector('.upper-body').scrollLeft > 0, null, { timeout: 5000 })
+  const scrolled = await layout(page)
+  await page.screenshot({ path: join(outDir, `columns-${scheme}-scroll.png`) })
+  checks.push({
+    name: `${scheme} 重排后调宽并横滚，表头与单元格同步`,
+    ok: wide.names === 'Refs,Graph,Date,Message,Author,SHA' && wide.overflow > 0 && wide.aligned &&
+      scrolled.left > wide.left && scrolled.names === wide.names && scrolled.aligned,
+    detail: { wide, scrolled }
+  })
+  const toggleAuthor = async target => {
+    await target.locator('.col-name').nth(2).click({ button: 'right' })
+    await target.locator('.col-menu-item').filter({ hasText: /author/i }).click()
+  }
+  await toggleAuthor(page)
+  await page.waitForFunction(() => window.__storage.get('layout.visibleColumns')?.author === false)
+  const seed = await page.evaluate(() => Object.fromEntries(
+    ['layout.visibleColumns', 'layout.columnOrder', 'layout.colWidths'].map(key => [key, window.__storage.get(key)])
+  ))
+  const reopened = await browser.newPage({ viewport: page.viewportSize(), colorScheme: scheme })
+  await reopened.exposeFunction('__request', request)
+  await reopened.addInitScript(value => { window.__seedStorage = value }, seed)
+  await reopened.addInitScript(frameStubScript())
+  await serveArtifact(reopened, scheme)
+  await reopened.waitForSelector('.table-row:not(.wip)')
+  const hidden = await layout(reopened)
+  await toggleAuthor(reopened)
+  await reopened.waitForSelector('.table-row:not(.wip) .author-cell')
+  const restored = await layout(reopened)
+  checks.push({
+    name: `${scheme} 重新打开恢复列宽、顺序和作者显隐`,
+    ok: hidden.names === 'Refs,Graph,Date,Message,SHA' && hidden.aligned && hidden.width === wide.width &&
+      restored.names === wide.names && restored.aligned && restored.width === wide.width,
+    detail: { hidden, restored }
+  })
+  await reopened.close()
+}
+
 const outArg = process.argv.indexOf('--out')
 const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261201')
 await mkdir(outDir, { recursive: true })
@@ -918,7 +982,7 @@ try {
       })
     }
     await page.setViewportSize({ width: 360, height: 900 })
-    await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
+    await page.waitForSelector('.table-row .sha-cell', { state: 'visible', timeout: 5000 })
     await checkToolbarLayout()
     await checkFooterVersion(page, scheme, fixture)
     const backgrounds = { dark: 'rgb(23, 23, 23)', light: 'color(srgb 0.980392 0.980392 0.980392)' }
@@ -926,13 +990,13 @@ try {
       width: document.getElementById('root').clientWidth,
       message: document.querySelector('.message-cell').clientWidth,
       graph: document.querySelector('.graph-cell').clientWidth,
-      overflow: document.querySelector('.table-row').scrollWidth - document.querySelector('.table-row').clientWidth,
+      overflow: document.querySelector('.upper-body').scrollWidth - document.querySelector('.upper-body').clientWidth,
       padding: getComputedStyle(document.body).padding,
       background: getComputedStyle(document.body).backgroundColor
     }))
     checks.push({
       name: `${scheme} narrow panel theme and spacing`,
-      ok: narrow.graph >= 44 && narrow.message >= 72 && narrow.overflow <= 1 && narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === backgrounds[scheme],
+      ok: narrow.graph >= 44 && narrow.message >= 72 && narrow.overflow > 0 && narrow.width === 352 && narrow.padding === '12px 4px' && narrow.background === backgrounds[scheme],
       detail: narrow
     })
     await page.setViewportSize({ width: 900, height: 1355 })
@@ -1189,8 +1253,6 @@ try {
       ok: flushOk(flushBefore) && flushOk(flushScrolled),
       detail: { before: flushBefore, scrolled: flushScrolled }
     })
-    // Horizontal clipping (TC-003): the 3px resize-handle overhang must be clipped by the scroll
-    // body itself — hidden computed overflow, no horizontal scrollbar, no sideways wheel scroll.
     const upperBox = await page.locator('.upper-body').boundingBox()
     await page.mouse.move(upperBox.x + upperBox.width / 2, upperBox.y + 20)
     await page.mouse.wheel(120, 0)
@@ -1206,12 +1268,12 @@ try {
       }
     })
     checks.push({
-      name: `${scheme} upper body clips horizontal overflow`,
+      name: `${scheme} 默认宽度没有横向溢出`,
       // At the preset widths the table itself must not overflow (scrollWidth === clientWidth): the
       // last column's resize handle now sits inside the table, so there is nothing to scroll
       // programmatically. The wheel above must not have moved the body either.
       ok:
-        overflowState.overflowX === 'hidden' &&
+        overflowState.overflowX === 'auto' &&
         overflowState.heightBar === 0 &&
         overflowState.scrollLeft === 0 &&
         overflowState.scrollWidth === overflowState.clientWidth,
@@ -1937,13 +1999,13 @@ try {
       graphFixed(maximum.settled) && outside.every(node => expanded.some(row => row.sha === node.sha && !row.clipped && row.hit)),
       { maximum, expanded })
     await page.setViewportSize({ width: 360, height: 900 })
-    await page.waitForSelector('.table-row .sha-cell', { state: 'detached', timeout: 5000 })
+    await page.waitForSelector('.table-row .sha-cell', { state: 'visible', timeout: 5000 })
     const compressed = await graphMetrics()
     await page.setViewportSize({ width: 900, height: 1355 })
     await page.waitForSelector('.table-row .sha-cell', { timeout: 5000 })
     const recovered = await graphMetrics()
-    checkGraph('panel compression preserves the manual width without horizontal scrolling',
-      graphFixed(compressed) && compressed.message >= 72 && compressed.width >= 44 && compressed.width < graphMax &&
+    checkGraph('窄屏保留手动图宽并允许横向滚动',
+      compressed.aligned && compressed.overflow > 0 && compressed.message >= 72 && compressed.width === graphMax &&
       compressed.saved.graph === graphMax && graphFixed(recovered) && recovered.width === graphMax,
       { compressed, recovered })
     const keyboard = []
@@ -2790,7 +2852,6 @@ try {
     })
     // Header interactions (DP-20261130-03): double-clicking the sha separator fits the column on
     // its left (datetime) to its content; the header menu opens on right-click, closes on Escape,
-    // and its one item shows/hides the changes column (default hidden).
     await page.locator('.col-resize').nth(5).dblclick()
     await page.waitForTimeout(150)
     const templateFitted = await page.evaluate(() => document.querySelector('.table-head').style.gridTemplateColumns)
@@ -2805,7 +2866,7 @@ try {
     await page.waitForTimeout(100)
     const menuClosedByEscape = await page.locator('.col-menu').count() === 0
     await rightClickHeader()
-    await page.click('.col-menu-item')
+    await page.locator('.col-menu-item', { hasText: 'Show changes column' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 7)
     await page.waitForSelector('.table-row:not(.wip) .changes-cell .line-stats .added', { timeout: 5000 })
     await page.mouse.move(1, 1)
@@ -2822,16 +2883,13 @@ try {
       changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].map((cell) => cell.textContent)
     }))
     await rightClickHeader()
-    await page.click('.col-menu-item')
+    await page.locator('.col-menu-item', { hasText: 'Show changes column' }).click()
     await page.waitForFunction(() => document.querySelectorAll('.col-resize').length === 6)
     const hiddenColumns = await page.evaluate(() => ({
       handles: document.querySelectorAll('.col-resize').length,
       changesTexts: [...document.querySelectorAll('.table-row .changes-cell')].length
     }))
-    // The growing message track reads back as `minmax(0px, 1fr)`, whose inner `0px` would shift
-    // the `(\d+)px` match indexes; normalize it before reading the fitted datetime width (the 4th
-    // fixed track: refs, graph, author, datetime).
-    const fixedTracks = templateFitted.replace(/minmax\(0px,\s*1fr\)/, 'minmax(0,1fr)')
+    const fixedTracks = templateFitted.replace(/minmax\([^)]+\)/, '')
     const fittedDatetime = Number((fixedTracks.match(/(\d+)px/g) ?? [])[3]?.replace('px', ''))
     checks.push({ name: `${scheme} separator double-click fits datetime`, ok: fittedDatetime === 144, detail: templateFitted })
     checks.push({ name: `${scheme} header menu opens`, ok: menuCopy.includes('Show changes column'), detail: menuCopy })
@@ -3358,7 +3416,7 @@ try {
   try {
     const decodePage = await scrollbarBrowser.newPage()
     for (const scheme of ['dark', 'light']) {
-      const page = await scrollbarBrowser.newPage({ viewport: { width: 900, height: 300 }, colorScheme: scheme })
+      const page = await scrollbarBrowser.newPage({ viewport: { width: 520, height: 300 }, colorScheme: scheme })
       await page.exposeFunction('__request', request)
       await page.addInitScript(frameStubScript())
       const consoleErrors = []
@@ -3380,6 +3438,8 @@ try {
         const width = body.offsetWidth - body.clientWidth
         return {
           width,
+          horizontal: { x: rect.left + 3, y: rect.top + body.clientHeight + 1, width: body.clientWidth - 6, height: 8 },
+          height: body.offsetHeight - body.clientHeight,
           overflows: body.scrollHeight > body.clientHeight,
           // Sample the slot's inner pixels, away from the scroll body's edges.
           x: rect.right - width + 1,
@@ -3414,6 +3474,14 @@ try {
         ok: Math.abs(awayPeak - backgroundPeak) <= 8 && Math.abs(hoverPeak - awayPeak) >= 20,
         detail: { slotWidth: slot.width, awayPeak, hoverPeak, backgroundPeak, consoleErrors }
       })
+      const awayX = await extremeChannel(decodePage, awayShot, slot.horizontal, direction)
+      const hoverX = await extremeChannel(decodePage, hoverShot, slot.horizontal, direction)
+      checks.push({
+        name: `${scheme} 横向滑块只在悬停时显示`,
+        ok: slot.height === 10 && Math.abs(awayX - backgroundPeak) <= 8 && Math.abs(hoverX - awayX) >= 20,
+        detail: { height: slot.height, awayX, hoverX, backgroundPeak }
+      })
+      await checkColumnLayout(page, scrollbarBrowser, request, scheme, checks, outDir)
       await page.close()
     }
     await decodePage.close()

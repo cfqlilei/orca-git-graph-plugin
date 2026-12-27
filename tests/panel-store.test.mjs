@@ -188,6 +188,7 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
     'layout.lowerCollapsed',
     'layout.fileView',
     'layout.visibleColumns',
+    'layout.columnOrder',
     'layout.regionSplit'
   ])
   const restored = restorePanelState({
@@ -205,14 +206,14 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
   assert.equal(restored.lowerCollapsed, true)
   assert.equal(restored.fileView, 'list')
   assert.equal('laneTier' in restored, false)
-  assert.deepEqual(restored.visibleColumns, { changes: true })
+  assert.deepEqual(restored.visibleColumns, { author: true, datetime: true, sha: true, changes: true })
   // Missing and malformed values fall back to the defaults
   const defaults = restorePanelState({})
   assert.deepEqual(defaults.colWidths, {})
   assert.equal(defaults.upperCollapsed, false)
   assert.equal(defaults.lowerCollapsed, false)
   assert.equal(defaults.fileView, 'tree')
-  assert.deepEqual(defaults.visibleColumns, { changes: false }, '变更列默认隐藏')
+  assert.deepEqual(defaults.visibleColumns, { author: true, datetime: true, sha: true, changes: false }, '变更列默认隐藏')
   const malformed = restorePanelState({
     'layout.widthPreset': 'huge',
     'layout.fileView': 'grid',
@@ -220,9 +221,9 @@ test('TC-008-2 附：持久化恢复（全部布局键；缺失或非法值走�
     'layout.visibleColumns': { changes: 'yes' }
   })
   assert.equal(malformed.fileView, 'tree')
-  assert.deepEqual(malformed.visibleColumns, { changes: false }, '非布尔值回落默认')
+  assert.deepEqual(malformed.visibleColumns, { author: true, datetime: true, sha: true, changes: false }, '非布尔值回落默认')
   for (const bad of [null, [], 'changes', 1, true]) {
-    assert.deepEqual(restorePanelState({ 'layout.visibleColumns': bad }).visibleColumns, { changes: false })
+    assert.deepEqual(restorePanelState({ 'layout.visibleColumns': bad }).visibleColumns, { author: true, datetime: true, sha: true, changes: false })
   }
 })
 
@@ -245,20 +246,20 @@ test('TC-008-2 附：布局动作（列宽覆盖/折叠/文件视图）写回状
 
 test('TC-004-1 正常：变更列默认隐藏，toggleColumn 翻转并保持布尔结构', () => {
   const initial = initialPanelState()
-  assert.deepEqual(initial.visibleColumns, { changes: false }, '默认隐藏变更列')
+  assert.deepEqual(initial.visibleColumns, { author: true, datetime: true, sha: true, changes: false }, '默认隐藏变更列')
   const shown = reduce(initial, { type: 'toggleColumn', column: 'changes' })
-  assert.deepEqual(shown.visibleColumns, { changes: true })
+  assert.deepEqual(shown.visibleColumns, { author: true, datetime: true, sha: true, changes: true })
   const hidden = reduce(shown, { type: 'toggleColumn', column: 'changes' })
-  assert.deepEqual(hidden.visibleColumns, { changes: false })
+  assert.deepEqual(hidden.visibleColumns, { author: true, datetime: true, sha: true, changes: false })
   // A restored layout seeds the reducer's starting point
-  assert.deepEqual(initialPanelState({ visibleColumns: { changes: true } }).visibleColumns, { changes: true })
+  assert.deepEqual(initialPanelState({ visibleColumns: shown.visibleColumns }).visibleColumns, { author: true, datetime: true, sha: true, changes: true })
 })
 
 test('TC-004-3 异常：未知列 id 的 toggleColumn 被忽略（返回原对象）', () => {
   const state = initialPanelState()
   assert.equal(reduce(state, { type: 'toggleColumn', column: 'message' }), state)
   assert.equal(reduce(state, { type: 'toggleColumn' }), state)
-  assert.deepEqual(state.visibleColumns, { changes: false })
+  assert.deepEqual(state.visibleColumns, { author: true, datetime: true, sha: true, changes: false })
 })
 
 test('TC-007-1 正常：dismissSha 清除提示', () => {
@@ -385,7 +386,7 @@ test('TC-204-3 异常：新工作区为空仓时重置后选择与下区保持�
 })
 
 /** Non-default layout fields a workspace switch must keep (persisted memory + panel preferences). */
-const LAYOUT_KEYS = ['colWidths', 'upperCollapsed', 'lowerCollapsed', 'fileView', 'visibleColumns']
+const LAYOUT_KEYS = ['colWidths', 'upperCollapsed', 'lowerCollapsed', 'fileView', 'visibleColumns', 'columnOrder']
 
 /** A loaded workspace on top of non-default layout values. */
 function laidOutSession() {
@@ -664,4 +665,30 @@ test('TC-010 switching repositories clears upstream color state', () => {
   const loaded = run([{ type: 'repoLoaded', repoKey: '', branchList: [], upstreamSha: 'r' }])
   assert.equal(loaded.upstreamSha, 'r')
   assert.equal(reduce(loaded, { type: 'repoSwitch', repoKey: 'other' }).upstreamSha, null)
+})
+
+test('提交列排序支持首尾互换方向，固定列和非法目标不参与', () => {
+  const state = initialPanelState()
+  const order = ['message', 'author', 'datetime', 'sha', 'changes']
+  assert.deepEqual(state.columnOrder, order)
+  const next = reduce(state, { type: 'moveColumn', from: 'changes', to: 'message' })
+  assert.deepEqual(next.columnOrder, ['changes', 'message', 'author', 'datetime', 'sha'])
+  assert.deepEqual(state.columnOrder, order)
+  assert.deepEqual(reduce(next, { type: 'moveColumn', from: 'changes', to: 'sha' }).columnOrder, order)
+  for (const id of ['graph', 'refs', 'unknown', 'message']) {
+    assert.equal(reduce(state, { type: 'moveColumn', from: id, to: 'message' }), state)
+    assert.equal(reduce(state, { type: 'moveColumn', from: 'message', to: id }), state)
+    assert.equal(reduce(state, { type: 'toggleColumn', column: id }), state)
+  }
+})
+
+test('恢复拒绝重复、缺项或混入固定列的顺序，显隐逐项验证', () => {
+  const order = ['message', 'author', 'datetime', 'sha', 'changes']
+  for (const bad of [null, 3, {}, [], order.slice(1), [...order, 'graph'], ['graph', ...order.slice(1)], ['sha', ...order.slice(1)]]) {
+    assert.deepEqual(restorePanelState({ 'layout.columnOrder': bad }).columnOrder, order)
+  }
+  const restored = restorePanelState({
+    'layout.visibleColumns': { message: false, author: false, datetime: 0, sha: false, changes: true }
+  })
+  assert.deepEqual(restored.visibleColumns, { author: false, datetime: true, sha: false, changes: true })
 })
