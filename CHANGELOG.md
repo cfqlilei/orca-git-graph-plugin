@@ -4,6 +4,8 @@
 
 ## [0.11.1] - 2026-12-28
 
+[Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/e31c6dfe66110022311513144694671ae6f89908)
+
 ### Changed
 
 - Drag Message, Author, Date, SHA and Changes to reorder them. Right-click a header to toggle any of these columns except Message.
