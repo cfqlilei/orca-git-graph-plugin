@@ -2,6 +2,19 @@
 
 本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.11.1] - 2026-12-28
+
+### Changed
+
+- Drag Message, Author, Date, SHA and Changes to reorder them. Right-click a header to toggle any of these columns except Message.
+- Restore column order, visibility and widths when reopening Git Graph.
+- Keep columns visible when resizing Message or narrowing the sidebar. Hover over the list to reveal the horizontal scrollbar when needed.
+
+### Compatibility
+
+The installation minimum is now Orca 1.4.387. The graph requires host API 1.19 and the Git and editor methods in the [custom Orca build](https://github.com/cfqlilei/orca/releases/tag/v1.4.422-cfq.5).
+Install with `orca plugin install https://github.com/cfqlilei/orca-git-graph-plugin.git#v0.11.1`.
+
 ## [0.11.0] - 2026-12-28
 
 ### Compatibility

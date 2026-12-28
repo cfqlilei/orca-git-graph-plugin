@@ -1,10 +1,9 @@
 # Git Graph for Orca
 
 > **Requires the [custom Orca fork](https://github.com/cfqlilei/orca).**
-> Official Orca 1.4.324 can install Git Graph but cannot load the graph.
+> Official Orca 1.4.324 is below the installation minimum.
 > Tested with [Orca 1.4.422-cfq.4 (source)](https://github.com/cfqlilei/orca/tree/b62ff546d57b57c4ae0f33452ce8793650410e2e).
-> Check [Orca releases](https://github.com/cfqlilei/orca/releases) for host builds.
-> At the time of the Git Graph 0.11.0 release, the fork had no published binaries.
+> [Download Orca 1.4.422-cfq.5](https://github.com/cfqlilei/orca/releases/tag/v1.4.422-cfq.5) for macOS or Linux.
 > [Git Graph releases](https://github.com/cfqlilei/orca-git-graph-plugin/releases) are separate.
 
 A GitLens-style commit graph panel for [Orca](https://github.com/stablyai/orca). It shows the
@@ -27,12 +26,12 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 - **Branch topology graph** — lane-based graph column with commit nodes and a WIP virtual row on
   top of HEAD; cross-lane edges leave the source node and turn into the target lane with a
   quarter arc, one row per commit; branch/tag/HEAD badges with ahead/behind counts.
-- **Seven-column commit table** — date/time, refs, graph, message, author, changes and a short
-  SHA; drag any header edge to resize a column (arrow keys work too), double-click a column name
-  to fit its content, and reset every override from the toolbar. Column widths, the width preset
-  and collapse memory are persisted.
-- **Changes column, hidden by default** — turn it on from the header right-click menu or the
-  toolbar **Columns** button; the choice is persisted. A cell then carries only the changed file
+- **Commit table** — drag the Message, Author, Date, SHA and Changes headers to reorder them.
+  Refs and Graph stay first. Right-click a header to show or hide Author, Date, SHA or Changes.
+  Drag a divider to resize, or double-click a header to fit its content. Orca remembers column
+  order, widths and visibility. When the table overflows, hover over it to see the horizontal
+  scrollbar. The header and rows scroll together.
+- **Changes column, hidden by default** — A cell then carries only the changed file
   count, with the full statistics (`N files changed, +X −Y`, WIP row included) in its tooltip. A
   hidden column asks the worker for no per-commit statistics, so history loads cost no extra diffs.
 - **Branch filter & anchored loading** — all branches, current branch (HEAD) or a specific branch
@@ -69,7 +68,7 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 
 ## Install
 
-Check your Orca build before installing. The manifest's `engines.orca` minimum of `1.4.286`
+Check your Orca build before installing. The manifest's `engines.orca` minimum of `1.4.387`
 is the installation floor. Loading the graph requires host API 1.19 or later with
 `git.repoPage`, `git.branchPage`, `git.graphContext`, `git.history` and `editor.openDiff`.
 
