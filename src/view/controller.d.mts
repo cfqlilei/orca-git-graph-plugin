@@ -68,7 +68,6 @@ export interface PanelController {
   rowPress(sha: string): Promise<void>
   shaPress(sha: string): Promise<void>
   toggleRefsExpand(sha: string): void
-  /** Fetch the workspace root repository (busy-gated; success reloads and shows the result line). */
   fetchRepo(): Promise<ActionOutcome>
   /** Pull the workspace root repository's current branch (busy-gated). */
   pullRepo(): Promise<ActionOutcome>

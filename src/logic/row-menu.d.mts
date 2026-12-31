@@ -14,6 +14,7 @@ export interface RowMenuContext {
   hasWorkspacePath: boolean
   busy: boolean
   writeSupported: boolean
+  fetchRepositorySupported: boolean
   localBranches: ReadonlySet<string>
   /** Expanded ref right-clicked: the copy-branch rule reads it instead of the row refs. */
   targetRef?: string | null

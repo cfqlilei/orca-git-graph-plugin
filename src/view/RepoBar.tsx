@@ -1,5 +1,5 @@
 import { CloudDownload, FolderGit2, GitBranch, RefreshCw, Search } from 'lucide-react'
-import type { ChangeEvent } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import type { RepoInfo } from '../protocol'
 import type { PanelController, PickerRequest } from './controller.mjs'
 import { filterOptions } from '../logic/option-filter.mjs'
@@ -16,8 +16,8 @@ export interface RepoBarProps {
   branchFilter: string
   hasHead: boolean
   loading: boolean
-  /** One repository/branch write action in flight: the fetch button disables and spins. */
-  actionBusy: boolean
+  busyReason: string | null
+  fetchRepositorySupported: boolean
   /** Whether the host offers the write surface; without it the fetch button stays disabled. */
   fetchEnabled: boolean
   search: string
@@ -32,16 +32,57 @@ export interface RepoBarProps {
     searchPlaceholder: string
     fetchButton: string
     writeUnsupported: string
-    /** Tooltip when a nested repository is selected: write actions need the workspace root. */
-    fetchRootOnly: string
+    fetchRepositoryUnsupported: string
+    loading: string
+    noReposTitle: string
   }
   repoLabelOf: (repo: { name: string; relPath: string }) => string
   onRepoChange: (repo: RepoInfo) => void
   onBranchChange: (branch: string) => void
   onRefresh: () => void
-  /** Fetch the workspace root repository. */
   onFetch: () => void
   onSearchChange: (value: string) => void
+}
+
+function ToolbarButton({ label, reason, onClick, className = '', children }: {
+  label: string
+  reason: string | null
+  onClick: () => void
+  className?: string
+  children: ReactNode
+}) {
+  const tipId = useId()
+  const [visible, setVisible] = useState(false)
+  const timer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(timer.current), [])
+
+  function hide() {
+    window.clearTimeout(timer.current)
+    setVisible(false)
+  }
+
+  return (
+    <span
+      className="toolbar-action"
+      onPointerEnter={() => {
+        timer.current = window.setTimeout(() => setVisible(true), 500)
+      }}
+      onPointerLeave={hide}
+      onPointerCancel={hide}
+    >
+      <button
+        type="button"
+        className={`icon-button ${className}`}
+        aria-label={label}
+        aria-describedby={visible ? tipId : undefined}
+        disabled={reason !== null}
+        onClick={onClick}
+      >
+        {children}
+      </button>
+      {visible && <span id={tipId} role="tooltip">{label}{reason && ` · ${reason}`}</span>}
+    </span>
+  )
 }
 
 export function RepoBar(props: RepoBarProps) {
@@ -73,6 +114,13 @@ export function RepoBar(props: RepoBarProps) {
     placeholder: props.labels.optionSearchPlaceholder,
     noMatch: props.labels.optionNoMatch
   }
+  const refreshReason = props.loading ? props.labels.loading : null
+  const fetchReason = props.busyReason ?? refreshReason ?? (
+    props.repoKey === null ? props.labels.noReposTitle
+      : !props.fetchEnabled ? props.labels.writeUnsupported
+      : props.repoKey !== '' && !props.fetchRepositorySupported ? props.labels.fetchRepositoryUnsupported
+      : null
+  )
   return (
     <div className="toolbar">
       <SearchSelect
@@ -91,27 +139,12 @@ export function RepoBar(props: RepoBarProps) {
           if (key !== props.repoKey && option.repo) props.onRepoChange(option.repo)
         }}
       />
-      {/* Write actions need the workspace root repository: a nested selection disables the button
-          and explains why through its tooltip. */}
-      <button
-        type="button"
-        className={props.actionBusy ? 'icon-button fetch-button spinning' : 'icon-button fetch-button'}
-        title={
-          !props.fetchEnabled
-            ? props.labels.writeUnsupported
-            : props.repoKey !== null && props.repoKey !== ''
-              ? props.labels.fetchRootOnly
-              : props.labels.fetchButton
-        }
-        aria-label={props.labels.fetchButton}
-        disabled={props.loading || props.actionBusy || props.repoKey !== '' || !props.fetchEnabled}
-        onClick={props.onFetch}
-      >
+      <ToolbarButton className="fetch-button" label={props.labels.fetchButton} reason={fetchReason} onClick={props.onFetch}>
         <CloudDownload />
-      </button>
-      <button type="button" className="icon-button" title={props.labels.refresh} aria-label={props.labels.refresh} disabled={props.loading} onClick={props.onRefresh}>
+      </ToolbarButton>
+      <ToolbarButton label={props.labels.refresh} reason={refreshReason} onClick={props.onRefresh}>
         <RefreshCw />
-      </button>
+      </ToolbarButton>
       <SearchSelect
         key={props.repoKey}
         className="branch-picker"

@@ -1,7 +1,6 @@
 // Row context-menu model (plan DP-20261201-11 §6.2.3 item 2): the grouped items the row menu
 // renders, filtered by the panel facts. Pure data so node --test covers every visibility rule; the
-// view only maps ids to localized labels. Write items need the workspace root repository (the host
-// write methods carry no repoPath), copies work everywhere.
+// view only maps ids to localized labels.
 import { copyBranchLabelOf, primaryRefOf } from './refs-cell.mjs'
 
 /** Tag ref decoration prefix (the same one the refs cell classifies). */
@@ -66,6 +65,8 @@ export function rowMenuOf(row, ctx) {
       { id: 'fetch', disabled: ctx.busy },
       { id: 'pull', disabled: ctx.busy }
     ])
+  } else if (ctx.writeSupported && ctx.fetchRepositorySupported) {
+    groups.push([{ id: 'fetch', disabled: ctx.busy }])
   }
   const refs = []
   if (writes) {

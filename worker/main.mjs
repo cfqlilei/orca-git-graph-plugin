@@ -7,7 +7,7 @@
 // repo.pull / branch.create / branch.switch / files.stage / files.unstage / files.discard /
 // commit.create / commit.generateMessage.
 // The worker runs no git and watches no files: repositories, history, refs, status and remotes come
-// from `host.call('git.*', { workspaceId, repo })`, the repository/branch write actions from
+// from `host.call('git.*', { workspaceId, repo })`, the pull/branch write actions from
 // `host.call('git.*', { workspaceId })` on the workspace root repository, the file staging actions
 // from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` and the
 // commit actions from `host.call('git.commit'|'git.generateCommitMessage', { workspaceId, repo })`
@@ -30,8 +30,8 @@ export const REQUIRED_HOST_API_MINOR = 19
 /** Host API minor that adds `includePath` to `workspace.readContext`. */
 export const WORKSPACE_PATH_API_MINOR = 18
 
-/** The one host git write method the panel probes; the write entries exist only where it does. */
 export const WRITE_CAPABILITY_METHOD = 'git.fetch'
+const FETCH_REPOSITORY_METHOD = 'git.fetchRepository'
 
 /** The host staging method the file actions need (host API 1.16, DP-20261208-01). */
 export const STAGE_CAPABILITY_METHOD = 'git.stage'
@@ -64,8 +64,6 @@ export default async function activate(orca) {
   }
 
   /**
-   * Write actions address the workspace root repository only: the host write methods carry no
-   * repository path (plan D-003), so a nested key is refused before any host call.
    * @param {object} input request input
    */
   function rootRepoOf(input) {
@@ -124,6 +122,7 @@ export default async function activate(orca) {
       orca.api.minor >= REQUIRED_HOST_API_MINOR,
     // The write surface arrived after the reads: a host can offer the panel without it.
     write: orca.host.has(WRITE_CAPABILITY_METHOD),
+    fetchRepository: orca.host.has(FETCH_REPOSITORY_METHOD),
     // The staging surface arrived later still (host API 1.16); the file actions exist only where
     // it does, so the panel drops them without failing the read surface (REQ-011).
     stage: orca.host.has(STAGE_CAPABILITY_METHOD),
@@ -276,13 +275,15 @@ export default async function activate(orca) {
     return { remotes: answer.remotes }
   })
 
-  // Write actions (plan DP-20261201-11 §6.5): root repository only, one host call each, results
-  // projected unchanged so the panel sees the host's branch name or refusal.
   orca.panels.handle('repo.fetch', async (input) => {
     const workspaceId = workspaceOf(input)
-    rootRepoOf(input)
+    const repo = repoOf(input)
     requireWrite()
-    return orca.host.call('git.fetch', { workspaceId })
+    if (repo === '') return orca.host.call(WRITE_CAPABILITY_METHOD, { workspaceId })
+    if (!orca.host.has(FETCH_REPOSITORY_METHOD)) {
+      throw new Error('This Orca build only supports fetching the root repository')
+    }
+    return orca.host.call(FETCH_REPOSITORY_METHOD, { workspaceId, repo })
   })
 
   orca.panels.handle('repo.pull', async (input) => {

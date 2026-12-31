@@ -940,6 +940,54 @@ async function checkColumnLayout(page, browser, request, scheme, checks, outDir)
   await reopened.close()
 }
 
+async function checkFetchFeedback(browser, request, outDir) {
+  const page = await browser.newPage({ viewport: { width: 480, height: 700 } })
+  const gate = Promise.withResolvers()
+  try {
+    await page.exposeFunction('__request', async (name, input) => {
+      if (name === 'repo.fetch') await gate.promise
+      return request(name, input)
+    })
+    await page.addInitScript(frameStubScript('zh-CN'))
+    await serveArtifact(page, 'dark')
+    await page.waitForSelector('.table-row')
+    const fetch = page.locator('.toolbar .fetch-button')
+    const refresh = page.locator('.toolbar .icon-button:not(.fetch-button)')
+    const tip = page.getByRole('tooltip')
+    await page.clock.install()
+    await page.clock.pauseAt(new Date(Date.now() + 1000))
+    await fetch.hover()
+    await page.clock.runFor(499)
+    assert.equal(await tip.isVisible(), false)
+    await refresh.hover()
+    await page.clock.runFor(499)
+    assert.equal(await tip.isVisible(), false)
+    await page.clock.runFor(1)
+    await tip.waitFor({ state: 'visible', timeout: 2000 })
+    assert.equal(await tip.textContent(), '刷新（Refresh）')
+    await fetch.hover()
+    assert.equal(await tip.isVisible(), false)
+    await page.clock.runFor(500)
+    await tip.waitFor({ state: 'visible', timeout: 2000 })
+    assert.equal(await tip.textContent(), '获取（Fetch）')
+    await page.clock.resume()
+    await fetch.click()
+    await page.locator('.notice').getByText('正在获取…').waitFor({ timeout: 2000 })
+    assert.equal(await fetch.isDisabled(), true)
+    assert.equal(await fetch.locator('svg').evaluate(el => getComputedStyle(el).animationName), 'none')
+    await page.mouse.move(0, 0)
+    await fetch.hover()
+    await tip.waitFor({ state: 'visible', timeout: 2000 })
+    assert.match(await tip.textContent(), /获取（Fetch）.*正在获取/s)
+    await page.screenshot({ path: join(outDir, 'fetch-busy.png') })
+    gate.resolve()
+    await page.locator('.notice').getByText('已获取。').waitFor({ timeout: 5000 })
+  } finally {
+    gate.resolve()
+    await page.close()
+  }
+}
+
 const outArg = process.argv.indexOf('--out')
 const outDir = outArg > 0 ? resolve(process.argv[outArg + 1]) : join(repoRoot, '.tmp', 'screenshot', '20261201')
 await mkdir(outDir, { recursive: true })
@@ -950,6 +998,7 @@ try {
   const browser = await chromium.launch({ executablePath: CHROMIUM_PATH, headless: true })
   const results = []
   const checks = []
+  await checkFetchFeedback(browser, request, outDir)
   for (const scheme of ['dark', 'light']) {
     const page = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
     await page.exposeFunction('__request', request)
@@ -1003,7 +1052,7 @@ try {
     await page.waitForSelector('.table-row .sha-cell', { timeout: 5000 })
     await checkToolbarLayout()
     const toolbar = await page.evaluate(() => {
-      const controls = document.querySelectorAll('.toolbar input.search, .toolbar > :is(select, button), .toolbar .search-select-trigger')
+      const controls = document.querySelectorAll('.toolbar input.search, .toolbar-action > button, .toolbar .search-select-trigger')
       const colors = Array.from(controls, el => getComputedStyle(el).backgroundColor)
       const probe = document.createElement('span')
       document.body.append(probe)
@@ -1736,7 +1785,7 @@ try {
     })
     checks.push({
       name: `${scheme} toolbar shows an enabled fetch button`,
-      ok: fetchState !== null && fetchState.disabled === false && fetchState.title === 'Fetch',
+      ok: fetchState !== null && fetchState.disabled === false && fetchState.title === null,
       detail: fetchState
     })
     await rightClickRow('commit')
@@ -2966,6 +3015,9 @@ try {
     })
     const fetchControl = page.locator('.toolbar .fetch-button')
     await fetchControl.hover()
+    const disabledTip = page.getByRole('tooltip')
+    await disabledTip.waitFor({ state: 'visible', timeout: 2000 })
+    assert.match(await disabledTip.textContent(), /Fetch.*Update Orca/s)
     const disabledFetch = await fetchControl.evaluate(el => ({
       disabled: el.disabled, opacity: getComputedStyle(el).opacity, color: getComputedStyle(el).backgroundColor
     }))

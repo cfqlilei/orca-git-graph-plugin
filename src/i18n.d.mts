@@ -106,7 +106,7 @@ export interface Strings {
     actionSwitchDone: string
     actionFailedPrefix: string
     fetchButton: string
-    fetchRootOnly: string
+    fetchRepositoryUnsupported: string
     writeUnsupported: string
     /** WIP change groups, file actions, discard dialog and file menu (DP-20261208-01). */
     changesStagedTitle: string

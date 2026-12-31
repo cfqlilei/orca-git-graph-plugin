@@ -201,8 +201,9 @@ export function App(props: AppProps) {
     rootRepo: state.repoKey === '',
     hasRemote: state.remoteUrl !== null,
     hasWorkspacePath: state.workspacePath !== null,
-    busy: state.actionBusy,
+    busy: state.actionBusy || state.loading,
     writeSupported: state.writeSupported,
+    fetchRepositorySupported: state.fetchRepositorySupported,
     localBranches: branchLookup.names,
     targetRef: menuTargetRef,
     fromBadge: rowMenu?.fromBadge === true,
@@ -521,7 +522,7 @@ export function App(props: AppProps) {
         hasHead={headSha !== null}
         branchFilter={state.branchFilter}
         loading={state.loading}
-        actionBusy={state.actionBusy}
+        busyReason={state.actionBusy ? state.actionNotice?.text ?? t.ui.loading : null}
         search={state.search}
         labels={{
           repoSelect: t.ui.repoSelectLabel,
@@ -533,7 +534,9 @@ export function App(props: AppProps) {
           searchLabel: t.ui.searchLabel,
           searchPlaceholder: t.ui.searchPlaceholder,
           fetchButton: t.ui.fetchButton,
-          fetchRootOnly: t.ui.fetchRootOnly,
+          fetchRepositoryUnsupported: t.ui.fetchRepositoryUnsupported,
+          loading: t.ui.loading,
+          noReposTitle: t.ui.noReposTitle,
           writeUnsupported: t.ui.writeUnsupported
         }}
         repoLabelOf={(repo) => repoOptionLabel(locale, repo.name, repo.relPath)}
@@ -541,6 +544,7 @@ export function App(props: AppProps) {
         onBranchChange={(branch) => void controller.switchBranch(branch)}
         onRefresh={() => void controller.loadAll()}
         fetchEnabled={state.writeSupported}
+        fetchRepositorySupported={state.fetchRepositorySupported}
         onFetch={() => void controller.fetchRepo()}
         onSearchChange={(value) => controller.searchInput(value)}
       />

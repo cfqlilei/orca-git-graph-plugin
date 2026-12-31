@@ -2041,6 +2041,43 @@ test('TC-004-2 边界：忙碌时第二次 fetch 不发请求', async () => {
   await first
 })
 
+test('子仓库获取刷新后保留仓库，拉取仍然被拒绝', async () => {
+  const repos = [
+    { key: '', name: 'root', relPath: '', branch: 'main', head: 'h1' },
+    { key: 'sub', name: 'sub', relPath: 'sub', branch: 'main', head: 'h2' }
+  ]
+  const h = harness({ answers: baseAnswers({
+    ping: { ok: true, write: true, fetchRepository: true },
+    'repos.scan': { repos, revision: 'r' }
+  }) })
+  await h.controller.loadAll()
+  await h.controller.switchRepo('sub')
+  const calls = graphCalls(h).length
+  assert.deepEqual(await h.controller.fetchRepo(), { ok: true, error: '' })
+  assert.deepEqual(actionCalls(h, 'repo.fetch').map(call => call.input), [{ workspaceId: 'ws-1', repoKey: 'sub' }])
+  assert.equal(graphCalls(h).length, calls + 1)
+  assert.equal(graphCalls(h).at(-1).input.repoKey, 'sub')
+  assert.equal(h.getState().repoKey, 'sub')
+  assert.equal((await h.controller.pullRepo()).ok, false)
+  assert.equal(actionCalls(h, 'repo.pull').length, 0)
+})
+
+test('切换仓库后旧获取结果不能覆盖新仓库提示或重载列表', async () => {
+  const { resolve, promise } = Promise.withResolvers()
+  const h = harness({ answers: baseAnswers({ 'repo.fetch': () => promise }) })
+  await h.controller.loadAll()
+  const pending = h.controller.fetchRepo()
+  assert.equal(h.getState().actionNotice.text, 'Fetching…')
+  await h.controller.switchRepo('sub')
+  const calls = graphCalls(h).length
+  resolve({ ok: true })
+  await pending
+  assert.equal(h.getState().repoKey, 'sub')
+  assert.equal(h.getState().actionNotice, null)
+  assert.equal(h.getState().actionBusy, false)
+  assert.equal(graphCalls(h).length, calls)
+})
+
 test('TC-004-2 边界：嵌套仓库不发写请求', async () => {
   const h = harness({ answers: baseAnswers() })
   await h.controller.loadAll()

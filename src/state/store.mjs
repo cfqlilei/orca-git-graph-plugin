@@ -84,6 +84,7 @@ export function initialPanelState(persisted = {}) {
     ...sessionResetFields(),
     // Whether the host offers the write surface; false until ping says otherwise (fail-closed)
     writeSupported: false,
+    fetchRepositorySupported: false,
     // Whether the host offers the staging surface (host API 1.16); false until ping says so
     stageSupported: false,
     // Whether the host offers the commit surface (host API 1.17); false until ping says so
@@ -117,6 +118,7 @@ export function reduce(state, action) {
       return {
         ...state,
         writeSupported: action.write === true,
+        fetchRepositorySupported: action.fetchRepository === true,
         stageSupported: action.stage === true,
         commitSupported: action.commit === true
       }
@@ -143,6 +145,7 @@ export function reduce(state, action) {
       return {
         ...state,
         ...historyResetFields(),
+        actionNotice: null,
         repoKey: action.repoKey,
         branchList: [],
         upstreamSha: null,

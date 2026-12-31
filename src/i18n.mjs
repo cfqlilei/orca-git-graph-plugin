@@ -101,7 +101,7 @@ const EN = {
     switchWarningTitle: 'Cannot switch branch',
     switchDirtyWarning: 'The current branch has {count} uncommitted changes (including untracked files). Commit or discard them before switching branches.',
     fetchButton: 'Fetch',
-    fetchRootOnly: 'Only the workspace root repository can be fetched here.',
+    fetchRepositoryUnsupported: 'Update Orca to fetch nested repositories.',
     writeUnsupported: 'This Orca build has no Git write actions; update Orca to fetch here.',
     // WIP change groups, file actions, discard dialog and file menu (DP-20261208-01)
     changesStagedTitle: 'Staged changes',
@@ -154,7 +154,7 @@ const ZH = {
     mainlineMissing: '主线不可用，无法定位提交。',
     historyCursorInvalid: '历史分页游标未前进。',
     branchCurrent: '当前分支（HEAD）',
-    refreshLabel: '刷新',
+    refreshLabel: '刷新（Refresh）',
     searchLabel: '搜索',
     searchPlaceholder: '搜索提交信息 / 作者 / SHA（可用 author: 前缀）',
     loading: '加载中…',
@@ -244,8 +244,8 @@ const ZH = {
     switchConfirmBody: '是否确定切换到 {name}？',
     switchWarningTitle: '无法切换分支',
     switchDirtyWarning: '当前分支有 {count} 个未提交的更改（含未跟踪文件），请先提交或丢弃后再切换分支。',
-    fetchButton: '获取',
-    fetchRootOnly: '仅工作区根仓库支持获取。',
+    fetchButton: '获取（Fetch）',
+    fetchRepositoryUnsupported: '请升级 Orca 以获取子仓库。',
     writeUnsupported: '当前 Orca 构建不支持 Git 写操作，升级 Orca 后可使用获取。',
     // WIP change groups, file actions, discard dialog and file menu (DP-20261208-01)
     changesStagedTitle: '暂存的更改',

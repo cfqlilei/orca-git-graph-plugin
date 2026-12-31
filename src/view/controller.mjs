@@ -491,6 +491,7 @@ export function createController(ports) {
       dispatch({
         type: 'capabilities',
         write: ping?.write === true,
+        fetchRepository: ping?.fetchRepository === true,
         stage: ping?.stage === true,
         commit: ping?.commit === true
       })
@@ -544,7 +545,7 @@ export function createController(ports) {
   }
 
   /**
-   * One workspace write action (fetch, pull, create/switch branch): root repository only, one at a
+   * One workspace write action (fetch, pull, create/switch branch): one at a
    * time. Success reloads the page through the existing loadAll (remote refs and the current
    * branch may both have moved); a failure only lands in the result line, so the name dialog stays
    * open with the host's reason.
@@ -556,12 +557,19 @@ export function createController(ports) {
    */
   async function runAction(name, input, doneText, busyText) {
     const state = getState()
-    if (state.repoKey !== '' || state.actionBusy) {
+    const canFetch = state.writeSupported && (state.repoKey === '' || state.fetchRepositorySupported)
+    if (state.repoKey === null || state.actionBusy ||
+        (name === 'repo.fetch' ? !canFetch || state.loading : state.repoKey !== '')) {
       return { ok: false, error: '' }
     }
-    // The session (not the load generation) decides whether this result still belongs on screen: a
-    // refresh bumps workspaceGen on every load, but only a workspace switch ends the session.
     const session = sessionGen
+    const staleAction = () => {
+      if (session !== sessionGen) return true
+      const current = getState()
+      if (current.repoKey === state.repoKey) return false
+      dispatch({ type: 'actionDone', notice: current.actionNotice })
+      return true
+    }
     dispatch({ type: 'actionStart' })
     if (busyText !== null) {
       dispatch({ type: 'actionNotice', notice: { tone: 'accent', text: busyText } })
@@ -569,16 +577,12 @@ export function createController(ports) {
     try {
       await api.request(name, { workspaceId: state.workspaceId, repoKey: state.repoKey, ...input })
     } catch (error) {
-      if (session !== sessionGen) {
-        return { ok: false, error: '' }
-      }
+      if (staleAction()) return { ok: false, error: '' }
       const message = failureTextOf(error)
       dispatch({ type: 'actionDone', notice: { tone: 'danger', text: message } })
       return { ok: false, error: message }
     }
-    // A workspace switch mid-action owns the panel: its reset cleared the busy slot and the new
-    // session must not show this workspace's result line or reload a second time.
-    if (session !== sessionGen) {
+    if (staleAction()) {
       return { ok: true, error: '' }
     }
     dispatch({ type: 'actionDone', notice: { tone: 'accent', text: doneText } })
@@ -1090,7 +1094,6 @@ export function createController(ports) {
     dismissShaReveal() {
       dispatch({ type: 'dismissSha' })
     },
-    /** Fetch the workspace root repository; success reloads the graph (REQ-002). */
     async fetchRepo() {
       return runAction('repo.fetch', {}, strings().ui.actionFetchDone, strings().ui.actionFetching)
     },

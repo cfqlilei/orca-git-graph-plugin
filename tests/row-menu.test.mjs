@@ -55,6 +55,15 @@ test('TC-001-2 边界：WIP 行返回 null', () => {
   assert.equal(rowMenuOf({ ...commitRow([]), kind: 'wip', sha: 'WIP' }, ctxOf()), null)
 })
 
+test('支持子仓库获取时仅开放 Fetch，忙碌期间不可重复获取', () => {
+  const row = commitRow(['HEAD -> main'])
+  const context = ctxOf({ rootRepo: false, fetchRepositorySupported: true })
+  const groups = rowMenuOf(row, context)
+  assert.deepEqual(idsOf(groups), [['fetch'], ['copyBranch', 'copySha'], ['copyRemote', 'copyPath']])
+  assert.equal(groups[0][0].disabled === true, false)
+  assert.equal(rowMenuOf(row, { ...context, busy: true })[0][0].disabled, true)
+})
+
 test('TC-001-2 边界：非根仓库隐藏 fetch/pull 与创建/切换，复制项保留', () => {
   const groups = rowMenuOf(commitRow(['HEAD -> main', 'tag: v1']), ctxOf({ rootRepo: false }))
   assert.deepEqual(idsOf(groups), [['copyBranch', 'copyTag', 'copySha'], ['copyRemote', 'copyPath']])

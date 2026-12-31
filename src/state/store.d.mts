@@ -96,6 +96,7 @@ export interface PanelState {
   actionBusy: boolean
   /** Whether the host offers the Git write surface; false until ping answers. */
   writeSupported: boolean
+  fetchRepositorySupported: boolean
   /** Whether the host offers the Git staging surface (file actions); false until ping answers. */
   stageSupported: boolean
   /** Whether the host offers the Git commit surface (commit box); false until ping answers. */

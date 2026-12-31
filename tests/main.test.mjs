@@ -137,6 +137,7 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await capable.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
+    fetchRepository: false,
     stage: true,
     commit: true
   })
@@ -145,6 +146,7 @@ test('TC-007-2 边界：ping 报告宿主能力（无 git.history 时 ok=false�
   assert.deepEqual(await old.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
+    fetchRepository: false,
     stage: false,
     commit: false
   })
@@ -155,6 +157,7 @@ test('TC-004-1 正常：minor=19 时 ping ok，graph.load 默认不请求统计'
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
+    fetchRepository: false,
     stage: true,
     commit: true
   })
@@ -198,6 +201,7 @@ test('TC-004-2 边界：minor=11 时 ping ok=false，不发送任何 graph 请�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: true,
+    fetchRepository: false,
     stage: true,
     commit: true
   })
@@ -209,6 +213,7 @@ test('TC-004-3 异常：minor=12 但宿主缺 git.history 时 ping ok=false，�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
+    fetchRepository: false,
     stage: false,
     commit: false
   })
@@ -221,6 +226,7 @@ test('TC-012-1 正常：宿主有 git.stage 时 ping 报 stage=true', async () =
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
+    fetchRepository: false,
     stage: true,
     commit: true
   })
@@ -235,6 +241,7 @@ test('TC-012-2 边界：有 git.fetch 无 git.stage 时 ok/write 保留、stage=
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
+    fetchRepository: false,
     stage: false,
     commit: true
   })
@@ -251,6 +258,7 @@ test('TC-012-3 异常：宿主全缺时 ping ok=false 且 stage=false，不发�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: false,
     write: false,
+    fetchRepository: false,
     stage: false,
     commit: false
   })
@@ -567,7 +575,18 @@ test('TC-006-1 正常：四个写处理器全部注册', async () => {
   }
 })
 
-test('TC-006-2 边界：repoKey 非根仓库时拒绝且不调用宿主', async () => {
+test('子仓库获取使用专用宿主方法，保留相对键，其他写操作拒绝', async () => {
+  const orca = await activated({ answers: baseAnswers({ 'git.fetchRepository': { ok: true } }) })
+  const input = { workspaceId: 'ws-1', repoKey: 'source/xTrust' }
+  assert.equal((await orca.handlers.get('ping')(input, ctx)).fetchRepository, true)
+  assert.deepEqual(await orca.handlers.get('repo.fetch')(input, ctx), { ok: true })
+  await assert.rejects(() => orca.handlers.get('repo.pull')(input, ctx), /root repository/)
+  assert.deepEqual(orca.hostCalls, [
+    { method: 'git.fetchRepository', params: { workspaceId: 'ws-1', repo: 'source/xTrust' } }
+  ])
+})
+
+test('TC-006-2 边界：旧宿主 repoKey 非根仓库时拒绝且不调用宿主', async () => {
   const orca = await activated({
     answers: baseAnswers({ 'git.fetch': { ok: true }, 'git.createBranch': { ok: true, branch: 'feat' } })
   })
@@ -619,6 +638,7 @@ test('TC-006-3 边界：宿主有读能力但没有写方法时，写处理器�
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: false,
+    fetchRepository: false,
     stage: true,
     commit: true
   })
@@ -645,6 +665,7 @@ test('TC-023-2 边界：有 git.stage 无 git.commit 时 stage=true、commit=fal
   assert.deepEqual(await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx), {
     ok: true,
     write: true,
+    fetchRepository: false,
     stage: true,
     commit: false
   })

@@ -192,7 +192,7 @@ test('TC-002：交互状态层次一致', () => {
 test('TC-001：顶部工具栏静止与悬停使用宿主输入色的 45% 和 80%', () => {
   const html = readFileSync(join(repoRoot, 'panel.html'), 'utf8')
   const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ''
-  assert.match(css, /\.toolbar>button,\.toolbar input\.search,\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
+  assert.match(css, /\.toolbar-action>button,\.toolbar input\.search,\.toolbar \.search-select-trigger\{background:color-mix\(in srgb,var\(--orca-input\) 45%,transparent\)/)
   assert.match(css, /:enabled:hover:not\(\.active\)\{background:color-mix\(in srgb,var\(--orca-input\) 80%,transparent\)/)
 })
 
@@ -214,7 +214,8 @@ test('TC-007 图形列不再安装横向滚动条、滚轮拦截或滚动跟随'
 test('筛选栏键盘顺序与双行布局一致，两个下拉框保留完整名称', () => {
   const toolbar = readFileSync(join(repoRoot, 'src/view/RepoBar.tsx'), 'utf8')
   const picker = readFileSync(join(repoRoot, 'src/view/SearchSelect.tsx'), 'utf8')
-  const controls = [...toolbar.matchAll(/aria-?[Ll]abel=\{props\.labels\.(\w+)\}/g)].map(match => match[1])
+  assert.match(toolbar, /<button\b[^>]*aria-label=\{label\}/)
+  const controls = [...toolbar.matchAll(/(?:aria-?[Ll]abel|<ToolbarButton\b[^>]*\blabel)=\{props\.labels\.(\w+)\}/g)].map(match => match[1])
   assert.deepEqual(controls, ['repoSelect', 'fetchButton', 'refresh', 'branchSelect', 'searchLabel'])
   assert.match(picker, /title=\{props\.valueLabel\}/)
 })
