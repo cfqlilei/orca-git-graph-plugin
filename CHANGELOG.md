@@ -4,6 +4,8 @@
 
 ## [0.12.0] - 2026-12-31
 
+[Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/baf34e81194858503ace0a03b0e593a47b12447f)
+
 ### Added
 
 - Select a worktree from the project bound to a Bot and remember the selection per Bot on hosts with `workspace.botTargets`.
