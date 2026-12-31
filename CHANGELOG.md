@@ -2,6 +2,15 @@
 
 本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
 
+## [0.12.0] - 2026-12-31
+
+### Added
+
+- Select a worktree from the project bound to a Bot and remember the selection per Bot on hosts with `workspace.botTargets`.
+- Preview the selected Bot worktree's file changes inside Git Graph without moving focus to the editor.
+- Fetch the selected nested repository on hosts with `git.fetchRepository`. Older hosts retain root-only fetch and the standard workspace view.
+- Show a delayed progress indicator for fetch and refresh.
+
 ## [0.11.1] - 2026-12-28
 
 [Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/e31c6dfe66110022311513144694671ae6f89908)

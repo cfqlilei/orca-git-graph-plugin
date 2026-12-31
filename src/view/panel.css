@@ -352,7 +352,7 @@ main.main {
   flex: 0 0 auto;
 }
 
-/* 行锚点由分页逻辑补偿，横纵滚动均使用上区已有的自动溢出和悬停滑块。 */
+/* Pagination compensates for row anchoring. Reuse the upper pane overflow and hover scrollbars on both axes. */
 .upper-body {
   overflow-anchor: none;
   padding: 0 0 6px;

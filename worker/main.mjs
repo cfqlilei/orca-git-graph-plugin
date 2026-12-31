@@ -19,7 +19,7 @@ import { projectCommitFiles, projectHistory, projectRepos, projectStatus } from 
 /** Commits requested per graph.load page when the panel names no limit. */
 const PAGE_DEFAULT_LIMIT = 50
 
-/** 宿主目录签发的 Bot 目标标识，权限由宿主逐次验证。 */
+/** The host issues Bot target IDs and checks permissions on every request. */
 const BOT_PREFIX = 'bot-git:'
 
 /** The one host git method the capability probe tests for (P5/TC-007). */
@@ -223,7 +223,7 @@ export default async function activate(orca) {
     return projectCommitFiles(await orca.host.call('git.commitFiles', { workspaceId, repo, sha: String(input.sha) }))
   })
 
-  // 根仓与子仓都按相对路径读取，仅工作区允许指定暂存侧。
+  // Use relative paths in root and nested repositories. Only working tree diffs allow selecting the staged side.
   orca.panels.handle('file.openDiff', async (input) => {
     const workspaceId = workspaceOf(input)
     const repo = repoOf(input)
@@ -244,10 +244,10 @@ export default async function activate(orca) {
     }
     if (!workspaceId.startsWith(BOT_PREFIX)) return orca.host.call('editor.openDiff', params)
 
-    // 宿主复核作用域并读取两侧内容，不打开编辑器或切换焦点。
+    // Validate scope and read both sides on the host without opening an editor or moving focus.
     const diff = await orca.host.call('git.diff', params)
     if (params.staged === false && input.hasStaged && diff.kind === 'text') {
-      // 宿主工作区比较固定以 HEAD 为基准，混合改动需改用索引侧。
+      // The host compares against HEAD. Mixed changes need the index as the base.
       const index = await orca.host.call('git.diff', { ...params, staged: true })
       if (index.kind === 'binary') return { kind: 'binary' }
       return botPreview({ ...diff, originalContent: index.modifiedContent })
@@ -260,7 +260,7 @@ export default async function activate(orca) {
     return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
   })
 
-  // 目录按页转发，避免大项目超过单次面板消息上限。
+  // Page the directory to keep large projects within the panel message limit.
   orca.panels.handle('workspace.targets', async ({ focus, offset }) => {
     if (!orca.host.has('workspace.botTargets')) return { botId: null }
     return orca.host.call('workspace.botTargets', { focus, offset })

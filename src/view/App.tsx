@@ -512,7 +512,7 @@ export function App(props: AppProps) {
     }
   }
 
-  // 工作树独立于树内仓库，沿用仓库栏的搜索和虚拟滚动。
+  // Worktrees are independent of their repositories and reuse repository search and virtualization.
   const options = useMemo(() => state.bot?.targets.map(tree => ({
     value: tree.workspaceId,
     label: [tree.repoName, tree.displayName, tree.branch, tree.isMainWorktree ? t.ui.mainTarget : ''].filter(Boolean).join(' · ')

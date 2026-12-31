@@ -94,9 +94,9 @@ export interface PanelController {
   dismissActionNotice(): void
   colFitPress(colId: string): void
   fitColumn(colId: string): void
-  /** 关闭 Bot 差异预览，保留当前行。 */
+  /** Close the Bot diff preview without clearing the selected row. */
   closePreview(): void
-  /** 按目标打开文件差异。 */
+  /** Open the file diff for the current target. */
   openFileDiff(sha: string, path: string, staged: boolean, area?: 'staged' | 'unstaged' | 'untracked'): Promise<void>
   retryFiles(): Promise<void>
   toggleDir(path: string): void

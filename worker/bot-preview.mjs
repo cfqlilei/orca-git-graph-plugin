@@ -1,7 +1,7 @@
-// 64 KiB 只限制请求输入。返回值按 1 MiB 计量，为对象字段预留 128 字节。
+// 64 KiB The 64 KiB limit applies to requests. Reserve 128 bytes of the 1 MiB response budget for fields.
 const LIMIT = 1024 * 1024 - 128
 
-/** 依宿主 UTF-8 计量规则按完整码点截断，避免拆开代理对。 */
+/** Match host UTF-8 accounting and truncate at code point boundaries to preserve surrogate pairs. */
 function pack(patch) {
   let bytes = 0
   let end = 0
@@ -14,7 +14,7 @@ function pack(patch) {
   return { kind: 'text', patch, truncated: false }
 }
 
-/** 在两侧向前找最近的相同行，限制大段替换时的搜索成本。 */
+/** Bound the search for the nearest matching lines on both sides of a large replacement. */
 function nextMatch(left, right, i, j) {
   const oldLines = new Map()
   const newLines = new Map()
@@ -30,7 +30,7 @@ function nextMatch(left, right, i, j) {
   return [Math.min(i + 64, left.length), Math.min(j + 64, right.length)]
 }
 
-/** 省略未变行，保留双方行号、增删方向和末尾换行差异。 */
+/** Skip unchanged lines, preserving both line numbers, change direction and final newline differences. */
 export function botPreview({ kind, originalContent, modifiedContent }) {
   if (kind === 'binary') return { kind }
   const left = originalContent.match(/[^\n]*\n|[^\n]+$/g) ?? []

@@ -50,7 +50,7 @@ export interface PersistedLayout {
 
 /** Whole panel state. */
 export interface PanelState {
-  /** 焦点保留在主页，workspaceId 单独指向 Git 操作目标。 */
+  /** Focus stays on the home page while workspaceId identifies the Git target. */
   bot: null | {
     focus: string
     botId: string
@@ -119,7 +119,7 @@ export interface PanelState {
   selectedFile: string | null
   /** Last failed "open diff in the editor" reason (one line, replaced by the next click). */
   openError: string | null
-  /** Bot 文件差异仅保留当前选择。 */
+  /** Bot Keep only the selected Bot file diff. */
   preview: null | { path: string; kind: 'binary' } | { path: string; kind: 'text'; patch: string; truncated: boolean }
   collapsedDirs: Set<string>
   prefWarning: string | null

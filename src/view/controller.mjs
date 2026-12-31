@@ -258,7 +258,7 @@ export function createController(ports) {
   }
 
   /**
-   * 项目打开编辑器，Bot 在面板展示当前选择的差异。
+   * Projects open the editor. Bots show the selected diff in the panel.
    * @param {string} sha selected row ('WIP' or a full commit sha)
    * @param {string} path repository-relative file path
    * @param {boolean} staged WIP rows: whether the row has a staged side
@@ -275,7 +275,7 @@ export function createController(ports) {
     dispatch({ type: 'selectFile', path: typeof area === 'string' ? `${area}:${path}` : path })
     dispatch({ type: 'openFileDiffCleared' })
     const seq = ++previewSeq
-    // 同一文件重复点击、换行、重载文件列表和切树均使旧请求失效。
+    // Invalidate pending requests on reselection, row changes, file reloads and worktree switches.
     const current = () => !stale(gen) && seq === previewSeq && getState().selectedSha === sha &&
       getState().files === state.files && getState().repoKey === state.repoKey
     try {
@@ -298,7 +298,7 @@ export function createController(ports) {
     }
   }
 
-  /** 普通工作区只读取焦点路径，Bot 使用经宿主复核的目标路径。 */
+  /** Read the focus path for regular workspaces and the host-validated target path for Bots. */
   async function loadWorkspaceLocation(gen, input) {
     try {
       const result = await api.request('workspace.location', input)
@@ -440,7 +440,7 @@ export function createController(ports) {
     resetSeeds()
   }
 
-  // 按 Bot 隔离记忆，串行写入，快速往返只让最新选择生效。
+  // Serialize per-Bot writes so the latest selection wins even during rapid switches.
   let saving = Promise.resolve()
   async function resolveTarget(focus, gen, requested) {
     const first = await api.request('workspace.targets', { focus, offset: 0 })
@@ -1115,7 +1115,7 @@ export function createController(ports) {
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll: () => loadAll(),
-    /** 切换只影响 Git 面板，旧会话的请求立即失效。 */
+    /** Switch only the Git panel and invalidate pending requests from the previous session. */
     async selectTarget(id) {
       const state = getState()
       if (id === state.workspaceId || !state.bot?.targets.some(t => t.workspaceId === id)) return
@@ -1240,7 +1240,7 @@ export function createController(ports) {
     toggleRefsExpand(sha) {
       dispatch({ type: 'toggleRefsExpand', sha })
     },
-    /** 点击文件时保留行高亮。 */
+    /** Keep the row highlighted when a file is clicked. */
     openFileDiff,
     closePreview: () => dispatch({ type: 'preview', preview: null }),
     /** Retry the selected row's file list. */
