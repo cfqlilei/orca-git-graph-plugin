@@ -130,3 +130,69 @@ test('TC-006-3 异常：宿主缺 editor.openDiff 时 ping false', async () => {
   const { orca } = await activated({ apiMinor: 19, hasGitHistory: true, hasEditorOpenDiff: false })
   assert.equal((await orca.handlers.get('ping')({ workspaceId: 'ws-1' }, ctx)).ok, false)
 })
+
+test('AC-005 Bot 仅用作用域目标读取历史、暂存和未暂存差异', async () => {
+  const workspaceId = 'bot-git:scope'
+  for (const side of [{sha: SHA}, {sha: 'WIP', staged: true}, {sha: 'WIP', staged: false}]) {
+    const { orca } = await activated()
+    const fake = createCannedGitHost({
+      'editor.openDiff': new Error('This window does not list'),
+      'git.diff': {kind:'text', originalContent:'same\nold\n', modifiedContent:'same\nnew\n'}
+    })
+    orca.host.call = fake.host.call
+    const result = await orca.handlers.get('file.openDiff')({workspaceId,repoKey:'sub',path:'a',...side}, ctx)
+    assert.deepEqual(fake.calls, [{method:'git.diff',params:{workspaceId,repo:'sub',path:'a',target:side.sha,
+      ...(side.sha === 'WIP' ? {staged: side.staged} : {})}}])
+    assert.match(result.patch, /-old\n\+new/)
+    assert.equal(result.truncated, false)
+  }
+})
+
+test('AC-005 Bot 二进制、空差异、增删、大文件和宿主拒绝', async () => {
+  const { orca } = await activated()
+  const read = (originalContent, modifiedContent, kind = 'text') => {
+    orca.host.call = createCannedGitHost({'git.diff': {kind, originalContent, modifiedContent}}).host.call
+    return orca.handlers.get('file.openDiff')({workspaceId:'bot-git:scope',repoKey:'',path:'a',sha:SHA},ctx)
+  }
+  assert.deepEqual(await read('', '', 'binary'), {kind:'binary'})
+  assert.equal((await read('x','x')).patch, '')
+  assert.match((await read('', 'x\n')).patch, /\+x/)
+  assert.match((await read('x\n','')).patch, /-x/)
+  const prefix = 'a\n'.repeat(50000)
+  assert.match((await read(prefix, prefix+'y\n')).patch, /\+y/)
+  for (const char of ['x', 'é', '中', '𠮷']) {
+    const content = char.repeat(Math.floor(950000 / Buffer.byteLength(char)))
+    const full = await read('', content)
+    assert.equal(full.truncated, false)
+    assert.ok(full.patch.includes(content))
+    const result = await read('', content + content)
+    assert.ok(result.truncated)
+    assert.ok(result.patch.isWellFormed())
+    assert.ok(Buffer.byteLength(result.patch) > 1047000)
+    assert.ok(Buffer.byteLength(JSON.stringify(result)) < 1024 * 1024)
+  }
+  orca.host.call = createCannedGitHost({'git.diff':new Error('unbound')}).host.call
+  await assert.rejects(orca.handlers.get('file.openDiff')({workspaceId:'bot-git:scope',repoKey:'',path:'a',sha:SHA},ctx), /unbound/)
+})
+
+test('AC-005 同一路径两侧都有改动时，未暂存仅显示索引到工作区', async () => {
+  const { orca } = await activated()
+  const fake = createCannedGitHost({'git.diff': ({staged}) => ({
+    kind:'text', originalContent:'head\n', modifiedContent: staged ? 'index\n' : 'work\n'
+  })})
+  orca.host.call = fake.host.call
+  const result = await orca.handlers.get('file.openDiff')({
+    workspaceId:'bot-git:scope', repoKey:'', path:'both', sha:'WIP', staged:false, hasStaged:true
+  },ctx)
+  assert.match(result.patch, /-index\n\+work/)
+  assert.doesNotMatch(result.patch, /head/)
+})
+
+test('AC-005 Bot 能力探测只依赖 git.diff，不依赖编辑器', async () => {
+  const { orca } = await activated({ hasEditorOpenDiff: false })
+  const ping = () => orca.handlers.get('ping')({ workspaceId: 'bot-git:scope' }, ctx)
+  assert.equal((await ping()).ok, false)
+  const has = orca.host.has
+  orca.host.has = method => method === 'git.diff' || has(method)
+  assert.equal((await ping()).ok, true)
+})

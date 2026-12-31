@@ -582,6 +582,29 @@ body.rows-resizing * {
   color: var(--orca-muted-foreground, #999);
 }
 
+.dialog:has(.bot-preview) {
+  width: 90vw;
+  max-width: 90vw;
+  min-width: 0;
+  max-height: 90vh;
+}
+
+.dialog:has(.bot-preview) .dialog-body {
+  overflow: auto;
+}
+
+.dialog:has(.bot-preview) .dialog-title {
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow: auto;
+}
+
+.bot-preview code {
+  display: block;
+  white-space: pre;
+  user-select: text;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

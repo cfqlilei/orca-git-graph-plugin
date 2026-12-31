@@ -3,12 +3,12 @@
 // overlay/card styles but carries no input: the discard copy states what happens to the file
 // (index content restored, or untracked file deleted), and while its action runs the dialog cannot
 // be closed. A null cancelLabel renders the single-button warning mode.
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 
 /** ConfirmDialog props. */
 export interface ConfirmDialogProps {
   title: string
-  body: string
+  body: ReactNode
   confirmLabel: string
   /** Cancel button label; null/undefined renders the single-button warning mode. */
   cancelLabel?: string | null

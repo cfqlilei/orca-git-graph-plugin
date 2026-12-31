@@ -119,6 +119,8 @@ export interface PanelState {
   selectedFile: string | null
   /** Last failed "open diff in the editor" reason (one line, replaced by the next click). */
   openError: string | null
+  /** Bot 文件差异仅保留当前选择。 */
+  preview: null | { path: string; kind: 'binary' } | { path: string; kind: 'text'; patch: string; truncated: boolean }
   collapsedDirs: Set<string>
   prefWarning: string | null
   colWidths: Record<string, number>

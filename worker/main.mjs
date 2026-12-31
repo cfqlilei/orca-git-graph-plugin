@@ -12,12 +12,15 @@
 // from `host.call('git.stage'|'git.unstage'|'git.discard', { workspaceId, repo, paths })` and the
 // commit actions from `host.call('git.commit'|'git.generateCommitMessage', { workspaceId, repo })`
 // on the addressed repository, the focused workspace path from `workspace.readContext` with
-// `includePath` (host API 1.18), and file diffs open through the host's editor action, so local,
-// SSH and paired workspaces share one path.
+// `includePath` (host API 1.18).
+import { botPreview } from './bot-preview.mjs'
 import { projectCommitFiles, projectHistory, projectRepos, projectStatus } from './host-project.mjs'
 
 /** Commits requested per graph.load page when the panel names no limit. */
 const PAGE_DEFAULT_LIMIT = 50
+
+/** 宿主目录签发的 Bot 目标标识，权限由宿主逐次验证。 */
+const BOT_PREFIX = 'bot-git:'
 
 /** The one host git method the capability probe tests for (P5/TC-007). */
 export const GIT_CAPABILITY_METHOD = 'git.history'
@@ -112,13 +115,13 @@ export default async function activate(orca) {
   // Capability probe: the panel asks ping before any read; ok:false means this Orca lacks the git
   // methods or the editor diff method, so the panel shows the "upgrade Orca" state and sends
   // nothing else (TC-004 / TC-006).
-  orca.panels.handle('ping', async () => ({
+  orca.panels.handle('ping', async (input) => ({
     ok:
       orca.host.has(GIT_CAPABILITY_METHOD) &&
       orca.host.has('git.repoPage') &&
       orca.host.has('git.branchPage') &&
       orca.host.has('git.graphContext') &&
-      orca.host.has(OPEN_DIFF_CAPABILITY_METHOD) &&
+      orca.host.has(input?.workspaceId?.startsWith(BOT_PREFIX) ? 'git.diff' : OPEN_DIFF_CAPABILITY_METHOD) &&
       orca.api.minor >= REQUIRED_HOST_API_MINOR,
     // The write surface arrived after the reads: a host can offer the panel without it.
     write: orca.host.has(WRITE_CAPABILITY_METHOD),
@@ -220,9 +223,7 @@ export default async function activate(orca) {
     return projectCommitFiles(await orca.host.call('git.commitFiles', { workspaceId, repo, sha: String(input.sha) }))
   })
 
-  // File diff: one host call opens the editor tab; the repository key and the repository-relative
-  // path ride through unchanged, so root and nested repositories share this one path. `staged` is
-  // only meaningful for WIP rows (the host rejects it for commits).
+  // 根仓与子仓都按相对路径读取，仅工作区允许指定暂存侧。
   orca.panels.handle('file.openDiff', async (input) => {
     const workspaceId = workspaceOf(input)
     const repo = repoOf(input)
@@ -234,13 +235,24 @@ export default async function activate(orca) {
     if (sha === '') {
       throw new Error('request is missing sha')
     }
-    return orca.host.call('editor.openDiff', {
+    const params = {
       workspaceId,
       repo,
       path,
       target: sha,
       ...(sha === 'WIP' ? { staged: input.staged === true } : {})
-    })
+    }
+    if (!workspaceId.startsWith(BOT_PREFIX)) return orca.host.call('editor.openDiff', params)
+
+    // 宿主复核作用域并读取两侧内容，不打开编辑器或切换焦点。
+    const diff = await orca.host.call('git.diff', params)
+    if (params.staged === false && input.hasStaged && diff.kind === 'text') {
+      // 宿主工作区比较固定以 HEAD 为基准，混合改动需改用索引侧。
+      const index = await orca.host.call('git.diff', { ...params, staged: true })
+      if (index.kind === 'binary') return { kind: 'binary' }
+      return botPreview({ ...diff, originalContent: index.modifiedContent })
+    }
+    return botPreview(diff)
   })
 
   // Working-tree status: rows carry the staged/unstaged sides, the summary the file counts.

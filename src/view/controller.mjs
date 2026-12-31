@@ -94,6 +94,7 @@ export function createController(ports) {
   let lastFitPress = null
   /** Workspace generation: a switch bumps it so every in-flight load can tell it is stale. */
   let workspaceGen = 0
+  let previewSeq = 0
   /** Workspace session: bumped only on a real workspace switch, so an in-flight write action can
    *  tell whether the session that started it still owns the panel (a same-session reload must not
    *  discard its result). */
@@ -257,9 +258,7 @@ export function createController(ports) {
   }
 
   /**
-   * Open one file's diff in an Orca editor tab (REQ-001 / REQ-002). The host owns the commit vs
-   * parent and worktree vs index resolution, so this is one worker request; a failure lands in the
-   * one-line `openError` notice and is replaced by the next click.
+   * 项目打开编辑器，Bot 在面板展示当前选择的差异。
    * @param {string} sha selected row ('WIP' or a full commit sha)
    * @param {string} path repository-relative file path
    * @param {boolean} staged WIP rows: whether the row has a staged side
@@ -275,17 +274,24 @@ export function createController(ports) {
     // carries the side so only the pressed row highlights (commit rows stay keyed by path).
     dispatch({ type: 'selectFile', path: typeof area === 'string' ? `${area}:${path}` : path })
     dispatch({ type: 'openFileDiffCleared' })
+    const seq = ++previewSeq
+    // 同一文件重复点击、换行、重载文件列表和切树均使旧请求失效。
+    const current = () => !stale(gen) && seq === previewSeq && getState().selectedSha === sha &&
+      getState().files === state.files && getState().repoKey === state.repoKey
     try {
-      await api.request('file.openDiff', {
+      const result = await api.request('file.openDiff', {
         workspaceId: state.workspaceId,
         repoKey: state.repoKey,
         sha,
         path,
-        staged: staged === true
+        staged: staged === true,
+        ...(state.bot && sha === 'WIP' && !staged && state.files.files.some(
+          file => file.path === path && file.staged
+        ) ? { hasStaged: true } : {})
       })
+      if (current() && state.bot) dispatch({ type: 'preview', preview: { ...result, path } })
     } catch (error) {
-      // A click from a row or workspace the panel has since left must not paint its error here
-      if (stale(gen) || getState().selectedSha !== sha) {
+      if (!current()) {
         return
       }
       dispatch({ type: 'openFileDiffFailed', error: errorOf(error) })
@@ -1234,8 +1240,9 @@ export function createController(ports) {
     toggleRefsExpand(sha) {
       dispatch({ type: 'toggleRefsExpand', sha })
     },
-    /** File press: opens that file's diff in an editor tab (the row highlight marks the last click). */
+    /** 点击文件时保留行高亮。 */
     openFileDiff,
+    closePreview: () => dispatch({ type: 'preview', preview: null }),
     /** Retry the selected row's file list. */
     async retryFiles() {
       const state = getState()

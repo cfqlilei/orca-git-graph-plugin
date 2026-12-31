@@ -65,6 +65,9 @@ export interface Strings {
     noFilesDesc: string
     filesLoadFailed: string
     fileBinary: string
+    previewClose: string
+    previewEmpty: string
+    previewTruncated: string
     openDiffFailed: string
     /** Searchable picker (branch/repository dropdowns): filter placeholder and empty-result copy. */
     optionSearchPlaceholder: string

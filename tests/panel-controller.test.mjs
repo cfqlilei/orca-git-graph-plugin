@@ -2982,3 +2982,57 @@ test('Bot 同名跨仓分页切树，迟到的图不得覆盖新目标', async (
   assert.equal(h.getState().selectedSha, 'commit-main')
   assert.equal(h.getState().files.files[0].path, 'main.txt')
 })
+
+test('AC-005 Bot 切树清空差异，忽略迟到结果，同文件最后一次请求生效', async () => {
+  let release
+  const answers = baseAnswers({
+    ...workspaceAnswers(),
+    'workspace.targets': () => ({botId:'b',projectId:'p',targets:['main','other'].map(workspaceId =>
+      ({workspaceId,repoKey:workspaceId,repoName:workspaceId,isMainWorktree:true}))}),
+    'workspace.location': ({workspaceId}) => ({path:'/'+workspaceId}),
+    'file.openDiff': () => new Promise(resolve => { release = resolve })
+  })
+  const h = harness({readContext: contextOf('folder:bot'), answers})
+  await h.controller.loadAll()
+  const open = () => h.controller.openFileDiff('commit-main','main.txt',false)
+  const pending = open()
+  answers['file.openDiff'] = {kind:'binary'}
+  await open()
+  release({kind:'text',patch:'+old'})
+  await pending
+  assert.deepEqual(h.getState().preview, {path:'main.txt',kind:'binary'})
+  h.controller.closePreview()
+  assert.equal(h.getState().preview,null)
+  answers['file.openDiff'] = {kind:'text',patch:'+new'}
+  await open()
+  assert.equal(h.getState().preview.patch,'+new')
+  answers['file.openDiff'] = () => new Promise(resolve => { release = resolve })
+  const late = open()
+  await h.controller.selectTarget('other')
+  release({kind:'binary'})
+  await late
+  assert.equal(h.getState().preview,null)
+})
+
+test('AC-005 Bot 仅混合文件未暂存侧请求索引基准，失败清空旧预览', async () => {
+  const answers = baseAnswers({
+    'workspace.targets': () => ({ botId: 'b', projectId: 'p', targets: [
+      { workspaceId: 'bot-git:scope', repoKey: 'root', repoName: 'root', isMainWorktree: true }
+    ] }),
+    'wip.status': {
+      files: [{ path: 'both', staged: 'M', unstaged: 'M', untracked: false, conflicted: false }],
+      summary: { add: 0, mod: 1, del: 0 }
+    },
+    'file.openDiff': { kind: 'text', patch: '+new' }
+  })
+  const h = harness({ readContext: contextOf('folder:bot'), answers })
+  await h.controller.loadAll()
+  await h.controller.openFileDiff('WIP', 'both', false, 'unstaged')
+  assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.hasStaged, true)
+  assert.equal(h.getState().preview.patch, '+new')
+  answers['file.openDiff'] = new Error('unbound')
+  await h.controller.openFileDiff('WIP', 'both', true, 'staged')
+  assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.hasStaged, undefined)
+  assert.equal(h.getState().preview, null)
+  assert.equal(h.getState().openError, 'unbound')
+})

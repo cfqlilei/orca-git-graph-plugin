@@ -49,6 +49,7 @@ function historyResetFields() {
     files: idleFiles(),
     selectedFile: null,
     openError: null,
+    preview: null,
     collapsedDirs: new Set()
   }
 }
@@ -165,6 +166,7 @@ export function reduce(state, action) {
         files: idleFiles(),
         selectedFile: null,
         openError: null,
+        preview: null,
         collapsedDirs: new Set()
       }
     case 'windowLoaded': {
@@ -232,7 +234,8 @@ export function reduce(state, action) {
         revealedSha: null,
         files: { status: 'loading', files: [], summary: null, error: null },
         selectedFile: null,
-        openError: null
+        openError: null,
+        preview: null
       }
     case 'shaPress':
       return {
@@ -248,7 +251,7 @@ export function reduce(state, action) {
       return { ...state, search: action.value, mainlineReveal: null }
     // ---- lower region ----
     case 'filesLoading':
-      return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, openError: null }
+      return { ...state, files: { status: 'loading', files: [], summary: null, error: null }, selectedFile: null, openError: null, preview: null }
     case 'filesLoaded':
       return {
         ...state,
@@ -258,10 +261,12 @@ export function reduce(state, action) {
       return { ...state, files: { status: 'error', files: [], summary: null, error: action.error } }
     case 'selectFile':
       return { ...state, selectedFile: action.path }
+    case 'preview':
+      return { ...state, preview: action.preview }
     case 'openFileDiffFailed':
       return { ...state, openError: action.error }
     case 'openFileDiffCleared':
-      return state.openError === null ? state : { ...state, openError: null }
+      return state.openError === null && !state.preview ? state : { ...state, openError: null, preview: null }
     case 'toggleDir': {
       const next = new Set(state.collapsedDirs)
       if (next.has(action.path)) {

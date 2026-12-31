@@ -626,6 +626,25 @@ export function App(props: AppProps) {
           onCancel={() => setDialog(null)}
         />
       ) : null}
+      {state.preview && (
+        <ConfirmDialog
+          title={state.preview.path}
+          body={state.preview.kind === 'binary' ? <span className="bot-preview">{t.ui.fileBinary}</span> : (
+            <span className="bot-preview">
+              {state.preview.truncated && <strong>{t.ui.previewTruncated}</strong>}
+              <code>{state.preview.patch ? state.preview.patch.split('\n').map((line, index) => (
+                <span key={index} className={line.startsWith('+') ? 'tone-success' : line.startsWith('-') ? 'tone-danger' : 'tone-accent'}>
+                  {line}{'\n'}
+                </span>
+              )) : t.ui.previewEmpty}</code>
+            </span>
+          )}
+          confirmLabel={t.ui.previewClose}
+          busy={false}
+          onConfirm={controller.closePreview}
+          onCancel={controller.closePreview}
+        />
+      )}
       {discardTarget !== null ? (
         <ConfirmDialog
           title={t.ui.discardTitle}
