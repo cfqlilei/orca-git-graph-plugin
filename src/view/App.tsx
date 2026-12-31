@@ -38,6 +38,8 @@ import { fileMenuOf } from '../logic/file-menu.mjs'
 import { rowCopyTextOf } from '../logic/row-copy.mjs'
 import { regionHeadMetaOf } from '../logic/region-head.mjs'
 import { copyText } from './clipboard.mjs'
+import { SearchSelect } from './SearchSelect'
+import { filterOptions } from '../logic/option-filter.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
 import { ColumnsMenu } from './ColumnsMenu'
@@ -159,11 +161,12 @@ export function App(props: AppProps) {
   // WIP commit box: the row counts come from the same grouping the lower list renders, and the
   // box rules fold the host capability, the write gate and the message text into its props.
   const commitGroups = useMemo(() => groupsOf(state.wip?.files ?? []), [state.wip])
+  const writeBusy = state.actionBusy || (state.bot !== null && state.loading)
   const commitBox = commitBoxOf({
     stagedCount: commitGroups.staged.length,
     changesCount: commitGroups.changes.length,
     text: commitText,
-    busy: state.actionBusy,
+    busy: writeBusy,
     commitSupported: state.commitSupported,
     generating: commitGenerating
   })
@@ -509,8 +512,31 @@ export function App(props: AppProps) {
     }
   }
 
+  // 工作树独立于树内仓库，沿用仓库栏的搜索和虚拟滚动。
+  const options = useMemo(() => state.bot?.targets.map(tree => ({
+    value: tree.workspaceId,
+    label: [tree.repoName, tree.displayName, tree.branch, tree.isMainWorktree ? t.ui.mainTarget : ''].filter(Boolean).join(' · ')
+  })), [state.bot, t.ui.mainTarget])
   return (
     <div className="panel">
+      {options && (
+        <div className="toolbar bot-target">
+          <SearchSelect
+            icon={GitBranch}
+            ariaLabel={t.ui.targetLabel}
+            value={state.workspaceId}
+            valueLabel={options.find(option => option.value === state.workspaceId)?.label ?? t.ui.chooseTarget}
+            disabled={state.loading || options.length === 0}
+            labels={{ placeholder: t.ui.optionSearchPlaceholder, noMatch: t.ui.optionNoMatch }}
+            loadPage={async ({ query, offset, limit, selected }) => {
+              const matches = filterOptions(options, query)
+              const start = selected ? Math.max(0, matches.findIndex(item => item.value === selected)) : offset
+              return { items: matches.slice(start, start + limit), offset: start, total: matches.length, revision: query }
+            }}
+            onChange={id => void controller.selectTarget(id)}
+          />
+        </div>
+      )}
       <RepoBar
         key={state.workspaceId}
         locale={locale}
@@ -607,7 +633,7 @@ export function App(props: AppProps) {
           body={discardTarget.untracked ? t.ui.discardBodyUntracked : t.ui.discardBodyTracked}
           confirmLabel={t.ui.dialogConfirm}
           cancelLabel={t.ui.dialogCancel}
-          busy={state.actionBusy}
+          busy={writeBusy}
           onConfirm={() => void confirmDiscard()}
           onCancel={() => setDiscardTarget(null)}
         />
@@ -814,7 +840,7 @@ export function App(props: AppProps) {
             commitBox={{
               text: commitText,
               generating: commitGenerating,
-              busy: state.actionBusy,
+              busy: writeBusy,
               // commitBoxOf's visible folds the host capability (the WIP selection is this branch's).
               commitSupported: commitBox.visible,
               canCommit: commitBox.canCommit,
@@ -834,7 +860,7 @@ export function App(props: AppProps) {
               onGenerate: () => void generateMessageForCommit(),
               onCommit: () => void submitCommit()
             }}
-            actionBusy={state.actionBusy}
+            actionBusy={writeBusy}
             labels={{
               title: t.ui.lowerRegionTitle,
               collapse: t.ui.lowerCollapseLabel,

@@ -1469,8 +1469,8 @@ test('TC-203-1 正常：切到文件夹工作区显示空态且不发 git 请求
   assert.equal(state.loading, false)
   assert.equal(state.remoteUrl, null, '切换清空旧工作区远端')
   const switched = h.api.calls.slice(calls)
-  assert.deepEqual(switched.map((call) => call.name), ['workspace.location'], '文件夹工作区只读取路径，不发 git 请求')
-  assert.deepEqual(switched[0].input, {}, '路径由 worker 自行解析，不带面板侧 id')
+  assert.deepEqual(switched.map((call) => call.name), ['workspace.targets', 'workspace.location'], '文件夹工作区查询绑定与路径，不发 git 请求')
+  assert.deepEqual(switched[1].input, {}, '路径由 worker 自行解析，不带面板侧 id')
   assert.equal(state.workspacePath, '/ws/focused', '文件夹工作区同样显示路径')
 })
 
@@ -1482,8 +1482,8 @@ test('TC-203-2 边界：首次加载即文件夹工作区得到同一空态并�
   assert.equal(state.workspaceId, 'folder:ws-1')
   assert.equal(state.repoKey, null)
   assert.equal(state.loading, false)
-  assert.deepEqual(h.api.calls.map((call) => call.name), ['workspace.location'], '只读取路径，不发 git 请求')
-  assert.deepEqual(h.api.calls[0].input, {}, '路径由 worker 自行解析，不带面板侧 id')
+  assert.deepEqual(h.api.calls.map((call) => call.name), ['workspace.targets', 'workspace.location'], '查询绑定与路径，不发 git 请求')
+  assert.deepEqual(h.api.calls[1].input, {}, '路径由 worker 自行解析，不带面板侧 id')
   assert.equal(state.workspacePath, '/ws/focused')
 })
 
@@ -1523,7 +1523,7 @@ test('TC-203-4 边界：已加载 Git 工作区后仅靠刷新进入文件夹工
   assert.equal(state.files.status, 'idle')
   assert.deepEqual(state.files.files, [])
   const switched = h.api.calls.slice(calls)
-  assert.deepEqual(switched.map((call) => call.name), ['workspace.location'], '文件夹工作区不发 git 请求')
+  assert.deepEqual(switched.map((call) => call.name), ['workspace.targets', 'workspace.location'], '文件夹工作区不发 git 请求')
   assert.equal(state.workspacePath, '/ws/focused')
   assert.equal(state.remoteUrl, null, '旧工作区远端不残留')
 })
@@ -2911,4 +2911,74 @@ test('提交信息加宽、排序和显隐均独立持久化，重开后恢复�
   await h.controller.moveColumn('graph', 'author')
   await h.controller.moveColumn('author', 'author')
   assert.equal(writes.length, count)
+})
+
+test('Bot 目标按主树初始化，切树后恢复，删除与解绑清空，重绑重新选择', async () => {
+  const focus = contextOf('folder:home')
+  const targets = [{workspaceId:'linked',repoKey:'r',repoName:'r'}, {workspaceId:'root',repoKey:'r',repoName:'r',isMainWorktree:true,branch:'trunk'}]
+  let directory = {botId:'bot',projectId:'p',targets}
+  const options = {readContext:focus, answers:baseAnswers({...workspaceAnswers(),'workspace.targets':()=>directory})}
+  const h = harness(options)
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId,'root')
+  await h.controller.selectTarget('linked')
+  assert.equal(h.getState().commits[0].sha,'commit-linked')
+  assert.equal(focus.workspaceId,'folder:home')
+  const storage = Object.fromEntries(h.api.storageWrites.map(({key,value})=>[key,value]))
+  const restored = harness({...options,storage})
+  await restored.controller.loadAll()
+  assert.equal(restored.getState().workspaceId,'linked')
+  directory = {...directory,botId:'other'}
+  const other = harness({...options,storage})
+  await other.controller.loadAll()
+  assert.equal(other.getState().workspaceId,'root')
+  directory = {...directory,botId:'bot',targets:targets.slice(1)}
+  restored.controller.onWorkspaceChanged({context:focus})
+  await flush()
+  assert.equal(restored.getState().workspaceId,null)
+  assert.deepEqual(restored.getState().commits,[])
+  directory = {...directory,projectId:'new'}
+  restored.controller.onWorkspaceChanged({context:focus})
+  await flush()
+  assert.equal(restored.getState().workspaceId,'root')
+  directory = {...directory,projectId:null,targets:[]}
+  restored.controller.onWorkspaceChanged({context:focus})
+  await flush()
+  assert.equal(restored.getState().repoKey,null)
+})
+
+test('首个仓库无主树时禁止自动改投后续仓库', async () => {
+  const h = harness({readContext:contextOf('folder:home'),answers:baseAnswers({...workspaceAnswers(),
+    'workspace.targets':()=>({botId:'b',projectId:'p',targets:[{workspaceId:'a',repoKey:'a',repoName:'a'},{workspaceId:'b',repoKey:'b',repoName:'b',isMainWorktree:true}]})})})
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId,null)
+  assert.equal(h.api.calls.some(c=>c.name==='repos.scan'),false)
+})
+
+test('Bot 同名跨仓分页切树，迟到的图不得覆盖新目标', async () => {
+  let release
+  const answers = workspaceAnswers()
+  const h = harness({
+    readContext: contextOf('folder:bot'),
+    answers: baseAnswers({
+      ...answers,
+      'workspace.targets': ({ offset }) => ({
+        botId: 'b', projectId: 'p', nextOffset: offset === 0 ? 1 : null,
+        targets: [{ workspaceId: offset ? 'other' : 'main', repoKey: String(offset), repoName: 'same', isMainWorktree: true }]
+      }),
+      'workspace.location': ({workspaceId}) => ({path:'/' + workspaceId}),
+      'graph.load': input => input.workspaceId === 'other'
+        ? new Promise(resolve => { release = () => resolve(answers['graph.load'](input)) })
+        : answers['graph.load'](input)
+    })
+  })
+  await h.controller.loadAll()
+  const pending = h.controller.selectTarget('other')
+  await flush()
+  await h.controller.selectTarget('main')
+  release()
+  await pending
+  assert.equal(h.getState().workspacePath, '/main')
+  assert.equal(h.getState().selectedSha, 'commit-main')
+  assert.equal(h.getState().files.files[0].path, 'main.txt')
 })

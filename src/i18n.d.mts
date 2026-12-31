@@ -3,6 +3,11 @@
 export interface Strings {
   ui: {
     panelTitle: string
+    targetLabel: string
+    mainTarget: string
+    chooseTarget: string
+    targetInvalid: string
+    botUnbound: string
     repoSelectLabel: string
     branchSelectLabel: string
     mainlineMissing: string

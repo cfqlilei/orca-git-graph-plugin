@@ -248,11 +248,23 @@ export default async function activate(orca) {
     return projectStatus(await orca.host.call('git.status', { workspaceId: workspaceOf(input), repo: repoOf(input) }))
   })
 
+  // 目录按页转发，避免大项目超过单次面板消息上限。
+  orca.panels.handle('workspace.targets', async ({ focus, offset }) => {
+    if (!orca.host.has('workspace.botTargets')) return { botId: null }
+    return orca.host.call('workspace.botTargets', { focus, offset })
+  })
+
   // Focused workspace path for the footer. The host resolves the focus itself (local, SSH, paired
   // server or folder) and returns its path on the owner host when the worker asks with
   // `includePath` (host API 1.18); a host without it cannot answer a path, so the call is refused
   // instead of guessing through another list.
-  orca.panels.handle('workspace.location', async () => {
+  orca.panels.handle('workspace.location', async (input) => {
+    if (input.focus) {
+      const { path } = await orca.host.call('workspace.botTargets', {
+        focus: input.focus, offset: 0, selected: workspaceOf(input)
+      })
+      return { path }
+    }
     if (orca.api.minor < WORKSPACE_PATH_API_MINOR) {
       throw new Error('host does not support workspace path (host API < 18)')
     }

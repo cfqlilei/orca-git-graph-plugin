@@ -118,6 +118,10 @@ input.search {
   flex: 0 0 auto;
 }
 
+.toolbar.bot-target {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .toolbar > * {
   height: 30px;
 }

@@ -47,7 +47,7 @@ const controller = createController({
 /** Mounted root: one state snapshot per render (dispatch re-renders through useSyncExternalStore). */
 function Root() {
   const state = usePanelState(store)
-  return <App state={state} controller={controller} locale={orca.locale ?? 'en'} />
+  return <App key={state.bot ? state.workspaceId : null} state={state} controller={controller} locale={orca.locale ?? 'en'} />
 }
 
 /** Boot: restore the persisted layout, wire the host events, then load the first page. */

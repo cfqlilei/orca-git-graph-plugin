@@ -292,24 +292,17 @@ export function createController(ports) {
     }
   }
 
-  /**
-   * Footer workspace path for the focused workspace. The worker resolves the focus itself (the
-   * frame context can reach the panel without an id), so the request names no workspace id.
-   * Display-only metadata, so a failed read leaves `workspacePath` null instead of stopping the
-   * graph load (D-001).
-   * @param {number} gen workspace generation the call belongs to
-   */
-  async function loadWorkspaceLocation(gen) {
+  /** 普通工作区只读取焦点路径，Bot 使用经宿主复核的目标路径。 */
+  async function loadWorkspaceLocation(gen, input) {
     try {
-      const result = await api.request('workspace.location', {})
+      const result = await api.request('workspace.location', input)
       if (stale(gen)) {
         return
       }
       dispatch({ type: 'workspaceLocation', path: result.path })
-    } catch {
-      if (stale(gen)) {
-        return
-      }
+    } catch (error) {
+      if (stale(gen)) return
+      if (input.focus) throw error
       dispatch({ type: 'workspaceLocation', path: null })
     }
   }
@@ -441,8 +434,55 @@ export function createController(ports) {
     resetSeeds()
   }
 
-  async function loadAll() {
+  // 按 Bot 隔离记忆，串行写入，快速往返只让最新选择生效。
+  let saving = Promise.resolve()
+  async function resolveTarget(focus, gen, requested) {
+    const first = await api.request('workspace.targets', { focus, offset: 0 })
+    if (stale(gen) || !first.botId) return null
+    const { botId, projectId } = first
+    const targets = [...first.targets]
+    let offset = first.nextOffset
+    while (offset != null) {
+      const page = await api.request('workspace.targets', { focus, offset })
+      if (stale(gen)) return null
+      if (page.botId !== botId || page.projectId !== projectId || page.nextOffset != null && page.nextOffset <= offset) {
+        throw new Error(strings().ui.targetInvalid)
+      }
+      targets.push(...page.targets)
+      offset = page.nextOffset
+    }
+    const key = `git.target.${botId}`
+    await saving
+    const saved = await api.storageGet(key)
+    if (stale(gen)) return null
+    const previous = getState()
+    const current = previous.bot?.botId === botId && previous.bot.projectId === projectId
+    const remembered = saved && saved.projectId === projectId
+    const wanted = requested ?? (current ? previous.workspaceId : remembered ? saved.workspaceId : undefined)
+    const firstRepo = targets[0]?.repoKey
+    const target = wanted === undefined
+      ? targets.find(item => item.isMainWorktree && item.repoKey === firstRepo)
+      : targets.find(item => item.workspaceId === wanted)
+    const workspaceId = target?.workspaceId ?? null
+    if (previous.workspaceId !== workspaceId || !current) {
+      resetWorkspace()
+      dispatch({ type: 'loading', loading: true })
+    }
+    dispatch({ type: 'botDirectory', bot: { focus, botId, projectId, targets } })
+    if (!remembered || saved.workspaceId !== workspaceId) {
+      saving = saving.then(() => persist(key, { projectId, workspaceId }))
+      await saving
+    }
+    if (!target) {
+      const ui = strings().ui
+      throw new Error(!projectId ? ui.botUnbound : wanted ? ui.targetInvalid : ui.chooseTarget)
+    }
+    return target
+  }
+
+  async function loadAll(requested) {
     const gen = ++workspaceGen
+    let validatingBot = false
     // A full reload (toolbar refresh included) re-reads the remote: remote config changes rarely,
     // but an explicit refresh is the user's manual path to see them (plan §6.3.3 refresh table).
     remoteLoadedFor = null
@@ -465,19 +505,26 @@ export function createController(ports) {
         dispatch({ type: 'error', kind: 'noContext', detail: '' })
         return
       }
-      const location = loadWorkspaceLocation(gen)
-      if (typeof context.workspaceId !== 'string' || context.workspaceId.startsWith('folder:')) {
+      const focus = context.workspaceId
+      validatingBot = focus?.startsWith('folder:') === true
+      const target = validatingBot ? await resolveTarget(focus, gen, requested) : null
+      if (stale(gen)) return
+      if (!target && getState().bot) resetWorkspace()
+      const workspaceId = target?.workspaceId ?? focus
+      const location = loadWorkspaceLocation(gen, target ? { focus, workspaceId } : {})
+      if (typeof workspaceId !== 'string' || workspaceId.startsWith('folder:')) {
         dispatch({ type: 'folderWorkspace', workspaceId: typeof context.workspaceId === 'string' ? context.workspaceId : null })
         await location
         return
       }
-      dispatch({ type: 'workspace', workspaceId: context.workspaceId })
+      dispatch({ type: 'workspace', workspaceId })
       // Footer path metadata rides ahead of the probe: a failed read does not stop the load (D-001).
       await location
+      validatingBot = false
       if (stale(gen)) {
         return
       }
-      const ping = await api.request('ping', { workspaceId: context.workspaceId })
+      const ping = await api.request('ping', { workspaceId })
       if (stale(gen)) {
         return
       }
@@ -520,6 +567,7 @@ export function createController(ports) {
       if (stale(gen)) {
         return
       }
+      if (validatingBot && getState().workspaceId !== null) resetWorkspace()
       dispatch({ type: 'error', kind: classifyError(error), detail: errorOf(error) })
     } finally {
       // The finally of an overtaken load must not clear the loading flag of the new one.
@@ -557,6 +605,7 @@ export function createController(ports) {
    */
   async function runAction(name, input, doneText, busyText) {
     const state = getState()
+    if (state.bot && state.loading) return { ok: false, error: '' }
     const canFetch = state.writeSupported && (state.repoKey === '' || state.fetchRepositorySupported)
     if (state.repoKey === null || state.actionBusy ||
         (name === 'repo.fetch' ? !canFetch || state.loading : state.repoKey !== '')) {
@@ -618,7 +667,7 @@ export function createController(ports) {
    */
   async function runFileAction(name, paths) {
     const state = getState()
-    if (state.repoKey === null || state.actionBusy || paths.length === 0) {
+    if (state.repoKey === null || (state.bot && state.loading) || state.actionBusy || paths.length === 0) {
       return { ok: false, error: '' }
     }
     if (paths.length > MAX_FILE_PATHS) {
@@ -671,7 +720,7 @@ export function createController(ports) {
    */
   async function commitStaged(text) {
     const state = getState()
-    if (state.repoKey === null || state.actionBusy) {
+    if (state.repoKey === null || (state.bot && state.loading) || state.actionBusy) {
       return { ok: false, sha: null, error: '' }
     }
     const message = typeof text === 'string' ? text.trim() : ''
@@ -744,7 +793,7 @@ export function createController(ports) {
    */
   async function generateCommitMessage() {
     const state = getState()
-    if (state.repoKey === null || generatingMessage) {
+    if (state.repoKey === null || (state.bot && state.loading) || generatingMessage) {
       return { ok: false, message: '', error: '' }
     }
     // A workspace switch mid-generation owns the panel: its draft must not receive this answer.
@@ -1059,7 +1108,15 @@ export function createController(ports) {
 
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
-    loadAll,
+    loadAll: () => loadAll(),
+    /** 切换只影响 Git 面板，旧会话的请求立即失效。 */
+    async selectTarget(id) {
+      const state = getState()
+      if (id === state.workspaceId || !state.bot?.targets.some(t => t.workspaceId === id)) return
+      resetWorkspace()
+      dispatch({ type: 'botDirectory', bot: state.bot })
+      await loadAll(id)
+    },
     loadRepoPage,
     loadBranchPage(page) {
       const { workspaceId, repoKey } = getState()
@@ -1237,7 +1294,8 @@ export function createController(ports) {
     /** Git-change event: reload the current page once the burst settles. */
     onGitChanged(payload) {
       const state = getState()
-      if (state.repoKey === null || payload.workspaceId !== state.workspaceId) {
+      const target = state.bot?.targets.find(t => t.workspaceId === state.workspaceId)
+      if (state.repoKey === null || payload.workspaceId !== (target?.gitId ?? state.workspaceId)) {
         return
       }
       // The panel's own staging write refreshes the WIP area itself: its event must not restart the
@@ -1261,7 +1319,7 @@ export function createController(ports) {
      */
     onWorkspaceChanged(payload) {
       const next = workspaceSignature(payload?.context ?? null)
-      if (next === loadedSignature) {
+      if (next === loadedSignature && !payload?.context?.workspaceId?.startsWith('folder:')) {
         return
       }
       loadedSignature = next

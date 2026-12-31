@@ -56,6 +56,7 @@ function historyResetFields() {
 function sessionResetFields() {
   return {
     ...historyResetFields(),
+    bot: null,
     repos: [],
     repoKey: null,
     branchList: [],
@@ -126,6 +127,8 @@ export function reduce(state, action) {
       // Loading a git workspace also leaves the folder empty state (a missed switch event plus a
       // toolbar refresh must not keep the folder copy on screen).
       return { ...state, workspaceId: action.workspaceId, folderWorkspace: false }
+    case 'botDirectory':
+      return { ...state, bot: action.bot }
     case 'workspaceReset':
       // A switch to another workspace: drop the previous session, keep the panel's layout memory.
       return { ...state, ...sessionResetFields(), workspaceId: null }

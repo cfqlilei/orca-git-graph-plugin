@@ -758,3 +758,16 @@ test('分页选择器转发窗口、检索条件和定位键，图页只查当�
   assert.deepEqual(orca.hostCalls[1].params, { workspaceId: 'w', repo: 'sub', ...page })
   assert.deepEqual(orca.hostCalls[3].params, { workspaceId: 'w', repo: 'sub', shas: [SHA2, SHA1], reuseSnapshot: false, branch: 'feat' })
 })
+
+test('Bot 目录分页，页脚与写入使用同一个目标', async () => {
+  const focus = 'folder:bot'
+  const workspaceId = 'bot-git:scope'
+  const orca = await activated({answers:baseAnswers({
+    'workspace.botTargets': ({offset,selected}) => ({botId:'b',projectId:'p',targets:[],nextOffset:null,path:selected?'/selected':null,offset})
+  })})
+  const result = await orca.handlers.get('workspace.targets')({focus,offset:500},ctx)
+  assert.equal(result.offset,500)
+  assert.deepEqual(await orca.handlers.get('workspace.location')({focus,workspaceId},ctx),{path:'/selected'})
+  await orca.handlers.get('repo.fetch')({workspaceId,repoKey:''},ctx)
+  assert.deepEqual(orca.hostCalls.at(-1),{method:'git.fetch',params:{workspaceId}})
+})

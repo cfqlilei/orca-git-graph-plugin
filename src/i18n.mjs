@@ -5,6 +5,11 @@
 const EN = {
   ui: {
     panelTitle: 'Git Graph',
+    targetLabel: 'Worktree',
+    mainTarget: 'Main worktree',
+    chooseTarget: 'Select an available worktree',
+    targetInvalid: 'Worktree unavailable. Select another worktree.',
+    botUnbound: 'This bot has no linked project.',
     repoSelectLabel: 'Repository',
     branchSelectLabel: 'Mainline',
     mainlineMissing: 'The selected mainline commit is unavailable.',
@@ -149,6 +154,11 @@ const EN = {
 const ZH = {
   ui: {
     panelTitle: 'Git 分支图',
+    targetLabel: '工作树',
+    mainTarget: '主树',
+    chooseTarget: '请选择可用工作树',
+    targetInvalid: '原工作树已失效，请重新选择',
+    botUnbound: '此 Bot 未绑定项目',
     repoSelectLabel: '仓库',
     branchSelectLabel: '主线分支',
     mainlineMissing: '主线不可用，无法定位提交。',

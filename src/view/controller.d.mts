@@ -54,6 +54,7 @@ interface PickerPage {
 /** Controller actions the view layer binds to. */
 export interface PanelController {
   loadAll(): Promise<void>
+  selectTarget(workspaceId: string): Promise<void>
   loadRepoPage(request: PickerRequest): Promise<PickerPage & { repos: import('../protocol').RepoInfo[] }>
   loadBranchPage(request: PickerRequest): Promise<PickerPage & { branches: import('../state/store.mjs').PanelState['branchList'] }>
   switchRepo(key: string, repo: import('../protocol').RepoInfo): Promise<void>
