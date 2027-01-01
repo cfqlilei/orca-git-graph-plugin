@@ -2916,7 +2916,7 @@ test('提交信息加宽、排序和显隐均独立持久化，重开后恢复�
 test('Bot 目标按主树初始化，切树后恢复，删除与解绑清空，重绑重新选择', async () => {
   const focus = contextOf('folder:home')
   const targets = [{workspaceId:'linked',repoKey:'r',repoName:'r'}, {workspaceId:'root',repoKey:'r',repoName:'r',isMainWorktree:true,branch:'trunk'}]
-  let directory = {botId:'bot',projectId:'p',targets}
+  let directory = {botId:'bot',projectId:'p',targets:targets.map(t=>({...t,projectId:'p'}))}
   const options = {readContext:focus, answers:baseAnswers({...workspaceAnswers(),'workspace.targets':()=>directory})}
   const h = harness(options)
   await h.controller.loadAll()
@@ -2932,12 +2932,12 @@ test('Bot 目标按主树初始化，切树后恢复，删除与解绑清空，�
   const other = harness({...options,storage})
   await other.controller.loadAll()
   assert.equal(other.getState().workspaceId,'root')
-  directory = {...directory,botId:'bot',targets:targets.slice(1)}
+  directory = {...directory,botId:'bot',targets:directory.targets.slice(1)}
   restored.controller.onWorkspaceChanged({context:focus})
   await flush()
   assert.equal(restored.getState().workspaceId,null)
   assert.deepEqual(restored.getState().commits,[])
-  directory = {...directory,projectId:'new'}
+  directory = {...directory,projectId:'new',targets:directory.targets.map(t=>({...t,projectId:'new'}))}
   restored.controller.onWorkspaceChanged({context:focus})
   await flush()
   assert.equal(restored.getState().workspaceId,'root')
@@ -2949,7 +2949,7 @@ test('Bot 目标按主树初始化，切树后恢复，删除与解绑清空，�
 
 test('首个仓库无主树时禁止自动改投后续仓库', async () => {
   const h = harness({readContext:contextOf('folder:home'),answers:baseAnswers({...workspaceAnswers(),
-    'workspace.targets':()=>({botId:'b',projectId:'p',targets:[{workspaceId:'a',repoKey:'a',repoName:'a'},{workspaceId:'b',repoKey:'b',repoName:'b',isMainWorktree:true}]})})})
+    'workspace.targets':()=>({botId:'b',projectId:'p',targets:[{projectId:'p',workspaceId:'a',repoKey:'a',repoName:'a'},{projectId:'p',workspaceId:'b',repoKey:'b',repoName:'b',isMainWorktree:true}]})})})
   await h.controller.loadAll()
   assert.equal(h.getState().workspaceId,null)
   assert.equal(h.api.calls.some(c=>c.name==='repos.scan'),false)
@@ -2964,7 +2964,7 @@ test('Bot 同名跨仓分页切树，迟到的图不得覆盖新目标', async (
       ...answers,
       'workspace.targets': ({ offset }) => ({
         botId: 'b', projectId: 'p', nextOffset: offset === 0 ? 1 : null,
-        targets: [{ workspaceId: offset ? 'other' : 'main', repoKey: String(offset), repoName: 'same', isMainWorktree: true }]
+        targets: [{ projectId:'p', workspaceId: offset ? 'other' : 'main', repoKey: String(offset), repoName: 'same', isMainWorktree: true }]
       }),
       'workspace.location': ({workspaceId}) => ({path:'/' + workspaceId}),
       'graph.load': input => input.workspaceId === 'other'
@@ -2988,7 +2988,7 @@ test('AC-005 Bot 切树清空差异，忽略迟到结果，同文件最后一次
   const answers = baseAnswers({
     ...workspaceAnswers(),
     'workspace.targets': () => ({botId:'b',projectId:'p',targets:['main','other'].map(workspaceId =>
-      ({workspaceId,repoKey:workspaceId,repoName:workspaceId,isMainWorktree:true}))}),
+      ({projectId:'p',workspaceId,repoKey:workspaceId,repoName:workspaceId,isMainWorktree:true}))}),
     'workspace.location': ({workspaceId}) => ({path:'/'+workspaceId}),
     'file.openDiff': () => new Promise(resolve => { release = resolve })
   })
@@ -3017,7 +3017,7 @@ test('AC-005 Bot 切树清空差异，忽略迟到结果，同文件最后一次
 test('AC-005 Bot 仅混合文件未暂存侧请求索引基准，失败清空旧预览', async () => {
   const answers = baseAnswers({
     'workspace.targets': () => ({ botId: 'b', projectId: 'p', targets: [
-      { workspaceId: 'bot-git:scope', repoKey: 'root', repoName: 'root', isMainWorktree: true }
+      { projectId:'p', workspaceId: 'bot-git:scope', repoKey: 'root', repoName: 'root', isMainWorktree: true }
     ] }),
     'wip.status': {
       files: [{ path: 'both', staged: 'M', unstaged: 'M', untracked: false, conflicted: false }],
@@ -3035,4 +3035,90 @@ test('AC-005 Bot 仅混合文件未暂存侧请求索引基准，失败清空旧
   assert.equal(actionCalls(h, 'file.openDiff').at(-1).input.hasStaged, undefined)
   assert.equal(h.getState().preview, null)
   assert.equal(h.getState().openError, 'unbound')
+})
+
+function projectFixture(boundWorkspaceId = null, failures = []) {
+  const targets = ['a','dev','b'].map(workspaceId => ({
+    workspaceId, projectId: workspaceId === 'b' ? 'B' : 'A', projectName: workspaceId === 'b' ? '乙' : '甲',
+    repoName: 'demo', repoKey: 'r', displayName: workspaceId, branch: 'main', isMainWorktree: workspaceId !== 'dev'
+  }))
+  const storage = {}
+  const h = harness({storage,readContext:contextOf('folder:home'), answers:baseAnswers({
+    ...workspaceAnswers(),
+    'workspace.targets': () => ({botId:'bot',projectId:'A',boundWorkspaceId,targets}),
+    'repos.scan': ({workspaceId,selected,query,limit,offset}) => {
+      if (failures.includes(workspaceId)) throw new Error('offline')
+      const all = ['', 'nested'].map(key => ({key,relPath:key,name:key || workspaceId,head:'h',branch:'main'}))
+        .filter(r => r.name.includes(query))
+      const start = selected != null ? Math.max(0,all.findIndex(r => r.key === selected)) : offset
+      return {repos:all.slice(start,start+limit),offset:start,total:all.length,revision:'r'}
+    }
+  })})
+  h.api.storageSet = async (key,value) => {storage[key]=value}
+  return h
+}
+
+test('多项目 Bot 优先绑定树，手动切换后刷新不抢回', async () => {
+  const h = projectFixture('dev')
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId,'dev')
+  await h.controller.selectTarget('a')
+  await h.controller.loadAll()
+  assert.equal(h.getState().workspaceId,'a')
+  h.controller.onWorkspaceChanged({ context: contextOf('folder:home') })
+  await flush()
+  assert.equal(h.getState().workspaceId,'a')
+})
+
+test('多项目 Bot 跨树直接加载子仓，按项目恢复工作树', async () => {
+  const h = projectFixture()
+  await h.controller.loadAll()
+  await h.controller.selectTarget('dev','nested')
+  assert.equal(h.getState().repoKey,'nested')
+  await h.controller.selectProject('B')
+  assert.equal(h.getState().workspaceId,'b')
+  await h.controller.selectProject('A')
+  assert.equal(h.getState().workspaceId,'dev')
+})
+
+test('多项目 Bot 工作树及仓库联合搜索不混入其他项目', async () => {
+  const h = projectFixture()
+  await h.controller.loadAll()
+  const page = query => h.controller.loadGroupedRepos({query,offset:0,limit:10})
+  assert.deepEqual((await page('nested')).items.filter(r=>r.repo).map(r=>r.workspaceId),['a','dev'])
+  assert.deepEqual((await page('dev')).items.filter(r=>r.repo).map(r=>r.repo.key),['','nested'])
+})
+
+test('多项目 Bot 分组分页不预读窗口外的树，跨页后保持选中和完整仓库身份', async () => {
+  const h = projectFixture()
+  await h.controller.loadAll()
+  const page = request => h.controller.loadGroupedRepos({offset:0,limit:2,query:'',...request})
+  const first = await page({})
+  assert.match(first.items[0].label,/demo/)
+  assert.equal(first.items[0].header,true)
+  assert.equal(actionCalls(h,'repos.scan').some(c=>c.input.workspaceId === 'dev'),false)
+  const second = await page({offset:2,revision:first.revision})
+  assert.equal(second.items[0].repo.key,'nested')
+  assert.equal(second.items[1].header,true)
+  const third = await page({offset:4,revision:first.revision})
+  const selected = third.items[1]
+  assert.notEqual(second.items[0].value,selected.value)
+  await h.controller.selectTarget(selected.workspaceId,selected.repo.key)
+  const reopened = await page({selected:selected.value})
+  assert.equal(reopened.items[0].value,selected.value)
+  assert.equal(actionCalls(h,'graph.load').at(-1).input.repoKey,'nested')
+  await h.controller.selectTarget('a','missing')
+  assert.equal(h.getState().repoKey,null)
+  assert.deepEqual(h.getState().commits,[])
+})
+
+test('多项目 Bot 分组查询失败显示不可用且不影响其他树', async () => {
+  const failures = []
+  const h = projectFixture(null,failures)
+  await h.controller.loadAll()
+  failures.push('a')
+  const page = await h.controller.loadGroupedRepos({query:'',limit:10,offset:0})
+  assert.match(page.items[0].label,/unavailable/)
+  assert.equal(page.items[0].header,true)
+  assert.deepEqual(page.items.filter(r=>r.repo).map(r=>r.workspaceId),['dev','dev'])
 })

@@ -56,7 +56,7 @@ test('TC-003 主线选择器保留 HEAD 和真实分支，移除全部选项', (
 
 test('TC-008 重选同一主线可定位，重复选择仓库不重置主线', () => {
   assert.doesNotMatch(view('SearchSelect.tsx'), /option\.value !== props\.value/)
-  assert.match(view('RepoBar.tsx'), /key !== props\.repoKey/)
+  assert.match(view('RepoBar.tsx'), /if \(!option\.repo \|\| key === selection\) return/)
 })
 
 test('TC-003 游离 HEAD 可重新定位，空仓库不触发定位', () => {

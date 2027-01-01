@@ -110,6 +110,7 @@ const UI_KEYS = [
   'previewClose',
   'previewEmpty',
   'previewTruncated',
+  'projectLabel',
   'readFailedTitle',
   'refreshLabel',
   'refsHeadLabel',

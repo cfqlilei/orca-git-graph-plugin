@@ -38,8 +38,6 @@ import { fileMenuOf } from '../logic/file-menu.mjs'
 import { rowCopyTextOf } from '../logic/row-copy.mjs'
 import { regionHeadMetaOf } from '../logic/region-head.mjs'
 import { copyText } from './clipboard.mjs'
-import { SearchSelect } from './SearchSelect'
-import { filterOptions } from '../logic/option-filter.mjs'
 import { RepoBar } from './RepoBar'
 import { CommitTable } from './CommitTable'
 import { ColumnsMenu } from './ColumnsMenu'
@@ -512,33 +510,15 @@ export function App(props: AppProps) {
     }
   }
 
-  // Worktrees are independent of their repositories and reuse repository search and virtualization.
-  const options = useMemo(() => state.bot?.targets.map(tree => ({
-    value: tree.workspaceId,
-    label: [tree.repoName, tree.displayName, tree.branch, tree.isMainWorktree ? t.ui.mainTarget : ''].filter(Boolean).join(' · ')
-  })), [state.bot, t.ui.mainTarget])
   return (
     <div className="panel">
-      {options && (
-        <div className="toolbar bot-target">
-          <SearchSelect
-            icon={GitBranch}
-            ariaLabel={t.ui.targetLabel}
-            value={state.workspaceId}
-            valueLabel={options.find(option => option.value === state.workspaceId)?.label ?? t.ui.chooseTarget}
-            disabled={state.loading || options.length === 0}
-            labels={{ placeholder: t.ui.optionSearchPlaceholder, noMatch: t.ui.optionNoMatch }}
-            loadPage={async ({ query, offset, limit, selected }) => {
-              const matches = filterOptions(options, query)
-              const start = selected ? Math.max(0, matches.findIndex(item => item.value === selected)) : offset
-              return { items: matches.slice(start, start + limit), offset: start, total: matches.length, revision: query }
-            }}
-            onChange={id => void controller.selectTarget(id)}
-          />
-        </div>
-      )}
       <RepoBar
         key={state.workspaceId}
+        bot={state.bot}
+        workspaceId={state.workspaceId}
+        loadGroupedRepos={controller.loadGroupedRepos}
+        onTargetChange={controller.selectTarget}
+        onProjectChange={controller.selectProject}
         locale={locale}
         loadRepoPage={controller.loadRepoPage}
         loadBranchPage={controller.loadBranchPage}
@@ -551,7 +531,9 @@ export function App(props: AppProps) {
         busyReason={state.actionBusy ? state.actionNotice?.text ?? t.ui.loading : null}
         search={state.search}
         labels={{
-          repoSelect: t.ui.repoSelectLabel,
+          project: t.ui.projectLabel,
+          chooseTarget: t.ui.chooseTarget,
+          repoSelect: state.bot ? t.ui.targetLabel : t.ui.repoSelectLabel,
           branchSelect: t.ui.branchSelectLabel,
           branchCurrent: t.ui.branchCurrent,
           optionSearchPlaceholder: t.ui.optionSearchPlaceholder,

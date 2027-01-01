@@ -3,6 +3,7 @@
 export interface Strings {
   ui: {
     panelTitle: string
+    projectLabel: string
     targetLabel: string
     mainTarget: string
     chooseTarget: string

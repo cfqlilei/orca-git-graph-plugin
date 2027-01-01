@@ -9,6 +9,8 @@ export interface SearchSelectOption {
   value: string
   label: string
   repo?: import('../protocol').RepoInfo
+  workspaceId?: string
+  header?: boolean
 }
 
 /** SearchSelect props. */
@@ -200,6 +202,7 @@ export function SearchSelect(props: SearchSelectProps) {
   }
 
   function choose(option: SearchSelectOption | undefined): void {
+    if (option?.header) return
     if (option === undefined) {
       return
     }
@@ -227,7 +230,13 @@ export function SearchSelect(props: SearchSelectProps) {
       pendingEnter.current = null
       const list = listRef.current
       if (!list || !data?.total) return
-      const index = nextIndex(activeIndex, event.key === 'ArrowDown' ? 1 : -1, data.total)
+      const step = event.key === 'ArrowDown' ? 1 : -1
+      const start = nextIndex(activeIndex, step, data.total)
+      let index = start
+      while (data.rows.get(index)?.header) {
+        index = nextIndex(index, step, data.total)
+        if (index === start) return
+      }
       setActiveIndex(index)
       const top = index * rowHeight
       if (top < list.scrollTop) list.scrollTop = top
@@ -236,7 +245,8 @@ export function SearchSelect(props: SearchSelectProps) {
       }
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      const index = Math.max(activeIndex, 0)
+      let index = Math.max(activeIndex, 0)
+      while (data?.rows.get(index)?.header) index++
       const option = data?.rows.get(index)
       if (!option && data && listRef.current) listRef.current.scrollTop = index * rowHeight
       pendingEnter.current = index
@@ -283,7 +293,12 @@ export function SearchSelect(props: SearchSelectProps) {
               <span className="search-select-empty">{props.labels.noMatch}</span>
             ) : (
               <div style={{ position: 'relative', height: data.total * rowHeight }}>
-                {Array.from(data.rows, ([index, option]) => (
+                {Array.from(data.rows, ([index, option]) => option.header ? (
+                  <div key={option.value} className="search-select-option group-heading"
+                    title={option.label} style={{ top: index * rowHeight, height: rowHeight }}>
+                    {option.label}
+                  </div>
+                ) : (
                   <button
                     key={option.value}
                     type="button"
@@ -295,6 +310,7 @@ export function SearchSelect(props: SearchSelectProps) {
                     className={index === activeIndex ? 'search-select-option active' : 'search-select-option'}
                     style={{ top: index * rowHeight, height: rowHeight }}
                     data-value={option.value}
+                    data-grouped={option.workspaceId ? true : undefined}
                     onMouseMove={() => setActiveIndex(index)}
                     onClick={() => choose(option)}
                   >

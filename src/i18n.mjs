@@ -5,7 +5,8 @@
 const EN = {
   ui: {
     panelTitle: 'Git Graph',
-    targetLabel: 'Worktree',
+    projectLabel: 'Project',
+    targetLabel: 'Worktree and repository',
     mainTarget: 'Main worktree',
     chooseTarget: 'Select an available worktree',
     targetInvalid: 'Worktree unavailable. Select another worktree.',
@@ -157,7 +158,8 @@ const EN = {
 const ZH = {
   ui: {
     panelTitle: 'Git 分支图',
-    targetLabel: '工作树',
+    projectLabel: '项目',
+    targetLabel: '工作树与仓库',
     mainTarget: '主树',
     chooseTarget: '请选择可用工作树',
     targetInvalid: '原工作树已失效，请重新选择',

@@ -55,7 +55,8 @@ export interface PanelState {
     focus: string
     botId: string
     projectId: string | null
-    targets: Array<{ workspaceId: string; gitId: string; repoName: string; displayName: string; branch: string; isMainWorktree: boolean }>
+    boundWorkspaceId: string | null
+    targets: Array<{ projectId: string; projectName: string; workspaceId: string; gitId: string; repoName: string; displayName: string; branch: string; isMainWorktree: boolean }>
   }
   workspaceId: string | null
   /** Focused workspace is a folder (never a git repository): the panel shows the not-a-git empty state.
