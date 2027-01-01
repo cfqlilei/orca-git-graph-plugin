@@ -1,13 +1,5 @@
-// CMP-010 GraphCell: one row's lane glyph as inline SVG. The scene (paths + circles) comes from the
-// pure builder (graph/scene.mjs), so this component only paints what the tests already assert.
-// DP-20261201-05 adds the refs connector bridge: a horizontal segment from the refs cell's right
-// edge (drawn left of the column edge, hence the negative x) to the node circle's outer edge.
 import { rowViewBox, SCENE_GEOMETRY } from '../graph/scene.mjs'
 import type { SceneRow } from '../graph/scene.mjs'
-
-/** Bridge end in scene coordinates: x = 0 is the graph column's left edge, the refs cell's right
- *  edge sits 6px left of it (the table grid gap). */
-const REFS_BRIDGE_END_X = -6
 
 /** GraphCell props: one scene row plus its geometry. */
 export interface GraphCellProps {
@@ -26,42 +18,42 @@ export interface GraphCellProps {
 export function GraphCell(props: GraphCellProps) {
   const node = props.row.circles[0]
   return (
-    <svg
-      width={props.width}
-      height={SCENE_GEOMETRY.rowPx}
-      viewBox={rowViewBox(props.row, props.width)}
-      aria-hidden="true"
-    >
+    <>
       {props.hasRefsLink ? (
-        <line
+        <span
           className="refs-bridge"
-          x1={node.cx - node.r}
-          y1={node.cy}
-          x2={REFS_BRIDGE_END_X}
-          y2={node.cy}
+          aria-hidden="true"
+          style={{ width: `calc(var(--column-gap) + ${node.cx - node.r}px)` }}
         />
       ) : null}
-      {props.row.paths.map((path, index) => (
-        <path
-          key={`p-${index}`}
-          d={path.d}
-          fill="none"
-          stroke={path.color}
-          strokeWidth={path.strokeWidth}
-          strokeLinecap="round"
-        />
-      ))}
-      {props.row.circles.map((circle, index) => (
-        <circle
-          key={`c-${index}`}
-          cx={circle.cx}
-          cy={circle.cy}
-          r={circle.r}
-          fill={circle.fill ?? 'none'}
-          stroke={circle.stroke ?? 'none'}
-          strokeWidth={circle.stroke === null ? 0 : SCENE_GEOMETRY.ringStrokeWidth}
-        />
-      ))}
-    </svg>
+      <svg
+        width={props.width}
+        height={SCENE_GEOMETRY.rowPx}
+        viewBox={rowViewBox(props.row, props.width)}
+        aria-hidden="true"
+      >
+        {props.row.paths.map((path, index) => (
+          <path
+            key={`p-${index}`}
+            d={path.d}
+            fill="none"
+            stroke={path.color}
+            strokeWidth={path.strokeWidth}
+            strokeLinecap="round"
+          />
+        ))}
+        {props.row.circles.map((circle, index) => (
+          <circle
+            key={`c-${index}`}
+            cx={circle.cx}
+            cy={circle.cy}
+            r={circle.r}
+            fill={circle.fill ?? 'none'}
+            stroke={circle.stroke ?? 'none'}
+            strokeWidth={circle.stroke === null ? 0 : SCENE_GEOMETRY.ringStrokeWidth}
+          />
+        ))}
+      </svg>
+    </>
   )
 }

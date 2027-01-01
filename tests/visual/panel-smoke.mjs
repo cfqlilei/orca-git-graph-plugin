@@ -876,6 +876,43 @@ async function extremeChannel(decodePage, shot, region, direction) {
   )
 }
 
+async function checkConnectorPixels(page, browser, scheme, checks, scale, outDir) {
+  const sample = await page.locator('.table-row:not(.wip) .refs-link').evaluateAll(links => {
+    for (const link of links) {
+      const rect = link.getBoundingClientRect()
+      const edge = link.parentElement.getBoundingClientRect().right
+      if (edge - rect.left >= 5 && rect.top > 4 && rect.bottom < innerHeight - 4) {
+        return { x: Math.round(edge) - 4, y: Math.floor(rect.top) - 3, color: getComputedStyle(link).backgroundColor }
+      }
+    }
+  })
+  assert.ok(sample, '至少需要一条可采样的实线')
+  const shot = await page.screenshot({
+    clip: { x: sample.x, y: sample.y, width: 8, height: 8 },
+    path: join(outDir, `connector-${scheme}-${scale}x.png`)
+  })
+  const decoder = await browser.newPage()
+  const pixels = await decoder.evaluate(async ({ b64, scale }) => {
+    const bytes = Uint8Array.from(atob(b64), ch => ch.charCodeAt(0))
+    const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d')
+    ctx.drawImage(image, 0, 0)
+    const column = x => {
+      const rgba = ctx.getImageData(x, 0, 1, image.height).data
+      const colors = Array.from({ length: image.height }, (_, y) => `rgb(${rgba.slice(y * 4, y * 4 + 3).join(', ')})`)
+      return colors.flatMap((color, y) => color === colors[0] ? [] : [{ y, color }])
+    }
+    return { width: image.width, link: column(2 * scale), bridge: column(6 * scale) }
+  }, { b64: shot.toString('base64'), scale })
+  await decoder.close()
+  checks.push({
+    name: `${scheme} ${scale}x connector pixels match across the column gap`,
+    ok: pixels.width === 8 * scale && pixels.link.length === scale && pixels.bridge.length === scale &&
+      pixels.link.every(({ y, color }, i) => color === sample.color && pixels.bridge[i].color === color && pixels.bridge[i].y === y),
+    detail: { expected: sample.color, ...pixels }
+  })
+}
+
 async function checkColumnLayout(page, browser, request, scheme, checks, outDir) {
   await page.setViewportSize({ width: 980, height: 640 })
   const names = page.locator('.col-name')
@@ -1377,7 +1414,7 @@ try {
         const cellRect = cell === null ? null : cell.getBoundingClientRect()
         const primary = row.querySelector('.refs-cell .badge-primary')
         const link = row.querySelector('.refs-cell > .refs-link')
-        const bridge = row.querySelector('.graph-cell svg .refs-bridge')
+        const bridge = row.querySelector('.graph-cell > span.refs-bridge')
         const circle = row.querySelector('.graph-cell svg circle')
         const linkStyle = styleOf(link)
         const primaryStyle = styleOf(primary)
@@ -1404,9 +1441,9 @@ try {
           primaryTone: primary === null ? [] : [...primary.classList].filter((name) => name.startsWith('badge-') && name !== 'badge-primary'),
           primary: primaryStyle === null ? null : { color: primaryStyle.borderTopColor, width: primaryStyle.borderTopWidth, style: primaryStyle.borderTopStyle },
           bridge: bridgeStyle === null ? null : {
-            stroke: bridgeStyle.stroke,
-            width: bridgeStyle.strokeWidth,
-            dash: bridgeStyle.strokeDasharray,
+            color: bridgeStyle.backgroundColor,
+            height: bridgeStyle.height,
+            image: bridgeStyle.backgroundImage,
             top: bridgeRect === null ? null : bridgeRect.top,
             left: bridgeRect === null ? null : bridgeRect.left,
             right: bridgeRect === null ? null : bridgeRect.right
@@ -1425,6 +1462,7 @@ try {
       })
       return { rows, headRowCount: document.querySelectorAll('.table-row.head-row').length }
     }, headSha)
+    await checkConnectorPixels(page, browser, scheme, checks, 1, outDir)
     const headRow = connector.rows.find((row) => row.isHead)
     const wipRow = connector.rows.find((row) => row.hasWipBadge)
     const currentRows = connector.rows.filter((row) => row.isHead || row.hasWipBadge)
@@ -1477,8 +1515,8 @@ try {
         wipRow.link.height === '1px' &&
         wipRow.link.image.includes('repeating-linear-gradient') &&
         wipRow.bridge !== null &&
-        wipRow.bridge.dash === '3px, 2px' &&
-        wipRow.bridge.stroke === wipRow.primary.color &&
+        wipRow.bridge.image === wipRow.link.image &&
+        wipRow.bridge.image.includes(wipRow.primary.color) &&
         wipRow.outline === 'none',
       detail: { wip: wipRow }
     })
@@ -1491,9 +1529,9 @@ try {
         headRow.link !== null &&
         headRow.link.height === '1px' &&
         headRow.bridge !== null &&
-        headRow.bridge.width === '1px' &&
+        headRow.bridge.height === '1px' &&
         headRow.link.color === headRow.primary.color &&
-        headRow.link.color === headRow.bridge.stroke &&
+        headRow.link.color === headRow.bridge.color &&
         headRow.circle !== null &&
         headRow.link.color === headRow.circle.color,
       detail: { head: headRow, wip: wipRow, current: currentRows.map((row) => row.sha) }
@@ -1508,8 +1546,9 @@ try {
             row.link.top !== null &&
             row.bridge !== null &&
             row.bridge.top !== null &&
-            row.bridge.width === '1px' && row.link.height === '1px' &&
-            Math.abs(row.link.top + 0.5 - row.bridge.top) < 0.01
+            row.bridge.image === row.link.image && row.bridge.color === row.link.color &&
+            row.bridge.height === '1px' && row.link.height === '1px' &&
+            Math.abs(row.link.top - row.bridge.top) < 0.01
         ),
       detail: {
         rows: badgeRows.map((row) => ({
@@ -1517,7 +1556,7 @@ try {
           linkTop: row.link?.top ?? null,
           bridgeTop: row.bridge?.top ?? null,
           linkHeight: row.link?.height ?? null,
-          bridgeWidth: row.bridge?.width ?? null
+          bridgeHeight: row.bridge?.height ?? null
         }))
       }
     })
@@ -3164,7 +3203,7 @@ try {
         }))
       const connector = (row) => {
         const link = row.querySelector('.refs-cell > .refs-link')
-        const bridge = row.querySelector('.graph-cell svg .refs-bridge')
+        const bridge = row.querySelector('.graph-cell > span.refs-bridge')
         return {
           link: link === null ? null : effectiveOpacity(link),
           bridge: bridge === null ? null : effectiveOpacity(bridge)
@@ -3408,7 +3447,7 @@ try {
     const restoreShare = beforeReload.after.stored
     // Reopen the panel with the persisted ratio: the seed init script must run before the frame
     // stub builds its in-memory storage map, so it is registered first.
-    const restorePage = await browser.newPage({ viewport: { width: 900, height: 1355 }, colorScheme: scheme })
+    const restorePage = await browser.newPage({ deviceScaleFactor: 2, viewport: { width: 900, height: 1355 }, colorScheme: scheme })
     await restorePage.exposeFunction('__request', request)
     await restorePage.addInitScript(
       (seed) => {
@@ -3430,6 +3469,7 @@ try {
         Math.abs(restored.lowerPx / (restored.upperPx + restored.lowerPx) - restoreShare) <= 0.02,
       detail: { restoreShare, restored }
     })
+    await checkConnectorPixels(restorePage, browser, scheme, checks, 2, outDir)
     await restorePage.close()
     const sample = await browser.newPage({ viewport: { width: 736, height: 820 }, colorScheme: scheme })
     await sample.exposeFunction('__request', (name, input) => name === 'wip.status' ? {

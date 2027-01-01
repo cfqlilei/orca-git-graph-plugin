@@ -44,15 +44,17 @@ function declarations(selector) {
 
 test('TC-001-1 正常：WIP 主徽章边框与连接线为虚线，连接线段取泳道色渐变', () => {
   assert.match(declarations('.table-row.wip .badge-primary'), /border-style:\s*dashed/, 'WIP 主徽章边框应为 dashed')
-  assert.match(declarations('.table-row.wip .refs-bridge'), /stroke-dasharray:\s*3\s+2/, 'WIP bridge 应为 3 2 虚线（与 1px dashed 边框的主流节奏一致）')
   assert.match(
-    declarations('.table-row.wip .refs-link'),
+    declarations('.table-row.wip .refs-link,.table-row.wip .refs-bridge'),
     /repeating-linear-gradient\(90deg,\s*var\(--refs-link,\s*currentColor\)\s+0\s+3px,\s*transparent\s+3px\s+5px\)/,
-    'WIP refs-link 应为 3px 划线 2px 间隙的背景渐变'
+    'WIP 两段连接线应为 3px 划线 2px 间隙的背景渐变'
   )
 })
 
 test('TC-001-2 边界：整行外框与 wip-node 规则已移除，普通主徽章保持实线', () => {
+  const connector = declarations('.refs-link,.refs-bridge')
+  assert.match(connector, /height:\s*var\(--refs-link-w\)/)
+  assert.match(connector, /background:\s*var\(--refs-link,\s*currentColor\)/)
   const wholeRow = declarationsOrNull('.table-row.wip')
   assert.equal(wholeRow === null || wholeRow.includes('outline') === false, true, 'WIP 行不得再有整行外框')
   assert.equal(html.includes('.wip-node'), false, 'WIP 节点虚线规则应已删除')

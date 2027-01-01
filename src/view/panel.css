@@ -695,6 +695,7 @@ body.rows-resizing * {
 }
 
 .graph-cell {
+  position: relative;
   display: flex;
   justify-content: flex-start;
   min-width: 0;
@@ -704,17 +705,18 @@ body.rows-resizing * {
 }
 
 .graph-cell svg {
+  position: relative;
   display: block;
   flex: 0 0 auto;
   overflow: visible;
 }
 
-/* Bridge segment (DP-20261201-05): crosses the grid gap, ending on the node circle's outer edge.
-   It shares the cell segment's color and width, so one line never changes halfway
-   across the grid gap. */
 .refs-bridge {
-  stroke: var(--refs-link, currentColor);
-  stroke-width: var(--refs-link-w);
+  position: absolute;
+  left: calc(-1 * var(--column-gap));
+  inset-block: 0;
+  margin-block: auto;
+  pointer-events: none;
 }
 
 /* ---- panel scrollbars (20261202 hover scrollbar plan, REQ-001..REQ-003) ----
@@ -769,6 +771,12 @@ body.rows-resizing * {
   padding-right: 4px;
 }
 
+.refs-link,
+.refs-bridge {
+  height: var(--refs-link-w);
+  background: var(--refs-link, currentColor);
+}
+
 /* Connector inside the refs cell: the negative left margin cancels the cell's flex gap so the
    segment starts on the badge cluster's edge, and the negative right margin paints across the 4px
    inner padding; the cell's own clip then ends it exactly on the right edge, where the graph
@@ -778,8 +786,6 @@ body.rows-resizing * {
   flex: 1 1 auto;
   min-width: 0;
   align-self: center;
-  height: var(--refs-link-w);
-  background: var(--refs-link, currentColor);
   margin-left: -4px;
   margin-right: -10px;
 }
@@ -815,13 +821,9 @@ body.rows-resizing * {
   border-style: dashed;
 }
 
-.table-row.wip .refs-link {
-  background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 3px, transparent 3px 5px);
-}
-
-/* The bridge continues the same dashed connector across the grid gap (SVG dasharray paints it). */
+.table-row.wip .refs-link,
 .table-row.wip .refs-bridge {
-  stroke-dasharray: 3 2;
+  background: repeating-linear-gradient(90deg, var(--refs-link, currentColor) 0 3px, transparent 3px 5px);
 }
 
 /* Label of the primary badge: the one shrinking/clipping part of the badge */
