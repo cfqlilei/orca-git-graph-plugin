@@ -4,6 +4,7 @@
 // component stays a thin render of commitBoxOf's rules.
 import { Check, WandSparkles } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
+import { commitMessageRows } from '../logic/commit-box.mjs'
 
 /** Commit status line: the success copy or a failure reason. */
 export interface CommitStatusLine {
@@ -71,7 +72,7 @@ export function CommitBox(props: CommitBoxProps) {
       <div className="commit-input-wrap">
         <textarea
           className="commit-input"
-          rows={5}
+          rows={commitMessageRows(props.text)}
           value={props.text}
           aria-label={props.labels.label}
           placeholder={props.labels.placeholder}

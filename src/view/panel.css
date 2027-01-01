@@ -1161,7 +1161,7 @@ body.rows-resizing * {
   cursor: pointer;
 }
 
-/* WIP commit box (DP-20261208-02): label row, a five-line message input that scrolls beyond it
+/* WIP commit box (DP-20261208-02): label row, a message input
    with the generation icon floating in its bottom-right corner (DP-20261211-02), the submit button
    and its status line. The box sits above the two change groups, so the shared .change-groups gap
    separates it from the first group head. */
@@ -1234,13 +1234,15 @@ body.rows-resizing * {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 32px 28px 8px;
+  min-height: 56px;
+  padding: 6px 32px 6px 8px;
   border: 1px solid var(--orca-border, #444);
   border-radius: 6px;
   background: var(--panel-input-bg);
   color: inherit;
   font: inherit;
   font-size: 12px;
+  line-height: 16px;
   resize: none;
   overflow-y: auto;
 }
@@ -1267,12 +1269,12 @@ body.rows-resizing * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   min-height: 26px;
   flex: 0 0 auto;
   margin-left: auto;
-  min-width: 96px;
-  padding: 2px 16px;
+  min-width: 64px;
+  padding: 2px 8px;
 }
 
 .commit-status {

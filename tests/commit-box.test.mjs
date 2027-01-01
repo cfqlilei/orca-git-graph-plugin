@@ -4,7 +4,7 @@
 // Target: src/logic/commit-box.mjs#commitBoxOf
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { commitBoxOf } from '../src/logic/commit-box.mjs'
+import { commitBoxOf, commitMessageRows } from '../src/logic/commit-box.mjs'
 
 /** Commit-box input with the baseline: host supports commit, one staged row, a ready message. */
 function inputOf(overrides = {}) {
@@ -53,4 +53,17 @@ test('TC-016-3 边界：暂存为空、更改非空 → 先暂存再提交', () 
 
 test('TC-016-3 边界：已有暂存行时即使还有更改也只直接提交', () => {
   assert.equal(commitBoxOf(inputOf({ stagedCount: 1, changesCount: 3 })).needsStageFirst, false)
+})
+
+test('commit message rows grow only at line breaks and shrink on clear', () => {
+  assert.equal(commitMessageRows('a'.repeat(200)), 2)
+  assert.equal(commitMessageRows('a\nb'), 2)
+  assert.equal(commitMessageRows('a\r\nb\r\n'), 3)
+  assert.equal(commitMessageRows('\n'.repeat(11)), 12)
+  assert.equal(commitMessageRows('\n'.repeat(12)), 12)
+  assert.equal(commitMessageRows(''), 2)
+})
+
+test('commit message rows stop scanning after 64 Ki UTF-16 code units', () => {
+  assert.equal(commitMessageRows('a'.repeat(64 * 1024 - 2) + '\n\n\n'), 3)
 })

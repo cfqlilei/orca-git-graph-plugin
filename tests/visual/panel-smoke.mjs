@@ -2281,12 +2281,17 @@ try {
         if (actions === null || submit === null) {
           return null
         }
+        const style = getComputedStyle(submit)
         const hint = actions.querySelector('.commit-box-hint')
         const actionsRect = actions.getBoundingClientRect()
         const submitRect = submit.getBoundingClientRect()
         const hintRect = hint === null ? null : hint.getBoundingClientRect()
         return {
           disabled: submit.disabled,
+          minWidth: style.minWidth,
+          minHeight: style.minHeight,
+          padding: style.padding,
+          gap: style.gap,
           width: submitRect.width,
           rightGap: actionsRect.right - submitRect.right,
           submitLeft: submitRect.left,
@@ -2315,7 +2320,31 @@ try {
       throw new Error('commit box did not enable: ' + JSON.stringify(dbg))
     }
     const commitEnabled = await page.evaluate(() => document.querySelector('.commit-box button.commit-submit')?.disabled === false)
-    await page.fill('.commit-box textarea', '')
+    const messageInput = page.locator('.commit-box textarea')
+    const messageSize = () => messageInput.evaluate((input) => ({
+      rows: input.rows,
+      height: input.getBoundingClientRect().height,
+      overflow: input.scrollHeight > input.clientHeight
+    }))
+    const single = await messageSize()
+    await messageInput.fill('subject\n\nbody')
+    const three = await messageSize()
+    await messageInput.fill('line\n'.repeat(11))
+    const twelve = await messageSize()
+    await messageInput.fill('line\n'.repeat(15))
+    const long = await messageSize()
+    await messageInput.fill('')
+    const cleared = await messageSize()
+    checks.push({
+      name: `${scheme} commit message grows to twelve rows, scrolls and shrinks on clear`,
+      ok:
+        single.rows === 2 && single.height === 56 &&
+        three.rows === 3 && three.height > single.height &&
+        twelve.rows === 12 && twelve.height > three.height && !twelve.overflow &&
+        long.rows === 12 && long.height === twelve.height && long.overflow &&
+        cleared.rows === 2 && cleared.height === single.height,
+      detail: { single, three, twelve, long, cleared }
+    })
     checks.push({
       name: `${scheme} commit box shows and enables on a typed message`,
       ok:
@@ -2473,7 +2502,11 @@ try {
         commitDisabledBefore !== null &&
         commitGeometry !== null &&
         commitGeometry.disabled === true &&
-        commitGeometry.width >= 96 &&
+        commitGeometry.minWidth === '64px' &&
+        commitGeometry.minHeight === '26px' &&
+        commitGeometry.padding === '2px 8px' &&
+        commitGeometry.gap === '4px' &&
+        commitGeometry.width >= 64 && commitGeometry.width < 96 &&
         Math.abs(commitGeometry.rightGap) <= 1 &&
         commitGeometry.hintRight !== null &&
         commitGeometry.hintRight <= commitGeometry.submitLeft + 0.5,
@@ -2493,7 +2526,7 @@ try {
       ok:
         commitNarrow !== null &&
         commitNarrow.overflow <= 1 &&
-        commitNarrow.width >= 96 &&
+        commitGeometry !== null && commitNarrow.width === commitGeometry.width &&
         Math.abs(commitNarrow.rightGap) <= 1,
       detail: commitNarrow
     })
@@ -2543,9 +2576,9 @@ try {
         generatePlacement.gapBottom >= 0 &&
         generatePlacement.gapBottom <= 8 &&
         generatePlacement.paddingRight !== null &&
-        generatePlacement.paddingRight >= 26 &&
+        generatePlacement.paddingRight >= 32 &&
         generatePlacement.paddingBottom !== null &&
-        generatePlacement.paddingBottom >= 24 &&
+        generatePlacement.paddingBottom === 6 &&
         generatePlacement.viewBox === '0 0 24 24' &&
         generatePlacement.pathCount >= 2 &&
         generatePlacement.wandPath,

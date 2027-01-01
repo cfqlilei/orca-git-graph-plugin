@@ -19,3 +19,12 @@ export function commitBoxOf({ stagedCount, changesCount, text, busy, commitSuppo
   const needsStageFirst = stagedCount === 0 && changesCount > 0
   return { visible, canCommit, needsStageFirst }
 }
+
+export function commitMessageRows(text) {
+  const scanLength = Math.min(text.length, 64 * 1024)
+  let rows = 1
+  for (let index = 0; index < scanLength && rows < 12; index++) {
+    if (text[index] === '\n') rows++
+  }
+  return Math.max(2, rows)
+}

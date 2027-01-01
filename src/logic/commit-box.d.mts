@@ -22,3 +22,5 @@ export interface CommitBoxState {
 }
 
 export declare function commitBoxOf(input: CommitBoxInput): CommitBoxState
+
+export declare function commitMessageRows(text: string): number
