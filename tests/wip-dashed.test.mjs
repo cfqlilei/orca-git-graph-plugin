@@ -47,7 +47,7 @@ test('TC-001-1 正常：WIP 主徽章边框与连接线为虚线，连接线段�
   assert.match(
     declarations('.table-row.wip .refs-link,.table-row.wip .refs-bridge'),
     /repeating-linear-gradient\(90deg,\s*var\(--refs-link,\s*currentColor\)\s+0\s+3px,\s*transparent\s+3px\s+5px\)/,
-    'WIP 两段连接线应为 3px 划线 2px 间隙的背景渐变'
+    'Both WIP connector segments use a gradient with 3px dashes and 2px gaps'
   )
 })
 

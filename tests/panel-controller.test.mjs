@@ -3058,7 +3058,7 @@ function projectFixture(boundWorkspaceId = null, failures = []) {
   return h
 }
 
-test('多项目 Bot 优先绑定树，手动切换后刷新不抢回', async () => {
+test('A multi-project Bot prefers the bound worktree and preserves manual selection on refresh', async () => {
   const h = projectFixture('dev')
   await h.controller.loadAll()
   assert.equal(h.getState().workspaceId,'dev')
@@ -3070,7 +3070,7 @@ test('多项目 Bot 优先绑定树，手动切换后刷新不抢回', async () 
   assert.equal(h.getState().workspaceId,'a')
 })
 
-test('多项目 Bot 跨树直接加载子仓，按项目恢复工作树', async () => {
+test('A multi-project Bot loads nested repositories across worktrees and restores each project selection', async () => {
   const h = projectFixture()
   await h.controller.loadAll()
   await h.controller.selectTarget('dev','nested')
@@ -3081,7 +3081,7 @@ test('多项目 Bot 跨树直接加载子仓，按项目恢复工作树', async 
   assert.equal(h.getState().workspaceId,'dev')
 })
 
-test('多项目 Bot 工作树及仓库联合搜索不混入其他项目', async () => {
+test('Combined worktree and repository search stays within the selected Bot project', async () => {
   const h = projectFixture()
   await h.controller.loadAll()
   const page = query => h.controller.loadGroupedRepos({query,offset:0,limit:10})
@@ -3089,7 +3089,7 @@ test('多项目 Bot 工作树及仓库联合搜索不混入其他项目', async 
   assert.deepEqual((await page('dev')).items.filter(r=>r.repo).map(r=>r.repo.key),['','nested'])
 })
 
-test('多项目 Bot 分组分页不预读窗口外的树，跨页后保持选中和完整仓库身份', async () => {
+test('Grouped Bot pagination skips offscreen worktrees and preserves selection and repository identity across pages', async () => {
   const h = projectFixture()
   await h.controller.loadAll()
   const page = request => h.controller.loadGroupedRepos({offset:0,limit:2,query:'',...request})
@@ -3112,7 +3112,7 @@ test('多项目 Bot 分组分页不预读窗口外的树，跨页后保持选中
   assert.deepEqual(h.getState().commits,[])
 })
 
-test('多项目 Bot 分组查询失败显示不可用且不影响其他树', async () => {
+test('A failed Bot group query marks only the affected worktree unavailable', async () => {
   const failures = []
   const h = projectFixture(null,failures)
   await h.controller.loadAll()
