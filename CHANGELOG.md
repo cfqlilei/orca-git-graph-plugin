@@ -2,6 +2,8 @@
 
 ## [0.13.1] - 2027-01-03
 
+[Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/748b3b67e07f4f93e5cf950dc1b1ac31641e1793)
+
 ### Changed
 
 - Group worktrees by project and limit repository choices to the selected worktree.
