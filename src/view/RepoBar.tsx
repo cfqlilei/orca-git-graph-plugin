@@ -1,5 +1,5 @@
 import { CloudDownload, Folder, FolderGit2, GitBranch, RefreshCw, Search } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import type { RepoInfo } from '../protocol'
 import type { PanelController, PickerRequest } from './controller.mjs'
 import { filterOptions } from '../logic/option-filter.mjs'
@@ -9,9 +9,8 @@ import { SearchSelect } from './SearchSelect'
 export interface RepoBarProps {
   bot: import('../state/store.mjs').PanelState['bot']
   workspaceId: string | null
-  loadGroupedRepos: PanelController['loadGroupedRepos']
+  loadTargetPage: PanelController['loadTargetPage']
   onTargetChange: PanelController['selectTarget']
-  onProjectChange: PanelController['selectProject']
   locale: string
   repos: RepoInfo[]
   loadRepoPage: PanelController['loadRepoPage']
@@ -93,13 +92,11 @@ function ToolbarButton({ label, reason, onClick, className = '', children }: {
 }
 
 export function RepoBar(props: RepoBarProps) {
-  const current = props.repos.find(repo => repo.key === props.repoKey)
+  const selection = props.repoKey
+  const current = props.repos.find(repo => repo.key === selection)
   const { bot, workspaceId } = props
-  const projects = useMemo(() => Array.from(new Map(bot?.targets.map(tree =>
-    [tree.projectId, tree.projectName] as const)), ([value, label]) => ({ value, label })), [bot])
   const tree = bot?.targets.find(item => item.workspaceId === workspaceId)
-  const selection = bot && workspaceId && props.repoKey !== null
-    ? JSON.stringify([workspaceId, props.repoKey]) : props.repoKey
+  const showTargets = bot && !bot.boundWorkspaceId && bot.targets.length > (tree ? 1 : 0)
   const repoLabel = current ? props.repoLabelOf(current) : ''
   const head = { value: 'HEAD', label: props.labels.branchCurrent }
 
@@ -142,22 +139,16 @@ export function RepoBar(props: RepoBarProps) {
         icon={FolderGit2}
         ariaLabel={props.labels.repoSelect}
         value={selection}
-        disabled={props.loading || (bot ? !!props.busyReason || !bot.targets.length : props.repos.length === 0)}
-        valueLabel={bot ? (tree && current ? tree.displayName + ' / ' + repoLabel : props.labels.chooseTarget) : repoLabel}
+        disabled={props.loading || props.repos.length === 0 || !!(bot && props.busyReason)}
+        valueLabel={repoLabel}
         loadPage={async request => {
-          if (bot) {
-            const page = await props.loadGroupedRepos(request)
-            return { ...page, items: page.items.map(item =>
-              item.repo ? { ...item, label: props.repoLabelOf(item.repo) } : item) }
-          }
           const { repos, ...page } = await props.loadRepoPage(request)
           return { ...page, items: repos.map(repo => ({ value: repo.key, label: props.repoLabelOf(repo), repo })) }
         }}
         labels={pickerLabels}
         onChange={(key, option) => {
           if (!option.repo || key === selection) return
-          if (option.workspaceId) void props.onTargetChange(option.workspaceId, option.repo.key)
-          else props.onRepoChange(option.repo)
+          props.onRepoChange(option.repo)
         }}
       />
       <ToolbarButton className="fetch-button" label={props.labels.fetchButton} reason={fetchReason} onClick={props.onFetch}>
@@ -166,21 +157,17 @@ export function RepoBar(props: RepoBarProps) {
       <ToolbarButton label={props.labels.refresh} reason={refreshReason} onClick={props.onRefresh}>
         <RefreshCw />
       </ToolbarButton>
-      {bot && projects.length > 1 && (
+      {showTargets && (
         <SearchSelect
           className="project-picker"
           icon={Folder}
           ariaLabel={props.labels.project}
-          value={bot.projectId}
-          valueLabel={projects.find(item => item.value === bot.projectId)?.label ?? props.labels.project}
+          value={workspaceId}
+          valueLabel={tree ? tree.projectName + ' / ' + tree.displayName : props.labels.chooseTarget}
           disabled={props.loading || !!props.busyReason}
           labels={pickerLabels}
-          loadPage={async ({ query, offset, limit, selected }) => {
-            const matches = filterOptions(projects, query)
-            const start = selected ? Math.max(0, matches.findIndex(item => item.value === selected)) : offset
-            return { items: matches.slice(start, start + limit), offset: start, total: matches.length, revision: query }
-          }}
-          onChange={id => void props.onProjectChange(id)}
+          loadPage={props.loadTargetPage}
+          onChange={id => void props.onTargetChange(id)}
         />
       )}
       <SearchSelect

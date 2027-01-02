@@ -432,7 +432,6 @@ export function createController(ports) {
   }
 
   function resetWorkspace() {
-    groupIndex = undefined
     sessionGen += 1
     suppressGitChangedUntil = 0
     remoteLoadedFor = null
@@ -441,8 +440,6 @@ export function createController(ports) {
     resetSeeds()
   }
 
-  // Serialize per-Bot writes so the latest selection wins even during rapid switches.
-  let saving = Promise.resolve()
   async function resolveTarget(focus, gen, requested) {
     const first = await api.request('workspace.targets', { focus, offset: 0 })
     if (stale(gen) || !first.botId) return null
@@ -452,46 +449,31 @@ export function createController(ports) {
     while (offset != null) {
       const page = await api.request('workspace.targets', { focus, offset })
       if (stale(gen)) return null
-      if (page.botId !== botId || page.boundWorkspaceId !== boundWorkspaceId || page.nextOffset != null && page.nextOffset <= offset) {
+      if (page.botId !== botId || page.projectId !== first.projectId ||
+          page.boundWorkspaceId !== boundWorkspaceId || page.nextOffset != null && page.nextOffset <= offset) {
         throw new Error(strings().ui.targetInvalid)
       }
       targets.push(...page.targets)
       offset = page.nextOffset
     }
-    const key = `git.target.${botId}`
-    await saving
-    const saved = await api.storageGet(key)
-    if (stale(gen)) return null
     const previous = getState()
-    const current = previous.bot?.botId === botId && previous.bot.boundWorkspaceId === boundWorkspaceId
-    const bound = targets.find(item => item.workspaceId === boundWorkspaceId)
-    const projects = new Set(targets.map(item => item.projectId))
-    const remembered = new Map(saved?.worktrees)
-    const projectId = requested?.projectId ?? (current && projects.has(previous.bot.projectId)
-      ? previous.bot.projectId
-      : bound?.projectId ?? (projects.has(saved?.projectId) ? saved.projectId : targets[0]?.projectId))
-    const group = targets.filter(item => item.projectId === projectId)
-    const wanted = requested?.workspaceId ??
-      (current && previous.bot.projectId === projectId ? previous.workspaceId :
-        boundWorkspaceId ?? remembered.get(projectId))
-    const target = wanted === undefined
-      ? group.find(item => item.isMainWorktree && item.repoKey === group[0]?.repoKey)
-      : group.find(item => item.workspaceId === wanted)
+    const current = previous.bot?.botId === botId &&
+      previous.bot.boundWorkspaceId === boundWorkspaceId && previous.bot.defaultProjectId === first.projectId
+    const wanted = boundWorkspaceId ?? requested ?? (current ? previous.workspaceId : null)
+    const primary = first.projectId && targets.find(item => item.projectId === first.projectId)
+    const target = wanted
+      ? targets.find(item => item.workspaceId === wanted)
+      : primary && targets.find(item => item.projectId === first.projectId &&
+          item.repoKey === primary.repoKey && item.isMainWorktree)
     const workspaceId = target?.workspaceId ?? null
     if (previous.workspaceId !== workspaceId || !current) {
       resetWorkspace()
       dispatch({ type: 'loading', loading: true })
     }
-    dispatch({ type: 'botDirectory', bot: { focus, botId, projectId, boundWorkspaceId, targets } })
-    if (projectId) remembered.set(projectId, workspaceId)
-    const worktrees = [...remembered].filter(([id]) => projects.has(id))
-    if (saved?.projectId !== projectId || JSON.stringify(saved?.worktrees) !== JSON.stringify(worktrees)) {
-      saving = saving.then(() => persist(key, { projectId, worktrees }))
-      await saving
-    }
+    dispatch({ type: 'botDirectory', bot: { focus, botId, defaultProjectId: first.projectId, boundWorkspaceId, targets } })
     if (!target) {
       const ui = strings().ui
-      throw new Error(!first.projectId && !targets.length ? ui.botUnbound : wanted ? ui.targetInvalid : ui.chooseTarget)
+      throw new Error(!first.projectId && !targets.length ? ui.botUnbound : ui.targetInvalid)
     }
     return target
   }
@@ -558,16 +540,15 @@ export function createController(ports) {
         stage: ping?.stage === true,
         commit: ping?.commit === true
       })
-      const scan = await loadRepoPage({ offset: 0, limit: 1, query: '', selected: requested?.repoKey ?? getState().repoKey ?? '' })
+      const scan = await loadRepoPage({ offset: 0, limit: 1, query: '', selected: getState().repoKey ?? '' })
       if (stale(gen)) {
         return
       }
       dispatch({ type: 'reposLoaded', repos: scan.repos })
       const selectedKey = getState().repoKey
       const directory = getState().bot
-      const requestedKey = requested?.repoKey ?? selectedKey
-      const matched = scan.repos.find(item => item.key === requestedKey)
-      if (target && requestedKey != null && !matched) {
+      const matched = scan.repos.find(item => item.key === selectedKey)
+      if (target && selectedKey != null && !matched) {
         resetWorkspace()
         dispatch({ type: 'botDirectory', bot: directory })
         throw new Error(strings().ui.targetInvalid)
@@ -1123,106 +1104,47 @@ export function createController(ports) {
     }
   }
 
-  function loadRepoPage(page, workspaceId = getState().workspaceId) {
+  function loadRepoPage(page) {
     return api.request('repos.scan', {
-      ...page, workspaceId,
+      ...page, workspaceId: getState().workspaceId,
       ...(locale().toLowerCase().startsWith('zh') ? { locale: 'zh' } : {})
     })
   }
 
-  let groupIndex
-  let groupGeneration = 0
-  async function loadGroupedRepos({ offset, limit, query, selected, revision }) {
-    const { bot, workspaceId, repoKey } = getState()
+  async function loadTargetPage({ offset, limit, query, selected }) {
+    const { bot } = getState()
     if (!bot) throw new Error(strings().ui.targetInvalid)
-    const generation = ++groupGeneration
-    const check = () => {
-      if (getState().bot !== bot || generation !== groupGeneration) throw new Error(strings().ui.targetInvalid)
-    }
-    let index = groupIndex
-    if (!revision || index?.revision !== revision || index.bot !== bot || index.query !== query) {
-      index = {
-        bot, query, total: 0, groups: [], revision: String(generation), next: 0,
-        trees: bot.targets.filter(tree => tree.projectId === bot.projectId)
+    const ui = strings().ui
+    const needle = query.trim().toLowerCase()
+    const groups = new Map()
+    for (const tree of bot.targets) {
+      const label = [...new Set([tree.displayName, tree.branch, tree.repoName,
+        tree.isMainWorktree ? ui.mainTarget : ''].filter(Boolean))].join(' · ')
+      if (needle && ![tree.projectName, label].some(text => text.toLowerCase().includes(needle))) continue
+      if (!groups.has(tree.projectId)) {
+        const heading = tree.projectId === bot.defaultProjectId
+          ? tree.projectName + ' · ' + ui.projectLabel : tree.projectName
+        groups.set(tree.projectId, [{ value: 'project:' + tree.projectId, label: heading, header: true }])
       }
-      groupIndex = index
+      groups.get(tree.projectId).push({ value: tree.workspaceId, workspaceId: tree.workspaceId, label })
     }
-    const selectedIndex = selected ? index.trees.findIndex(t => t.workspaceId === workspaceId) : -1
-    const pages = new Map()
-    while (index.next < index.trees.length && (index.total < offset + limit || index.next <= selectedIndex)) {
-      const tree = index.trees[index.next]
-      const title = [tree.displayName, tree.branch, tree.repoName, tree.isMainWorktree ? strings().ui.mainTarget : '']
-        .filter(Boolean).join(' · ')
-      const search = title.toLowerCase().includes(query.trim().toLowerCase()) ? '' : query
-      const locate = index.next === selectedIndex && repoKey !== null
-      const start = index.total
-      const id = tree.workspaceId
-      let page
-      try {
-        page = await loadRepoPage({
-          offset: 0, limit: index.next < selectedIndex ? 1 : Math.max(1, Math.min(limit, offset + limit - start - 1)),
-          query: search, ...(locate ? { selected: repoKey } : {})
-        }, id)
-      } catch {
-        check()
-        index.groups.push({ start, title: title + ' · ' + strings().ui.targetInvalid, id, count: 0 })
-        index.total++
-        index.next++
-        continue
-      }
-      check()
-      index.next++
-      if (!page.total) continue
-      if (locate) offset = page.offset ? start + page.offset + 1 : start
-      index.groups.push({ start, title, search, id, count: page.total, revision: page.revision })
-      index.total += page.total + 1
-      pages.set(id, page)
-    }
-    const items = []
-    for (const group of index.groups) {
-      const { start, title, search, id, count } = group
-      const end = Math.min(start + 1 + count, offset + limit)
-      if (start >= end || start + 1 + count <= offset) continue
-      if (start >= offset) items.push({ value: JSON.stringify([id]), label: title, header: true })
-      const from = Math.max(start + 1, offset)
-      if (from >= end) continue
-      const local = from - start - 1
-      const first = pages.get(id)
-      const page = first?.offset === local ? first : await loadRepoPage({
-        offset: local, limit: end - from, query: search, revision: group.revision
-      }, id)
-      check()
-      if (page.revision !== group.revision || page.offset !== local || !page.repos.length) {
-        throw new Error(strings().ui.targetInvalid)
-      }
-      for (const repo of page.repos) {
-        items.push({ value: JSON.stringify([id, repo.key]), workspaceId: id, repo, label: repo.name })
-      }
-      if (page.repos.length < end - from) break
-    }
-    const total = index.total + Number(index.next < index.trees.length)
-    return { items, total, offset, revision: index.revision }
+    const rows = [...groups.values()].flat()
+    const start = selected ? Math.max(0, rows.findIndex(row => row.value === selected)) : offset
+    return { items: rows.slice(start, start + limit), total: rows.length, offset: start, revision: query }
   }
 
   /** Layout actions: each writes its key back to storage (TC-010). */
   return {
     loadAll: () => loadAll(),
-    async selectProject(projectId) {
-      const { bot, actionBusy } = getState()
-      if (actionBusy || projectId === bot?.projectId || !bot?.targets.some(t => t.projectId === projectId)) return
-      resetWorkspace()
-      dispatch({ type: 'botDirectory', bot })
-      await loadAll({ projectId })
-    },
-    async selectTarget(id, repoKey) {
+    async selectTarget(id) {
       const state = getState()
-      const target = state.bot?.targets.find(t => t.workspaceId === id)
-      if (!target || state.actionBusy || id === state.workspaceId && (repoKey === undefined || repoKey === state.repoKey)) return
+      if (!state.bot || state.bot.boundWorkspaceId || state.actionBusy || id === state.workspaceId ||
+          !state.bot.targets.some(tree => tree.workspaceId === id)) return
       resetWorkspace()
       dispatch({ type: 'botDirectory', bot: state.bot })
-      await loadAll({ projectId: target.projectId, workspaceId: id, repoKey })
+      await loadAll(id)
     },
-    loadGroupedRepos,
+    loadTargetPage,
     loadRepoPage,
     loadBranchPage(page) {
       const { workspaceId, repoKey } = getState()

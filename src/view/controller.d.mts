@@ -54,9 +54,8 @@ interface PickerPage {
 /** Controller actions the view layer binds to. */
 export interface PanelController {
   loadAll(): Promise<void>
-  selectProject(projectId: string): Promise<void>
-  selectTarget(workspaceId: string, repoKey?: string): Promise<void>
-  loadGroupedRepos(request: PickerRequest): Promise<PickerPage & { items: import('./SearchSelect').SearchSelectOption[] }>
+  selectTarget(workspaceId: string): Promise<void>
+  loadTargetPage(request: PickerRequest): Promise<PickerPage & { items: import('./SearchSelect').SearchSelectOption[] }>
   loadRepoPage(request: PickerRequest): Promise<PickerPage & { repos: import('../protocol').RepoInfo[] }>
   loadBranchPage(request: PickerRequest): Promise<PickerPage & { branches: import('../state/store.mjs').PanelState['branchList'] }>
   switchRepo(key: string, repo: import('../protocol').RepoInfo): Promise<void>

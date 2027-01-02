@@ -54,7 +54,7 @@ export interface PanelState {
   bot: null | {
     focus: string
     botId: string
-    projectId: string | null
+    defaultProjectId: string | null
     boundWorkspaceId: string | null
     targets: Array<{ projectId: string; projectName: string; workspaceId: string; gitId: string; repoName: string; displayName: string; branch: string; isMainWorktree: boolean }>
   }

@@ -516,9 +516,8 @@ export function App(props: AppProps) {
         key={state.workspaceId}
         bot={state.bot}
         workspaceId={state.workspaceId}
-        loadGroupedRepos={controller.loadGroupedRepos}
+        loadTargetPage={controller.loadTargetPage}
         onTargetChange={controller.selectTarget}
-        onProjectChange={controller.selectProject}
         locale={locale}
         loadRepoPage={controller.loadRepoPage}
         loadBranchPage={controller.loadBranchPage}
@@ -531,9 +530,9 @@ export function App(props: AppProps) {
         busyReason={state.actionBusy ? state.actionNotice?.text ?? t.ui.loading : null}
         search={state.search}
         labels={{
-          project: t.ui.projectLabel,
+          project: t.ui.targetLabel,
           chooseTarget: t.ui.chooseTarget,
-          repoSelect: state.bot ? t.ui.targetLabel : t.ui.repoSelectLabel,
+          repoSelect: t.ui.repoSelectLabel,
           branchSelect: t.ui.branchSelectLabel,
           branchCurrent: t.ui.branchCurrent,
           optionSearchPlaceholder: t.ui.optionSearchPlaceholder,
