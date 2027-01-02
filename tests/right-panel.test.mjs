@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { build } from 'esbuild'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { SCENE_GEOMETRY } from '../src/graph/scene.mjs'
 import { LANE_PALETTE } from '../src/graph/palette.mjs'
 
@@ -61,4 +64,42 @@ test('TC-008 重选同一主线可定位，重复选择仓库不重置主线', (
 
 test('TC-003 游离 HEAD 可重新定位，空仓库不触发定位', () => {
   assert.match(view('RepoBar.tsx'), /props\.branches\.length === 0 && !props\.hasHead/)
+})
+
+test('顶部仓库和项目分别标识根仓、默认项目与主树，普通分支无标签', async () => {
+  const { outputFiles } = await build({
+    stdin: {
+      resolveDir: fileURLToPath(new URL('..', import.meta.url)),
+      loader: 'tsx',
+      contents: `
+        import { renderToStaticMarkup } from 'react-dom/server'
+        import { RepoBar } from './src/view/RepoBar'
+        import { repoOptionLabel, stringsFor } from './src/i18n.mjs'
+        const labels = stringsFor('zh').ui
+        export const render = (tree, relPath) => renderToStaticMarkup(
+          <RepoBar bot={{defaultProjectId:'A', targets:[tree, {workspaceId:'other'}]}}
+            workspaceId={tree.workspaceId} locale="zh" repoKey={relPath}
+            repos={[{name:'repo', key:relPath, relPath}]} branches={[]} branchFilter="HEAD"
+            repoLabelOf={r => repoOptionLabel('zh', r.name, r.relPath)} search=""
+            labels={{...labels, mainTarget:labels.mainTargetLabel}} />
+        )
+      `
+    },
+    jsx: 'automatic', bundle: true, write: false, platform: 'node', packages: 'external', format: 'cjs'
+  })
+  const component = { exports: {} }
+  new Function('module', 'require', outputFiles[0].text)(component, createRequire(import.meta.url))
+  const { render } = component.exports
+  for (const [projectId, isMainWorktree, relPath, expected] of [
+    ['A', true, '', ['根仓','默认','主树']],
+    ['A', false, 'sub', ['默认']],
+    ['B', true, 'sub', ['主树']],
+    ['B', false, '', ['根仓']]
+  ]) {
+    const html = render({workspaceId:'w', projectId, projectName:'项目', displayName:'工作树', isMainWorktree}, relPath)
+    const badges = [...html.matchAll(/<span class="search-select-badge"[^>]*>([^<]+)<\/span>/g)]
+    assert.deepEqual(badges.map(match => match[1]), expected)
+    assert.ok(html.includes('项目 / 工作树'))
+    if (relPath) assert.ok(html.includes('repo（sub）'))
+  }
 })

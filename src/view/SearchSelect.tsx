@@ -9,6 +9,7 @@ export interface SearchSelectOption {
   value: string
   label: string
   title?: string
+  badges?: string[]
   repo?: import('../protocol').RepoInfo
   workspaceId?: string
   header?: boolean
@@ -22,6 +23,7 @@ export interface SearchSelectProps {
   /** Current value; null while no selection exists (repository picker before the first load). */
   value: string | null
   valueLabel: string
+  valueBadges?: string[]
   loadPage: (request: PickerRequest) =>
     Promise<{ items: SearchSelectOption[]; total: number; offset: number; revision: string }>
   disabled: boolean
@@ -29,6 +31,15 @@ export interface SearchSelectProps {
   labels: { placeholder: string; noMatch: string }
   className?: string
   onChange: (value: string, option: SearchSelectOption) => void
+}
+
+function PickerLabel({ label, badges }: Pick<SearchSelectOption, 'label' | 'badges'>) {
+  return (
+    <>
+      <span className="search-select-value">{label}</span>
+      {badges?.map(text => <span key={text} className="search-select-badge">{text}</span>)}
+    </>
+  )
 }
 
 /** Fixed panel box: left/top/width/max-height clamped inside the viewport. */
@@ -269,7 +280,7 @@ export function SearchSelect(props: SearchSelectProps) {
         onClick={() => (open ? setOpen(false) : openPanel())}
       >
         <props.icon />
-        <span className="search-select-value">{props.valueLabel}</span>
+        <PickerLabel label={props.valueLabel} badges={props.valueBadges} />
         <ChevronDown className="search-select-caret" />
       </button>
       {open ? (
@@ -297,7 +308,7 @@ export function SearchSelect(props: SearchSelectProps) {
                 {Array.from(data.rows, ([index, option]) => option.header ? (
                   <div key={option.value} className="search-select-option group-heading"
                     title={option.label} style={{ top: index * rowHeight, height: rowHeight }}>
-                    {option.label}
+                    <PickerLabel label={option.label} badges={option.badges} />
                   </div>
                 ) : (
                   <button
@@ -315,7 +326,7 @@ export function SearchSelect(props: SearchSelectProps) {
                     onMouseMove={() => setActiveIndex(index)}
                     onClick={() => choose(option)}
                   >
-                    {option.label}
+                    <PickerLabel label={option.label} badges={option.badges} />
                   </button>
                 ))}
               </div>

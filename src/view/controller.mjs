@@ -1120,15 +1120,19 @@ export function createController(ports) {
     for (const tree of bot.targets) {
       const title = [...new Set([tree.displayName, tree.branch, tree.repoName,
         tree.isMainWorktree ? ui.mainTarget : ''].filter(Boolean))].join(' · ')
-      const branch = tree.branch || tree.displayName || 'HEAD'
-      const label = tree.isMainWorktree ? branch + ' · ' + ui.mainTarget : branch
-      if (needle && ![tree.projectName, title, label].some(text => text.toLowerCase().includes(needle))) continue
+      const label = tree.branch || tree.displayName || 'HEAD'
+      const searchLabel = tree.isMainWorktree ? label + ' · ' + ui.mainTarget : label
+      if (needle && ![tree.projectName, title, searchLabel].some(text => text.toLowerCase().includes(needle))) continue
       if (!groups.has(tree.projectId)) {
-        const heading = tree.projectId === bot.defaultProjectId
-          ? tree.projectName + ' · ' + ui.projectLabel : tree.projectName
-        groups.set(tree.projectId, [{ value: 'project:' + tree.projectId, label: heading, header: true }])
+        groups.set(tree.projectId, [{
+          value: 'project:' + tree.projectId, label: tree.projectName, header: true,
+          badges: tree.projectId === bot.defaultProjectId ? [ui.projectLabel] : []
+        }])
       }
-      groups.get(tree.projectId).push({ value: tree.workspaceId, workspaceId: tree.workspaceId, label, title })
+      groups.get(tree.projectId).push({
+        value: tree.workspaceId, workspaceId: tree.workspaceId, label, title,
+        badges: tree.isMainWorktree ? [ui.mainTargetLabel] : []
+      })
     }
     const rows = [...groups.values()].flat()
     const start = selected ? Math.max(0, rows.findIndex(row => row.value === selected)) : offset

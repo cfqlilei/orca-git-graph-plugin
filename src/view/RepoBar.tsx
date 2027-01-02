@@ -27,6 +27,9 @@ export interface RepoBarProps {
   search: string
   labels: {
     project: string
+    projectLabel: string
+    mainTarget: string
+    rootRepoLabel: string
     chooseTarget: string
     repoSelect: string
     branchSelect: string
@@ -97,6 +100,10 @@ export function RepoBar(props: RepoBarProps) {
   const { bot, workspaceId } = props
   const tree = bot?.targets.find(item => item.workspaceId === workspaceId)
   const showTargets = bot && !bot.boundWorkspaceId && bot.targets.length > (tree ? 1 : 0)
+  const repoBadges = (repo?: RepoInfo) => repo?.relPath === '' ? [props.labels.rootRepoLabel] : []
+  const targetBadges = []
+  if (tree && tree.projectId === bot?.defaultProjectId) targetBadges.push(props.labels.projectLabel)
+  if (tree?.isMainWorktree) targetBadges.push(props.labels.mainTarget)
   const repoLabel = current ? props.repoLabelOf(current) : ''
   const head = { value: 'HEAD', label: props.labels.branchCurrent }
 
@@ -141,9 +148,10 @@ export function RepoBar(props: RepoBarProps) {
         value={selection}
         disabled={props.loading || props.repos.length === 0 || !!(bot && props.busyReason)}
         valueLabel={repoLabel}
+        valueBadges={repoBadges(current)}
         loadPage={async request => {
           const { repos, ...page } = await props.loadRepoPage(request)
-          return { ...page, items: repos.map(repo => ({ value: repo.key, label: props.repoLabelOf(repo), repo })) }
+          return { ...page, items: repos.map(repo => ({ value: repo.key, label: props.repoLabelOf(repo), badges: repoBadges(repo), repo })) }
         }}
         labels={pickerLabels}
         onChange={(key, option) => {
@@ -163,6 +171,7 @@ export function RepoBar(props: RepoBarProps) {
           icon={Folder}
           ariaLabel={props.labels.project}
           value={workspaceId}
+          valueBadges={targetBadges}
           valueLabel={tree ? tree.projectName + ' / ' + tree.displayName : props.labels.chooseTarget}
           disabled={props.loading || !!props.busyReason}
           labels={pickerLabels}

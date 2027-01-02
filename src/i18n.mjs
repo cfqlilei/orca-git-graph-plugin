@@ -8,6 +8,7 @@ const EN = {
     projectLabel: 'Default',
     targetLabel: 'Project worktree',
     mainTarget: 'Main worktree',
+    mainTargetLabel: 'Main',
     chooseTarget: 'Select an available worktree',
     targetInvalid: 'Worktree unavailable. Select another worktree.',
     botUnbound: 'This bot has no linked project.',
@@ -38,7 +39,7 @@ const EN = {
     noContext: 'No focused workspace. Open a workspace in Orca and retry.',
     wipRowMessage: 'Working changes',
     wipBadge: 'WIP',
-    rootRepoSuffix: ' (workspace root)',
+    rootRepoLabel: 'Root',
     copyPathLabel: 'Copy workspace path',
     copyRemoteLabel: 'Copy remote URL',
     expandRemoteLabel: 'Show remote URL',
@@ -161,6 +162,7 @@ const ZH = {
     projectLabel: '默认',
     targetLabel: '项目工作树',
     mainTarget: '主树',
+    mainTargetLabel: '主树',
     chooseTarget: '请选择可用工作树',
     targetInvalid: '原工作树已失效，请重新选择',
     botUnbound: '此 Bot 未绑定项目',
@@ -191,7 +193,7 @@ const ZH = {
     noContext: '当前无聚焦工作区，请先在 Orca 中打开工作区后重试。',
     wipRowMessage: '工作区变更',
     wipBadge: 'WIP',
-    rootRepoSuffix: '（工作树根）',
+    rootRepoLabel: '根仓',
     copyPathLabel: '复制工作区路径',
     copyRemoteLabel: '复制远端地址',
     expandRemoteLabel: '展开远端地址',
@@ -345,17 +347,15 @@ export function rowsShownLine(locale, shown, total) {
 }
 
 /**
- * Repository option label for the toolbar dropdown: the root repo appends its suffix, nested
+ * Repository option label for the toolbar dropdown: the root repo keeps its name, nested
  * repos wrap their relative path (fullwidth parens in ZH, halfwidth in EN).
  * @param {string | undefined} locale host UI language
  * @param {string} name repository directory name
  * @param {string} relPath path relative to the workspace root ('' for the root repo)
  */
 export function repoOptionLabel(locale, name, relPath) {
+  if (relPath === '') return name
   const t = stringsFor(locale)
-  if (relPath === '') {
-    return `${name}${t.ui.rootRepoSuffix}`
-  }
   return t === ZH ? `${name}（${relPath}）` : `${name} (${relPath})`
 }
 

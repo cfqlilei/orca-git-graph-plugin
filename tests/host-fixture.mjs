@@ -379,7 +379,7 @@ export function createGitBackedHost(root) {
     const query = params.query.trim().toLowerCase()
     const matches = rows.filter(item => {
       const label = 'relPath' in item
-        ? repoOptionLabel(params.locale, item.name, item.relPath)
+        ? repoOptionLabel(params.locale, item.name, item.relPath || (params.locale === 'zh' ? '工作树根' : 'workspace root'))
         : item.name + (item.isHead ? ' · HEAD' : '')
       return key(item).toLowerCase().includes(query) || label.toLowerCase().includes(query)
     })

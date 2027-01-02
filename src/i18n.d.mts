@@ -6,6 +6,7 @@ export interface Strings {
     projectLabel: string
     targetLabel: string
     mainTarget: string
+    mainTargetLabel: string
     chooseTarget: string
     targetInvalid: string
     botUnbound: string
@@ -38,7 +39,7 @@ export interface Strings {
     noContext: string
     wipRowMessage: string
     wipBadge: string
-    rootRepoSuffix: string
+    rootRepoLabel: string
     copyPathLabel: string
     copyRemoteLabel: string
     expandRemoteLabel: string

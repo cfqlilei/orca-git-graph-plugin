@@ -92,6 +92,7 @@ const UI_KEYS = [
   'lowerExpandLabel',
   'lowerRegionTitle',
   'mainTarget',
+  'mainTargetLabel',
   'mainlineMissing',
   'noContext',
   'noFilesDesc',
@@ -121,7 +122,7 @@ const UI_KEYS = [
   'resizeHandle',
   'resizeRegions',
   'retry',
-  'rootRepoSuffix',
+  'rootRepoLabel',
   'rowMenuCopyBranch',
   'rowMenuCopyPath',
   'rowMenuCopyRemote',
@@ -233,9 +234,12 @@ test('TC-101-2 statLine retains each zero count and its status for independent s
 })
 
 test('TC-101-2 repo option label wraps the relative path per locale', () => {
-  assert.equal(repoOptionLabel('zh-CN', 'repo', ''), 'repo（工作树根）', 'ZH root repo suffix')
+  assert.equal(stringsFor('en').ui.rootRepoLabel, 'Root')
+  assert.equal(stringsFor('zh-CN').ui.rootRepoLabel, '根仓')
+  assert.equal(repoOptionLabel('zh-CN', 'repo（根仓）', 'src/sub'), 'repo（根仓）（src/sub）')
+  assert.equal(repoOptionLabel('zh-CN', 'repo', ''), 'repo', 'ZH root repo name')
   assert.equal(repoOptionLabel('zh-CN', 'repo', 'sub'), 'repo（sub）', 'ZH nested repo uses fullwidth parens')
-  assert.equal(repoOptionLabel('en', 'repo', ''), 'repo (workspace root)', 'EN root repo suffix')
+  assert.equal(repoOptionLabel('en', 'repo', ''), 'repo', 'EN root repo name')
   assert.equal(repoOptionLabel('en', 'repo', 'sub'), 'repo (sub)', 'EN nested repo uses halfwidth parens')
   assert.equal(repoOptionLabel('fr', 'repo', 'sub'), 'repo (sub)', 'unknown locale uses EN wrapping')
 })

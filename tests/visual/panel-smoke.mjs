@@ -3041,7 +3041,10 @@ try {
     const pickerSurface = await page.locator('.search-select-input').evaluate(el => getComputedStyle(el).backgroundColor)
     checks.push({ name: `${scheme} picker search uses input surface`, ok: pickerSurface === expected.field, detail: pickerSurface })
     await page.waitForSelector('.repo-picker .search-select-option')
-    const repoOptions = await page.locator('.search-select-option').allTextContents()
+    const repoOptions = await page.locator('.repo-picker .search-select-option').evaluateAll(rows =>
+      rows.map(row => ({ text: row.textContent, badge: row.querySelector('.search-select-badge')?.textContent }))
+    )
+    const rootBadge = await page.locator('.repo-picker .search-select-trigger .search-select-badge').allTextContents()
     const repoPickerWidths = await page.evaluate(() => {
       const picker = document.querySelector('.search-select.repo-picker')
       const trigger = picker?.querySelector('.search-select-trigger')
@@ -3057,9 +3060,10 @@ try {
       name: `${scheme} repository picker opens with its options`,
       ok:
         repoOptions.length === 2 &&
-        repoOptions.some((label) => label.includes('workspace root')) &&
-        repoOptions.some((label) => label.startsWith('sub')),
-      detail: repoOptions
+        rootBadge.length === 1 && rootBadge[0] === 'Root' &&
+        repoOptions.some(row => row.badge === 'Root' && !row.text.includes('(workspace root)')) &&
+        repoOptions.some(row => row.text.startsWith('sub') && !row.badge),
+      detail: { repoOptions, rootBadge }
     })
     checks.push({
       name: `${scheme} repository picker expands with its panel`,

@@ -3099,6 +3099,8 @@ test('多项目 Bot 右侧分组只筛选工作树，不读取其他树内仓库
   assert.deepEqual(rows.slice(1).map(r=>r.workspaceId),['a','dev'])
   assert.deepEqual((await page('dev')).items.slice(1).map(r=>r.workspaceId),['dev'])
   assert.equal((await page('main')).total,5)
+  const primary = (await page('main worktree')).items.filter(r=>!r.header)
+  assert.deepEqual(primary.map(r=>r.badges),[['Main'],['Main']])
   assert.equal((await page('nested')).total,0)
   assert.deepEqual([...new Set(actionCalls(h,'repos.scan').map(c=>c.input.workspaceId))],['b'])
 })
@@ -3108,7 +3110,8 @@ test('右侧仅展示分支与主树标记，同名分支保留独立身份，�
   await h.controller.loadAll()
   const page = query => h.controller.loadTargetPage({query,offset:0,limit:10})
   const rows = (await page('demo')).items
-  assert.deepEqual(rows.map(r=>r.label),['甲','main · 主树','main','乙 · 默认','main · 主树'])
+  assert.deepEqual(rows.map(r=>r.label),['甲','main','main','乙','main'])
+  assert.deepEqual(rows.map(r=>r.badges ?? []),[[],['主树'],[],['默认'],['主树']])
   const dev = (await page('dev')).items[1]
   assert.equal(dev.value,'dev')
   assert.equal(dev.title,'dev · main · demo')
