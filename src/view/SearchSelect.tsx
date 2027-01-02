@@ -8,6 +8,7 @@ import { mergeWindow, missingRange, nextIndex, pickerWindow, type PickerWindow }
 export interface SearchSelectOption {
   value: string
   label: string
+  title?: string
   repo?: import('../protocol').RepoInfo
   workspaceId?: string
   header?: boolean
@@ -303,7 +304,7 @@ export function SearchSelect(props: SearchSelectProps) {
                     key={option.value}
                     type="button"
                     role="option"
-                    title={option.label}
+                    title={option.title ?? option.label}
                     aria-posinset={index + 1}
                     aria-setsize={data.total}
                     aria-selected={option.value === props.value}

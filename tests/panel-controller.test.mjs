@@ -3038,13 +3038,13 @@ test('AC-005 Bot 仅混合文件未暂存侧请求索引基准，失败清空旧
   assert.equal(h.getState().openError, 'unbound')
 })
 
-function projectFixture(boundWorkspaceId = null, projectId = 'B') {
+function projectFixture(boundWorkspaceId = null, projectId = 'B', locale = 'en') {
   const targets = ['a','dev','b'].map(workspaceId => ({
     workspaceId, projectId: workspaceId === 'b' ? 'B' : 'A', projectName: workspaceId === 'b' ? '乙' : '甲',
     repoName: 'demo', repoKey: 'r', displayName: workspaceId, branch: 'main', isMainWorktree: workspaceId !== 'dev'
   }))
   const storage = {}
-  const h = harness({storage,readContext:contextOf('folder:home'), answers:baseAnswers({
+  const h = harness({locale,storage,readContext:contextOf('folder:home'), answers:baseAnswers({
     ...workspaceAnswers(),
     'workspace.targets': () => ({botId:'bot',projectId,boundWorkspaceId,targets: boundWorkspaceId ? targets.filter(t => t.workspaceId === boundWorkspaceId) : targets}),
     'repos.scan': ({workspaceId,selected,query,limit,offset}) => {
@@ -3101,4 +3101,18 @@ test('多项目 Bot 右侧分组只筛选工作树，不读取其他树内仓库
   assert.equal((await page('main')).total,5)
   assert.equal((await page('nested')).total,0)
   assert.deepEqual([...new Set(actionCalls(h,'repos.scan').map(c=>c.input.workspaceId))],['b'])
+})
+
+test('右侧仅展示分支与主树标记，同名分支保留独立身份，树名和仓库仍能检索', async () => {
+  const h = projectFixture(null, 'B', 'zh')
+  await h.controller.loadAll()
+  const page = query => h.controller.loadTargetPage({query,offset:0,limit:10})
+  const rows = (await page('demo')).items
+  assert.deepEqual(rows.map(r=>r.label),['甲','main · 主树','main','乙 · 默认','main · 主树'])
+  const dev = (await page('dev')).items[1]
+  assert.equal(dev.value,'dev')
+  assert.equal(dev.title,'dev · main · demo')
+  assert.equal(rows[1].title,'a · main · demo · 主树')
+  assert.equal((await page('主树')).total,4)
+  assert.equal((await page('乙')).items[1].value,'b')
 })

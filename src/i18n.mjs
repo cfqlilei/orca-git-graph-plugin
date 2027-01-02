@@ -5,7 +5,7 @@
 const EN = {
   ui: {
     panelTitle: 'Git Graph',
-    projectLabel: 'Default project',
+    projectLabel: 'Default',
     targetLabel: 'Project worktree',
     mainTarget: 'Main worktree',
     chooseTarget: 'Select an available worktree',
@@ -158,7 +158,7 @@ const EN = {
 const ZH = {
   ui: {
     panelTitle: 'Git 分支图',
-    projectLabel: '默认项目',
+    projectLabel: '默认',
     targetLabel: '项目工作树',
     mainTarget: '主树',
     chooseTarget: '请选择可用工作树',

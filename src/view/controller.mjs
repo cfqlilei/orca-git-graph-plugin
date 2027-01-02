@@ -1118,15 +1118,17 @@ export function createController(ports) {
     const needle = query.trim().toLowerCase()
     const groups = new Map()
     for (const tree of bot.targets) {
-      const label = [...new Set([tree.displayName, tree.branch, tree.repoName,
+      const title = [...new Set([tree.displayName, tree.branch, tree.repoName,
         tree.isMainWorktree ? ui.mainTarget : ''].filter(Boolean))].join(' · ')
-      if (needle && ![tree.projectName, label].some(text => text.toLowerCase().includes(needle))) continue
+      const branch = tree.branch || tree.displayName || 'HEAD'
+      const label = tree.isMainWorktree ? branch + ' · ' + ui.mainTarget : branch
+      if (needle && ![tree.projectName, title, label].some(text => text.toLowerCase().includes(needle))) continue
       if (!groups.has(tree.projectId)) {
         const heading = tree.projectId === bot.defaultProjectId
           ? tree.projectName + ' · ' + ui.projectLabel : tree.projectName
         groups.set(tree.projectId, [{ value: 'project:' + tree.projectId, label: heading, header: true }])
       }
-      groups.get(tree.projectId).push({ value: tree.workspaceId, workspaceId: tree.workspaceId, label })
+      groups.get(tree.projectId).push({ value: tree.workspaceId, workspaceId: tree.workspaceId, label, title })
     }
     const rows = [...groups.values()].flat()
     const start = selected ? Math.max(0, rows.findIndex(row => row.value === selected)) : offset
