@@ -27,8 +27,6 @@ export interface RepoBarProps {
   search: string
   labels: {
     project: string
-    projectLabel: string
-    mainTarget: string
     rootRepoLabel: string
     chooseTarget: string
     repoSelect: string
@@ -101,9 +99,6 @@ export function RepoBar(props: RepoBarProps) {
   const tree = bot?.targets.find(item => item.workspaceId === workspaceId)
   const showTargets = bot && !bot.boundWorkspaceId && bot.targets.length > (tree ? 1 : 0)
   const repoBadges = (repo?: RepoInfo) => repo?.relPath === '' ? [props.labels.rootRepoLabel] : []
-  const targetBadges = []
-  if (tree && tree.projectId === bot?.defaultProjectId) targetBadges.push(props.labels.projectLabel)
-  if (tree?.isMainWorktree) targetBadges.push(props.labels.mainTarget)
   const repoLabel = current ? props.repoLabelOf(current) : ''
   const head = { value: 'HEAD', label: props.labels.branchCurrent }
 
@@ -140,7 +135,7 @@ export function RepoBar(props: RepoBarProps) {
       : null
   )
   return (
-    <div className={bot ? 'toolbar bot-toolbar' : 'toolbar'}>
+    <div className="toolbar">
       <SearchSelect
         className="repo-picker"
         icon={FolderGit2}
@@ -171,7 +166,6 @@ export function RepoBar(props: RepoBarProps) {
           icon={Folder}
           ariaLabel={props.labels.project}
           value={workspaceId}
-          valueBadges={targetBadges}
           valueLabel={tree ? tree.projectName + ' / ' + tree.displayName : props.labels.chooseTarget}
           disabled={props.loading || !!props.busyReason}
           labels={pickerLabels}

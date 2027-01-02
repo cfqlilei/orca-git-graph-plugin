@@ -109,32 +109,24 @@ input.search {
 }
 
 .toolbar {
+  --toolbar-gap: 6px;
+  --project-min: 0px;
   background: var(--panel-header-bg);
   padding: 6px;
   border-radius: 6px;
   display: grid;
-  grid-template-columns: minmax(0, 70%) max-content minmax(30px, 1fr);
+  grid-template-columns: minmax(0, calc((100% - var(--toolbar-gap)) * 0.6)) 30px 30px minmax(var(--project-min), 1fr);
   align-items: center;
-  gap: 6px;
+  gap: var(--toolbar-gap);
   flex: 0 0 auto;
 }
 
-.toolbar.bot-toolbar {
-  grid-template-columns: minmax(0, 70%) 30px 30px minmax(52px, 1fr);
+.toolbar:has(.project-picker) {
+  --project-min: 112px;
 }
 
-.bot-toolbar .branch-picker {
+.toolbar .branch-picker {
   grid-column: 1;
-}
-
-.bot-toolbar:has(.project-picker) {
-  grid-template-columns: minmax(0, 70%) 30px 30px minmax(158px, 1fr);
-}
-
-@media (max-width: 390px) {
-  .bot-toolbar:has(.project-picker) {
-    grid-template-columns: minmax(0, 2fr) 30px 30px minmax(0, 3fr);
-  }
 }
 
 .repo-picker,

@@ -68,7 +68,7 @@ test('TC-003 游离 HEAD 可重新定位，空仓库不触发定位', () => {
   assert.match(view('RepoBar.tsx'), /props\.branches\.length === 0 && !props\.hasHead/)
 })
 
-test('顶部仓库和项目分别标识根仓、默认项目与主树，普通分支无标签', async () => {
+test('顶部仅根仓带标识，项目只显示项目和工作树名称', async () => {
   const { outputFiles } = await build({
     stdin: {
       resolveDir: fileURLToPath(new URL('..', import.meta.url)),
@@ -78,12 +78,12 @@ test('顶部仓库和项目分别标识根仓、默认项目与主树，普通�
         import { RepoBar } from './src/view/RepoBar'
         import { repoOptionLabel, stringsFor } from './src/i18n.mjs'
         const labels = stringsFor('zh').ui
-        export const render = (tree, relPath) => renderToStaticMarkup(
-          <RepoBar bot={{defaultProjectId:'A', targets:[tree, {workspaceId:'other'}]}}
+        export const render = (tree, relPath, boundWorkspaceId = null) => renderToStaticMarkup(
+          <RepoBar bot={{defaultProjectId:'A', boundWorkspaceId, targets:[tree, {workspaceId:'other'}]}}
             workspaceId={tree.workspaceId} locale="zh" repoKey={relPath}
             repos={[{name:'repo', key:relPath, relPath}]} branches={[]} branchFilter="HEAD"
             repoLabelOf={r => repoOptionLabel('zh', r.name, r.relPath)} search=""
-            labels={{...labels, mainTarget:labels.mainTargetLabel}} />
+            labels={labels} />
         )
       `
     },
@@ -93,15 +93,19 @@ test('顶部仓库和项目分别标识根仓、默认项目与主树，普通�
   new Function('module', 'require', outputFiles[0].text)(component, createRequire(import.meta.url))
   const { render } = component.exports
   for (const [projectId, isMainWorktree, relPath, expected] of [
-    ['A', true, '', ['根仓','默认','主树']],
-    ['A', false, 'sub', ['默认']],
-    ['B', true, 'sub', ['主树']],
+    ['A', true, '', ['根仓']],
+    ['A', false, 'sub', []],
+    ['B', true, 'sub', []],
     ['B', false, '', ['根仓']]
   ]) {
     const html = render({workspaceId:'w', projectId, projectName:'项目', displayName:'工作树', isMainWorktree}, relPath)
     const badges = [...html.matchAll(/<span class="search-select-badge"[^>]*>([^<]+)<\/span>/g)]
     assert.deepEqual(badges.map(match => match[1]), expected)
-    assert.ok(html.includes('项目 / 工作树'))
+    assert.match(html, />项目 \/ 工作树</)
+    assert.doesNotMatch(html, /默认|主树/)
     if (relPath) assert.ok(html.includes('repo（sub）'))
   }
+  const bound = render({workspaceId:'w', projectId:'A', isMainWorktree:true}, '', 'w')
+  assert.doesNotMatch(bound, /project-picker/)
+  assert.match(bound, />根仓</)
 })

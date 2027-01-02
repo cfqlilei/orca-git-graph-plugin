@@ -531,8 +531,6 @@ export function App(props: AppProps) {
         search={state.search}
         labels={{
           project: t.ui.targetLabel,
-          projectLabel: t.ui.projectLabel,
-          mainTarget: t.ui.mainTargetLabel,
           rootRepoLabel: t.ui.rootRepoLabel,
           chooseTarget: t.ui.chooseTarget,
           repoSelect: t.ui.repoSelectLabel,

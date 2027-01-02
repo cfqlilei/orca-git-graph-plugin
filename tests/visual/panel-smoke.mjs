@@ -1050,21 +1050,35 @@ try {
     await page.waitForSelector('.table-row', { timeout: 15000 })
     const checkToolbarLayout = async () => {
       const layout = await page.locator('.toolbar').evaluate(bar => {
-        const [repo, fetch, refresh, branch, search] = Array.from(bar.children, el => el.getBoundingClientRect())
+        const rect = selector => bar.querySelector(selector)?.getBoundingClientRect()
+        const repo = rect('.repo-picker')
+        const branch = rect('.branch-picker')
+        const fetch = rect('.fetch-button')
+        const refresh = rect('.toolbar-action .icon-button:not(.fetch-button)')
+        const project = rect('.project-picker')
+        const search = rect('.search-field')
+        const style = getComputedStyle(bar)
+        const usable = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 6
+        const right = Math.max(usable * 0.4, project ? 30 + 6 + 30 + 6 + 112 : 0)
         return {
           width: bar.clientWidth,
-          heights: [repo, fetch, refresh, branch, search].map(rect => rect.height),
+          heights: [repo, fetch, refresh, branch, search, project].filter(Boolean).map(rect => rect.height),
           aligned: repo.x === branch.x && repo.width === branch.width && fetch.x === search.x,
           rows: repo.y === fetch.y && fetch.y === refresh.y && branch.y === search.y && branch.y > repo.bottom,
           gaps: [fetch.x - repo.right, refresh.x - fetch.right, search.x - branch.right],
-          share: repo.width / (search.right - repo.left),
+          actions: [fetch.width, refresh.width],
+          split: Math.abs(repo.width - (usable - right)) < 0.1 && Math.abs(search.width - right) < 0.1,
+          tail: project
+            ? project.y === repo.y && project.width >= 112 && project.x - refresh.right === 6 &&
+              Math.abs(project.right - search.right) < 0.1
+            : search.right > refresh.right,
           overflow: bar.scrollWidth - bar.clientWidth
         }
       })
       checks.push({
         name: `${scheme} two-row toolbar at ${layout.width}px`,
         ok: layout.aligned && layout.rows && layout.heights.every(height => height === 32) && layout.gaps.every(gap => gap === 6) &&
-          Math.abs(layout.share - 0.7) < 0.01 && layout.overflow === 0,
+          layout.split && layout.tail && layout.actions.every(width => width === 30) && layout.overflow === 0,
         detail: layout
       })
     }
