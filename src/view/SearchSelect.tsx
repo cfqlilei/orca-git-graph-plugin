@@ -2,7 +2,7 @@ import type { PickerRequest } from './controller.mjs'
 import { ChevronDown, type LucideIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { mergeWindow, missingRange, nextIndex, pickerWindow, type PickerWindow } from '../logic/picker-window.mjs'
+import { mergeWindow, missingRange, nextIndex, pickerTop, pickerWindow, type PickerWindow } from '../logic/picker-window.mjs'
 
 /** One picker option: the callback value and the label the trigger and list show. */
 export interface SearchSelectOption {
@@ -25,7 +25,7 @@ export interface SearchSelectProps {
   valueLabel: string
   valueBadges?: string[]
   loadPage: (request: PickerRequest) =>
-    Promise<{ items: SearchSelectOption[]; total: number; offset: number; revision: string }>
+    Promise<{ headers?: number[]; items: SearchSelectOption[]; total: number; offset: number; revision: string }>
   disabled: boolean
   /** Filter input placeholder and the empty-result copy. */
   labels: { placeholder: string; noMatch: string }
@@ -103,7 +103,9 @@ export function SearchSelect(props: SearchSelectProps) {
     let loading = false
     let cache: PickerWindow<SearchSelectOption> | null = null
     let frame = 0
-    const itemHeight = Math.ceil(parseFloat(getComputedStyle(input).lineHeight)) + 6
+    const style = getComputedStyle(input)
+    const rowSize = style.getPropertyValue('--picker-row-height')
+    const itemHeight = rowSize ? parseFloat(rowSize) : Math.ceil(parseFloat(style.lineHeight)) + 6
     setRowHeight(itemHeight)
     setData(null)
     setError('')
@@ -112,15 +114,16 @@ export function SearchSelect(props: SearchSelectProps) {
     list.scrollTop = 0
 
     const height = () => Math.max(1, window.innerHeight - 8 - list.getBoundingClientRect().top - 5)
-    const range = (total: number) => pickerWindow(list.scrollTop, height(), itemHeight, total)
+    const range = (page: { total: number; headers?: number[] }, top = list.scrollTop) =>
+      pickerWindow(top, height(), itemHeight, page.total, page.headers)
 
     const fill = async () => {
       if (disposed || loading) return
       const size = Math.ceil(height() / itemHeight)
-      const gap = cache ? missingRange(cache.rows, range(cache.total)) : [0, 3 * size]
+      const gap = cache ? missingRange(cache.rows, range(cache)) : [0, 3 * size]
       if (!gap) {
         if (cache) {
-          const [start, end] = range(cache.total)
+          const [start, end] = range(cache)
           if (cache.rows.size > end - start) {
             cache = mergeWindow(cache, { ...cache, offset: 0, items: [] }, [start, end])
             setData(cache)
@@ -139,19 +142,18 @@ export function SearchSelect(props: SearchSelectProps) {
         if (disposed) return
         if (!page.items.length && page.offset < page.total) throw new Error('Invalid picker page')
         const position = selected === undefined ? -1 : page.items.findIndex(item => item.value === selected)
+        let top = list.scrollTop
         if (position >= 0) {
           const index = page.offset + position
           setActiveIndex(index)
-          if (index >= size) {
-            const top = Math.min((index - Math.floor(size / 2)) * itemHeight,
-              Math.max(0, page.total * itemHeight - height()))
-            cache = mergeWindow(cache, page, pickerWindow(top, height(), itemHeight, page.total))
-            setData(cache)
+          const selectedTop = pickerTop(index, itemHeight, page.headers)
+          if (selectedTop + itemHeight > height()) {
+            const maxTop = Math.max(0, pickerTop(page.total, itemHeight, page.headers) - height())
+            top = Math.min(maxTop, Math.max(0, selectedTop - Math.floor(size / 2) * itemHeight))
             initialTop.current = top
-            return
           }
         }
-        cache = mergeWindow(cache, page, range(page.total))
+        cache = mergeWindow(cache, page, range(page, top))
         setData(cache)
         schedule()
       } catch (reason) {
@@ -225,13 +227,16 @@ export function SearchSelect(props: SearchSelectProps) {
 
   /** Filter input change: the filtered list restarts with no active option. */
   function onQueryChange(value: string): void {
+    pendingEnter.current = null
     setQuery(value)
     setActiveIndex(-1)
   }
 
   useEffect(() => {
     if (open && pendingEnter.current !== null && data) {
-      choose(data.rows.get(pendingEnter.current))
+      let index = pendingEnter.current
+      while (data.headers?.includes(index)) index++
+      choose(data.rows.get(index))
     }
   }, [open, data])
 
@@ -245,12 +250,12 @@ export function SearchSelect(props: SearchSelectProps) {
       const step = event.key === 'ArrowDown' ? 1 : -1
       const start = nextIndex(activeIndex, step, data.total)
       let index = start
-      while (data.rows.get(index)?.header) {
+      while (data.headers?.includes(index)) {
         index = nextIndex(index, step, data.total)
         if (index === start) return
       }
       setActiveIndex(index)
-      const top = index * rowHeight
+      const top = pickerTop(index, rowHeight, data.headers)
       if (top < list.scrollTop) list.scrollTop = top
       else if (top + rowHeight > list.scrollTop + list.clientHeight) {
         list.scrollTop = top + rowHeight - list.clientHeight
@@ -258,9 +263,9 @@ export function SearchSelect(props: SearchSelectProps) {
     } else if (event.key === 'Enter') {
       event.preventDefault()
       let index = Math.max(activeIndex, 0)
-      while (data?.rows.get(index)?.header) index++
+      while (data?.headers?.includes(index)) index++
       const option = data?.rows.get(index)
-      if (!option && data && listRef.current) listRef.current.scrollTop = index * rowHeight
+      if (!option && data && listRef.current) listRef.current.scrollTop = pickerTop(index, rowHeight, data.headers)
       pendingEnter.current = index
       choose(option)
     }
@@ -304,10 +309,10 @@ export function SearchSelect(props: SearchSelectProps) {
             ) : data.total === 0 ? (
               <span className="search-select-empty">{props.labels.noMatch}</span>
             ) : (
-              <div style={{ position: 'relative', height: data.total * rowHeight }}>
+              <div style={{ position: 'relative', height: pickerTop(data.total, rowHeight, data.headers) }}>
                 {Array.from(data.rows, ([index, option]) => option.header ? (
                   <div key={option.value} className="search-select-option group-heading"
-                    title={option.label} style={{ top: index * rowHeight, height: rowHeight }}>
+                    title={option.label} style={{ top: pickerTop(index, rowHeight, data.headers), height: rowHeight }}>
                     <PickerLabel label={option.label} badges={option.badges} />
                   </div>
                 ) : (
@@ -320,7 +325,7 @@ export function SearchSelect(props: SearchSelectProps) {
                     aria-setsize={data.total}
                     aria-selected={option.value === props.value}
                     className={index === activeIndex ? 'search-select-option active' : 'search-select-option'}
-                    style={{ top: index * rowHeight, height: rowHeight }}
+                    style={{ top: pickerTop(index, rowHeight, data.headers), height: rowHeight }}
                     data-value={option.value}
                     data-grouped={option.workspaceId ? true : undefined}
                     onMouseMove={() => setActiveIndex(index)}

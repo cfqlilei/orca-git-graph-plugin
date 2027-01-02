@@ -34,7 +34,9 @@ test('TC-004 面板使用宿主悬停颜色', () => {
 })
 
 test('TC-005 工具栏和文件行高度', () => {
-  assert.match(css, /\.toolbar > \*\s*\{[^}]*height:\s*30px/)
+  assert.match(css, /\.toolbar > \*\s*\{[^}]*height:\s*32px/)
+  assert.match(css, /\.repo-picker,\s*\.project-picker\s*\{[^}]*--picker-row-height:\s*28px/)
+  assert.match(css, /\.search-select-badge\s*\{[^}]*height:\s*16px/)
   assert.match(css, /\.file-row\s*\{[^}]*height:\s*24px/)
 })
 

@@ -1,7 +1,25 @@
-export function pickerWindow(top, height, rowHeight, total) {
+function lowerBound(count, before) {
+  let low = 0
+  let high = count
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (before(mid)) low = mid + 1
+    else high = mid
+  }
+  return low
+}
+
+export function pickerTop(index, rowHeight, headers) {
+  if (!headers || headers.length < 2) return index * rowHeight
+  const gaps = lowerBound(headers.length - 1, i => headers[i + 1] <= index)
+  return index * rowHeight + gaps * 8
+}
+
+export function pickerWindow(top, height, rowHeight, total, headers) {
   const buffer = 2 * Math.ceil(height / rowHeight)
-  return [Math.max(0, Math.floor(top / rowHeight) - buffer),
-    Math.min(total, Math.ceil((top + height) / rowHeight) + buffer)]
+  const first = lowerBound(total, i => pickerTop(i, rowHeight, headers) + rowHeight <= top)
+  const end = lowerBound(total, i => pickerTop(i, rowHeight, headers) < top + height)
+  return [Math.max(0, first - buffer), Math.min(total, end + buffer)]
 }
 
 export function missingRange(rows, [start, end]) {
@@ -19,7 +37,7 @@ export function mergeWindow(previous, page, [start, end]) {
       (previous?.revision === page.revision ? previous.rows.get(index) : undefined)
     if (item !== undefined) rows.set(index, item)
   }
-  return { rows, total: page.total, revision: page.revision }
+  return { rows, total: page.total, revision: page.revision, headers: page.headers }
 }
 
 export function nextIndex(index, step, total) {

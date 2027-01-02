@@ -1053,6 +1053,7 @@ try {
         const [repo, fetch, refresh, branch, search] = Array.from(bar.children, el => el.getBoundingClientRect())
         return {
           width: bar.clientWidth,
+          heights: [repo, fetch, refresh, branch, search].map(rect => rect.height),
           aligned: repo.x === branch.x && repo.width === branch.width && fetch.x === search.x,
           rows: repo.y === fetch.y && fetch.y === refresh.y && branch.y === search.y && branch.y > repo.bottom,
           gaps: [fetch.x - repo.right, refresh.x - fetch.right, search.x - branch.right],
@@ -1062,7 +1063,7 @@ try {
       })
       checks.push({
         name: `${scheme} two-row toolbar at ${layout.width}px`,
-        ok: layout.aligned && layout.rows && layout.gaps.every(gap => gap === 6) &&
+        ok: layout.aligned && layout.rows && layout.heights.every(height => height === 32) && layout.gaps.every(gap => gap === 6) &&
           Math.abs(layout.share - 0.7) < 0.01 && layout.overflow === 0,
         detail: layout
       })
@@ -3051,6 +3052,10 @@ try {
       const panel = picker?.querySelector('.search-select-panel')
       return {
         trigger: trigger ? Math.round(trigger.getBoundingClientRect().width) : null,
+        rowHeights: [...picker.querySelectorAll('.search-select-option')].map(row => row.offsetHeight),
+        badgeGaps: [...picker.querySelectorAll('.search-select-value + .search-select-badge')].map(badge =>
+          badge.getBoundingClientRect().left - badge.previousElementSibling.getBoundingClientRect().right
+        ),
         panel: panel ? Math.round(panel.getBoundingClientRect().width) : null
       }
     })
@@ -3060,6 +3065,8 @@ try {
       name: `${scheme} repository picker opens with its options`,
       ok:
         repoOptions.length === 2 &&
+        repoPickerWidths.rowHeights.every(height => height === 28) &&
+        repoPickerWidths.badgeGaps.length === 2 && repoPickerWidths.badgeGaps.every(gap => gap === 8) &&
         rootBadge.length === 1 && rootBadge[0] === 'Root' &&
         repoOptions.some(row => row.badge === 'Root' && !row.text.includes('(workspace root)')) &&
         repoOptions.some(row => row.text.startsWith('sub') && !row.badge),

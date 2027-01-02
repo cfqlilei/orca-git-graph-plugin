@@ -86,7 +86,8 @@ input {
 .search-field .lucide {
   position: absolute;
   left: 8px;
-  top: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   pointer-events: none;
   color: var(--orca-muted-foreground);
 }
@@ -138,10 +139,19 @@ input.search {
 
 .repo-picker,
 .project-picker {
+  --picker-row-height: 28px;
   container-type: inline-size;
 }
 
+.search-select-value + .search-select-badge {
+  margin-left: 4px;
+}
+
 @container (max-width: 160px) {
+  .search-select-trigger .search-select-value + .search-select-badge {
+    margin-left: 0;
+  }
+
   :is(.project-picker, .repo-picker) .search-select-trigger {
     padding-inline: 3px;
     gap: 2px;
@@ -162,7 +172,7 @@ input.search {
 }
 
 .toolbar > * {
-  height: 30px;
+  height: 32px;
 }
 
 .toolbar-action > button,

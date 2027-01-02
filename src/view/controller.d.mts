@@ -55,7 +55,7 @@ interface PickerPage {
 export interface PanelController {
   loadAll(): Promise<void>
   selectTarget(workspaceId: string): Promise<void>
-  loadTargetPage(request: PickerRequest): Promise<PickerPage & { items: import('./SearchSelect').SearchSelectOption[] }>
+  loadTargetPage(request: PickerRequest): Promise<PickerPage & { headers: number[]; items: import('./SearchSelect').SearchSelectOption[] }>
   loadRepoPage(request: PickerRequest): Promise<PickerPage & { repos: import('../protocol').RepoInfo[] }>
   loadBranchPage(request: PickerRequest): Promise<PickerPage & { branches: import('../state/store.mjs').PanelState['branchList'] }>
   switchRepo(key: string, repo: import('../protocol').RepoInfo): Promise<void>

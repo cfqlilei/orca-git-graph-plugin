@@ -1134,9 +1134,14 @@ export function createController(ports) {
         badges: tree.isMainWorktree ? [ui.mainTargetLabel] : []
       })
     }
-    const rows = [...groups.values()].flat()
+    const rows = []
+    const headers = []
+    for (const group of groups.values()) {
+      headers.push(rows.length)
+      for (const row of group) rows.push(row)
+    }
     const start = selected ? Math.max(0, rows.findIndex(row => row.value === selected)) : offset
-    return { items: rows.slice(start, start + limit), total: rows.length, offset: start, revision: query }
+    return { items: rows.slice(start, start + limit), total: rows.length, offset: start, revision: query, headers }
   }
 
   /** Layout actions: each writes its key back to storage (TC-010). */
