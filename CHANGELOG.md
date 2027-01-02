@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1] - 2027-01-03
+
+### Changed
+
+- Group worktrees by project and limit repository choices to the selected worktree.
+- Shorten toolbar labels while keeping full names available on hover and in search.
+- Align grouped picker rows with virtual scrolling and use theme-aware badges for default projects, main worktrees and root repositories.
+
 ## [0.13.0] - 2027-01-02
 
 [Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/5f48b01a2197a46c67ff925e7057f64bca561191)
