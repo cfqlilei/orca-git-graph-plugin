@@ -886,7 +886,7 @@ async function checkConnectorPixels(page, browser, scheme, checks, scale, outDir
       }
     }
   })
-  assert.ok(sample, '至少需要一条可采样的实线')
+  assert.ok(sample, 'Expected at least one solid line to sample')
   const shot = await page.screenshot({
     clip: { x: sample.x, y: sample.y, width: 8, height: 8 },
     path: join(outDir, `connector-${scheme}-${scale}x.png`)

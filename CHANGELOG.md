@@ -1,6 +1,18 @@
-# 更新日志
+# Changelog
 
-本文件记录 Git Graph 插件各版本变更。格式参考 Keep a Changelog，版本号遵循语义化版本。
+## [0.13.0] - 2027-01-02
+
+[Panel source](https://github.com/cfqlilei/orca-git-graph-plugin/commit/5f48b01a2197a46c67ff925e7057f64bca561191)
+
+### Added
+
+- Switch Bot projects from the two-row toolbar and search worktrees and nested repositories within the selected project.
+- Remember the selected worktree per project and keep manual selections when refreshing.
+
+### Changed
+
+- Grow the commit message box with explicit line breaks and use a narrower commit button.
+- Align branch labels with graph nodes across lanes and keep work-in-progress connectors dashed.
 
 ## [0.12.0] - 2026-12-31
 

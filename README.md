@@ -16,6 +16,10 @@ The panel UI follows Orca's UI language: English by default, with a complete Chi
 
 ## Features
 
+- **Multi-project Bots** — On custom Orca 1.4.428-cfq.2, choose a project in the two-row
+  toolbar and search its worktrees and nested repositories together. Switching projects
+  restores the last worktree selected in each one.
+
 - **Multi-repo discovery** — Orca's git host API lists the git repositories inside the workspace
   (root included), so local, SSH and paired-server workspaces share one path; the root repository
   is selected by default.

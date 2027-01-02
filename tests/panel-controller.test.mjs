@@ -3058,7 +3058,7 @@ function projectFixture(boundWorkspaceId = null, projectId = 'B', locale = 'en')
   return h
 }
 
-test('绑定树仅能浏览该目录，其他树和其他项目无法选中', async () => {
+test('A bound worktree restricts browsing to its own directory', async () => {
   const h = projectFixture('dev', 'A')
   await h.controller.loadAll()
   await h.controller.selectTarget('a')
@@ -3066,7 +3066,7 @@ test('绑定树仅能浏览该目录，其他树和其他项目无法选中', as
   assert.deepEqual(actionCalls(h,'repos.scan').map(c=>c.input.workspaceId),['dev'])
 })
 
-test('多项目 Bot 按默认项目定位，切树后搜索只返回当前树仓库，刷新保留选择', async () => {
+test('Multi-project Bots start in the default project, scope repository searches to the active worktree and preserve selection on refresh', async () => {
   const h = projectFixture()
   await h.controller.loadAll()
   assert.equal(h.getState().workspaceId,'b')
@@ -3083,14 +3083,14 @@ test('多项目 Bot 按默认项目定位，切树后搜索只返回当前树仓
   assert.equal(actionCalls(h,'repos.scan').some(c=>c.input.workspaceId === 'a'),false)
 })
 
-test('多项目 Bot 默认项目不可用时不得改投首个项目', async () => {
+test('An unavailable default Bot project does not select the first project', async () => {
   const h = projectFixture(null, 'missing')
   await h.controller.loadAll()
   assert.equal(h.getState().workspaceId,null)
   assert.deepEqual(actionCalls(h,'repos.scan'),[])
 })
 
-test('多项目 Bot 右侧分组只筛选工作树，不读取其他树内仓库', async () => {
+test('Bot worktree filtering does not scan repositories in other worktrees', async () => {
   const h = projectFixture()
   await h.controller.loadAll()
   const page = query => h.controller.loadTargetPage({query,offset:0,limit:10})
@@ -3105,7 +3105,7 @@ test('多项目 Bot 右侧分组只筛选工作树，不读取其他树内仓库
   assert.deepEqual([...new Set(actionCalls(h,'repos.scan').map(c=>c.input.workspaceId))],['b'])
 })
 
-test('右侧仅展示分支与主树标记，同名分支保留独立身份，树名和仓库仍能检索', async () => {
+test('Branch labels distinguish worktrees with identical branches and preserve worktree and repository search', async () => {
   const h = projectFixture(null, 'B', 'zh')
   await h.controller.loadAll()
   const page = query => h.controller.loadTargetPage({query,offset:0,limit:10})

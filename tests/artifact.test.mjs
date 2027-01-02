@@ -211,7 +211,7 @@ test('TC-007 图形列不再安装横向滚动条、滚轮拦截或滚动跟随'
   assert.match(html, /\.graph-cell\{[^}]*clip-path:inset\(-1px 0 -1px -6px\)/)
 })
 
-test('筛选栏键盘顺序与双行布局一致，项目位于刷新右侧且保留下拉框完整名称', () => {
+test('Tab order follows both rows, with Project after Refresh and full dropdown labels', () => {
   const toolbar = readFileSync(join(repoRoot, 'src/view/RepoBar.tsx'), 'utf8')
   const picker = readFileSync(join(repoRoot, 'src/view/SearchSelect.tsx'), 'utf8')
   assert.match(toolbar, /<button\b[^>]*aria-label=\{label\}/)
